@@ -60,9 +60,9 @@ jobs:
         uses: nttld/setup-ndk@v1
         with:
           ndk-version: r28c
-          local-cache: true
-          link-to-sdk: true
-          add-to-path: true
+          local-cache: false
+          link-to-sdk: false
+          add-to-path: false
 
       - name: Fetch sing-box-lx core (libbox.aar)
         working-directory: .
