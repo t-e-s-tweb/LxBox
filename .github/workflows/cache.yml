@@ -1,29 +1,4 @@
-# LxBox — CI/CD (Manual release only, ARM64 only, version from upstream, Cached)
-#
-# Запуск: только вручную через workflow_dispatch.
-# Собирает arm64-v8a APK, используя версию последнего тега из upstream (Leadaxe/LxBox),
-# создаёт GitHub Release и обновляет docs/latest.json.
-#
-# Caching strategy:
-#   - Flutter SDK           — subosito/flutter-action@v2 (cache: true), keyed on
-#                             pinned version + channel.
-#   - Pub deps + .dart_tool — actions/cache, keyed on pubspec.lock + pubspec.yaml.
-#   - Gradle caches+wrapper — setup-java@v6 (cache: 'gradle'), keyed on *.gradle* +
-#                             gradle-wrapper.properties. Single writer for the path.
-#   - Gradle build-cache    — enabled via GRADLE_OPTS so task outputs land in
-#                             ~/.gradle/build-cache; that dir is folded into the
-#                             Gradle cache path so it rides the same key.
-#   - Dart AOT / kernel     — ./build (and app/build) participate in incremental
-#                             rebuilds; excluded from the cache intentionally because
-#                             they're huge and version-sensitive, but kept warm
-#                             within a run by Gradle/Flutter themselves.
-#
-# Deliberately NOT cached:
-#   - The built APK         — rebuild is cheap once the toolchain caches are warm,
-#                             and every APK gets a fresh chain-of-custody on each
-#                             release run (no risk of publishing a stale build).
-#   - libbox.aar download   — small (~30 MB) and the fetch script is fast; caching
-#                             it risks serving a stale AAR across upstream bumps.
+# LxBox — CI/CD (Manual release only, ARM64 only, version from upstream, Fresh Cache)
 
 name: Build
 
@@ -38,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -49,10 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Authed + hashed request (same repo every run) so GitHub API cache
-          # headers / per-IP rate limits don't bite; the tag list per version is
-          # effectively immutable, so the server-side cache is safe.
-          UPSTREAM_TAG=$(curl -sL \
+          UPSTREAM_TAG=$(curl -fsSL \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/Leadaxe/LxBox/tags?per_page=100" \
@@ -61,7 +33,7 @@ jobs:
             | grep -oP 'v[0-9]+\.[0-9]+\.[0-9]+')
 
           if [ -z "$UPSTREAM_TAG" ]; then
-            echo "::error::Не удалось получить последний тег из upstream (Leadaxe/LxBox)."
+            echo "::error::Failed to fetch latest tag from upstream (Leadaxe/LxBox)."
             exit 1
           fi
 
@@ -81,21 +53,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # Covers ~/.gradle/caches and ~/.gradle/wrapper, keyed on **/*.gradle*
-          # + gradle-wrapper.properties. This is the SINGLE writer for those
-          # paths — the explicit actions/cache step was removed to avoid a
-          # double-writer race (stale key overwriting a newer one).
           cache: 'gradle'
+
       - name: Setup Android NDK
         id: setup-ndk
         uses: nttld/setup-ndk@v1
         with:
-          # lx: r28c = 28.2.13676358 — совпадает с локальным NDK. Прежнее `r28` не
-          # алиас на последнюю ревизию, а отдельный архив от 05.02.2025.
           ndk-version: r28c
-          local-cache: false
-          link-to-sdk: false
-          add-to-path: false
+          local-cache: true
+          link-to-sdk: true
+          add-to-path: true
+
       - name: Fetch sing-box-lx core (libbox.aar)
         working-directory: .
         run: ./scripts/fetch-libbox.sh
@@ -110,29 +78,36 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ steps.flutter_pin.outputs.version }}
-          # Flutter SDK cache, keyed on flutter-version + channel. Biggest single
-          # win in this workflow (~1.5 GB SDK, ~300 MB engine artifacts).
           cache: true
 
-      - name: Cache pub dependencies
-        uses: actions/cache@v4
+      - name: Cache pub dependencies (fresh per run)
+        uses: actions/cache@v6
         with:
+          save-always: true
           path: |
             ~/.pub-cache
             app/.dart_tool
-          # pubspec.yaml included so a resolution-graph change (without a lockfile
-          # change — rare, but possible during `pub get`) still invalidates.
-          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock', '**/pubspec.yaml') }}
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock', '**/pubspec.yaml') }}-${{ github.run_id }}
           restore-keys: |
+            ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock', '**/pubspec.yaml') }}-
             ${{ runner.os }}-pub-
 
-      # Enable Gradle's build-cache so task outputs (including AOT artifacts
-      # produced by flutter's gradle plugin) are reusable across runs. The
-      # directory lives under ~/.gradle/build-cache and is picked up by the
-      # setup-java cache path — no extra actions/cache step needed.
-      - name: Enable Gradle build-cache
+      - name: Cache Gradle build-cache (fresh per run)
+        uses: actions/cache@v6
+        with:
+          save-always: true
+          path: ~/.gradle/build-cache
+          key: ${{ runner.os }}-gradle-bc-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-bc-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}-
+            ${{ runner.os }}-gradle-bc-
+
+      - name: Configure Gradle & Flutter env
         run: |
-          echo "GRADLE_OPTS=-Dorg.gradle.caching=true -Dorg.gradle.parallel=true" >> "$GITHUB_ENV"
+          {
+            echo "GRADLE_OPTS=-Dorg.gradle.caching=true -Dorg.gradle.parallel=true -Dorg.gradle.daemon=false"
+            echo "FLUTTER_SUPPRESS_ANALYTICS=true"
+          } >> "$GITHUB_ENV"
 
       - name: Inject exact release version
         working-directory: app
@@ -142,7 +117,7 @@ jobs:
           VERSION="${{ steps.meta.outputs.version }}"
           VERSION="${VERSION#v}"
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "::error::Версия '$VERSION' не semver."
+            echo "::error::Version '$VERSION' is not valid semver."
             exit 1
           fi
           CODE_VERSION="$VERSION"
@@ -157,7 +132,7 @@ jobs:
 
       - name: Dependencies
         working-directory: app
-        run: flutter pub get
+        run: flutter pub get --no-example
 
       - name: Android release keystore (optional)
         working-directory: app
@@ -196,11 +171,17 @@ jobs:
           echo "::group::Build $VARIANT (versionCode=$CODE)"
           LXBOX_ABI_FILTER="$ABI_FILTER" \
             flutter build apk --release \
+              --no-pub \
               --target-platform "$PLATFORM" \
               --build-name "$VERSION_NAME" --build-number "$CODE"
           mv "$OUT/app-release.apk" "$OUT/app-${VARIANT}-release.apk"
           echo "::endgroup::"
           ls -la "$OUT"/app-*-release.apk
+
+      - name: Clean up signing files
+        if: always()
+        working-directory: app
+        run: rm -f android/upload-keystore.jks android/key.properties
 
       - name: Prepare APK for release
         working-directory: app
