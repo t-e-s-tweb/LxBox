@@ -8,6 +8,40 @@
 
 ## [Unreleased]
 
+### Added
+
+- **WARP quick start: free working servers from one button on an empty screen ([details](docs/spec/features/015-WARP/FUNCTIONS/empty-screen-quick-start.md)).**
+  The empty home screen and the empty Servers screen now show a WARP button
+  next to adding your own servers. One tap registers the device with
+  Cloudflare WARP, tests up to 10 candidates per transport and keeps one
+  working AmneziaWG node and one working MASQUE node in a new `WARP` folder
+  with auto-select. If registration fails, the window names the step and the
+  address instead of failing silently, and a failed plain registration is
+  retried with the first TLS message split into records. The Get WARP wizard
+  now has `Auto` (default) and `Manual` tabs; both show the line "By using
+  WARP you agree to the Cloudflare terms." with a link.
+  (RU: Быстрый старт WARP: на пустом главном экране и пустом экране Servers
+  рядом с добавлением своих серверов появилась кнопка WARP. Одно нажатие
+  регистрирует устройство в Cloudflare WARP, проверяет до 10 кандидатов на
+  транспорт и оставляет по одному рабочему узлу AmneziaWG и MASQUE в новой
+  папке `WARP` с автовыбором. Если регистрация не прошла, окно называет шаг и
+  адрес, а после неудачи обычной регистрации попытка повторяется с
+  разбиением первого TLS-сообщения на записи. Мастер Get WARP получил вкладки
+  `Auto` (по умолчанию) и `Manual`; на обеих — строка «By using WARP you agree
+  to the Cloudflare terms.» со ссылкой.)
+- **URL Check shows what the server answered ([details](docs/spec/features/013-DIAGNOSTICS/FUNCTIONS/url-check.md)).**
+  At the Full depth the tab sends one more request to the same address, as
+  ordinary L×Box traffic, and shows the status, response headers and body
+  under the stage tree; redirects are shown, not followed. The URL field is a
+  combo box: ▾ lists ready checks and recent addresses. Node diagnostics now
+  shows the Content-Type, and a binary body is no longer drawn as text.
+  (RU: URL Check показывает, что ответил сервер: на глубине Full вкладка шлёт
+  ещё один запрос на тот же адрес как обычный трафик L×Box и показывает
+  статус, заголовки ответа и тело под деревом стадий; редиректы показываются,
+  а не выполняются. Поле адреса — комбобокс: ▾ даёт готовые проверки и
+  недавние адреса. Диагностика узла показывает Content-Type, бинарное тело
+  больше не рисуется текстом.)
+
 ### Changed
 
 - **`vpn://` links take a name after `#`, like `awg://` ([details](docs/spec/tasks/456-wg-ini-as-source-tag-in-record.md)).**
@@ -18,6 +52,44 @@
   меняется.)
 
 ### Fixed
+
+- **No more false "Config changed — restart VPN to apply" ([details](docs/spec/tasks/324-saved-vs-running-canonical-diff.md)).**
+  With the VPN on, every config rebuild (a subscription update, saving
+  settings without changes) showed the banner, and with Auto-restart it
+  restarted the tunnel. The core now reports the saved config in the same form
+  as the running one, so the banner shows only after a real change. Core
+  `v1.14.4-lx.38`.
+  (RU: больше нет ложной плашки «Config changed — restart VPN to apply». При
+  включённом VPN каждая пересборка конфига (обновление подписки, сохранение
+  настроек без правок) показывала плашку, а с Auto-restart перезапускала
+  туннель. Теперь ядро отдаёт сохранённый конфиг в той же форме, что
+  работающий, и плашка появляется только после настоящего изменения. Ядро
+  `v1.14.4-lx.38`.)
+
+- **The VPN notification comes back after the system removes it ([details](docs/spec/tasks/223-notification-live-labels.md)).**
+  On HyperOS the notification could disappear from the shade while the VPN kept
+  running, and stayed gone until the app was opened. While the VPN is
+  connected, the notification is now shown again each time the screen turns on,
+  and within a minute if it is missing. The look of the notification does not
+  change. A debug dump now records when and why it was shown again.
+  (RU: уведомление VPN возвращается, если система его убрала. На HyperOS оно
+  пропадало из шторки при работающем VPN и не возвращалось, пока не откроешь
+  приложение. Теперь, пока VPN подключён, уведомление показывается заново при
+  каждом включении экрана и не позже чем через минуту, если его нет. Вид
+  уведомления не меняется. Дамп записывает, когда и почему уведомление
+  показано заново.)
+
+- **The debug dump tells a normal process exit from a kill ([details](docs/spec/tasks/747-two-processes-ui-bg.md)).**
+  Closing the window or a VPN process exiting on its own showed up in the dump
+  as `SIGNALED 9`, the same as a kill by the system, without the process name.
+  Normal exits are now marked, each record names its process, and kills of the
+  VPN process are kept in a separate list so window closes no longer push them
+  out.
+  (RU: дамп отличает штатный выход процесса от убийства. Закрытие окна и
+  штатный выход VPN-процесса выглядели в дампе как `SIGNALED 9`, то есть как
+  убийство системой, и без имени процесса. Теперь штатные выходы помечены, у
+  каждой записи есть имя процесса, а убийства VPN-процесса хранятся отдельным
+  списком, и закрытия окна их больше не вытесняют.)
 
 - **The first start after updating the app no longer fails ([details](docs/spec/tasks/768-rebuild-config-after-app-update.md)).**
   After an update from 2.25.x the config saved by the old version was used

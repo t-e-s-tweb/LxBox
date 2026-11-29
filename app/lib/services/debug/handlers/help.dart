@@ -196,6 +196,20 @@ POST /warp[?rebuild=true]                      Registers a WARP node (same path 
                                                    "quicParams":{"sni":"www.google.com","ip":"quic",
                                                                  "ib":"chrome","jc":4,"jmin":40,"jmax":70}}
                                                   ?rebuild=true → regenerate config + reload core.
+POST /warp/quick                               WARP quick start headless (the Auto tab of Get WARP): registrations
+                                                  (saved accounts reused), 10 candidates per transport tested one after
+                                                  another (transports side by side), first that answers is kept, kept
+                                                  nodes go to a NEW folder WARP (WARP 2… if taken; auto-select view).
+                                                  VPN is not started; VPN on → 409, outcome vpn_running. Sync, up to
+                                                  ~3 min. Body (all optional):
+                                                  {"retry":"awg|masque",     // Try again for one transport, into the
+                                                                             // folder of the last run
+                                                   "url":"https://1.1.1.1/cdn-cgi/trace","timeout_ms":8000}
+                                                  → {ok, running, steps:[{id,label,state,from_cache?,bypassed?,error?,
+                                                  diagnosis?,attempt?}], transports:[{name,registered,tested:[{index,
+                                                  endpoint,domain,result:answered|silent|error,delay_ms?,message?}],
+                                                  kept,kept_tag?,summary}], outcome:ready|partly_ready|no_working_server|
+                                                  could_not_register|vpn_running|failed, outcome_text, folder?, bypassed?}
 
 === Rules CRUD (custom routing rules, spec 030) ===
 
@@ -656,7 +670,7 @@ GET  /taildrop/service-files                   Service-file counters since proce
 === Diagnostics ===
 
 GET /diag/dump                                 Full JSON pack from DumpBuilder.build (config + vars + subs + log + stderr + exit_info + logcat).
-GET /diag/exit-info                            ApplicationExitInfo (last 5 system exits); empty array on API <30.
+GET /diag/exit-info                            ApplicationExitInfo (up to 16 system exits, with process, pid, self-exit summary); empty array on API <30.
 GET /diag/logcat?count=N&level=L               Logcat tail of our process (N=50..5000, default 1000; level=V|D|I|W|E|F, default E).
 GET /diag/stderr                               filesDir/stderr.log content (Go panic stacktrace from libbox).
 GET /diag/applog?prev=true|false|all           AppLog entries; `prev` filters by fromPreviousSession (default `all`).
@@ -833,6 +847,8 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/action/pathmtu', 'params': {'target': 'host or IP (default 8.8.8.8)'}, 'description': '§725: Path MTU past the tunnel (ICMP echo with DF on the physical network, binary search up to the interface MTU). Sync, up to ~25 s → {target,ip,iface,transport,iface_mtu,vpn_running,path_mtu,status:ok|unreachable|no_network|below_floor|cancelled|error,recommend:{wireguard,masque}|null,probes:[{size,status,rtt_ms}]}'},
     // WARP
     {'method': 'POST', 'path': '/warp', 'params': {'rebuild': 'true|false'}, 'body': '{licenseKey?, endpoint?, obfuscate?, forceNew?, quicParams?:{sni,ip,ib,jc,jmin,jmax}}', 'description': 'Register Cloudflare WARP node (same path as Get WARP wizard). All fields optional. obfuscate=true → QUIC masquerade via quicParams. ?rebuild=true regenerates config.'},
+    {'method': 'GET', 'path': '/warp/last-attempt', 'description': 'Last WARP registration attempt → {attempt:{started_at,network_type,ok,final_host,final_mode,split_used,bypassed,attempts:[{host,mode,address,http_status,ok,stages:[{stage:DNS|TCP|TLS|HTTP|Response,ms,error?}]}]}|null}'},
+    {'method': 'POST', 'path': '/warp/quick', 'body': '{retry?:awg|masque, url?, timeout_ms?}', 'description': 'WARP quick start headless: registrations (cache first), 10 candidates per transport tested in order, kept nodes into a new folder WARP (WARP 2… if taken; auto-select); retry adds to the last run\'s folder. VPN not started; VPN on → 409. Sync up to ~3 min → {ok,steps,transports:[{name,tested,kept,summary}],outcome,outcome_text,folder?,bypassed?}'},
     // Rules
     {'method': 'GET', 'path': '/rules', 'description': 'Alias /state/rules'},
     {'method': 'GET', 'path': '/rules/{id}', 'description': 'Single rule'},
