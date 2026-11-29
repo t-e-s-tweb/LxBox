@@ -465,6 +465,12 @@ LxBox: по SPEC 165 ALGORITHM К1 первое — кольцо (NL дости�
   позиции 0 ядро не переписывает, дальше путь идёт по их собственному `detour`.
 - Ядро не ответило (туннель не поднят, старое ядро, ошибка RPC) — Route как сейчас,
   по конфигу приложения.
+- **Дополнение владельца 29.11.** Строка, к которой путь пришёл через `chain-hop`
+  (узел или группа позиции, на которую указывает `outbound` хопа), получает в
+  подписи цепочку и позицию с 1: `socks · chain ch233, position 1`. Данные — поля
+  `chain` и `position` хопа в эффективном конфиге (там с 0, показывается +1). Если
+  на позиции группа и путь идёт дальше через её текущий выбор, подпись — на строке
+  группы (сама позиция), не на выбранном узле. Данных ядра нет — подписи нет.
 
 ### 2. Предупреждение «цепочка заменила собственный `detour`»
 
@@ -503,7 +509,61 @@ LxBox: по SPEC 165 ALGORITHM К1 первое — кольцо (NL дости�
   `[B, C]`»; Route узла C показывает путь через B, предупреждение есть на обоих
   экранах; с цепочкой `[A, C]` предупреждения нет.
 
+**Реализация 30.11.** Функция — `chainDetourOverrides` в `chain_takeover.dart`
+поверх общего прохода `checkChainTakeover` (собранные цепочки и их `reached`);
+форма — `chainFormDetourOverrides` и находка `detourReplaced` (warning) в
+`validateChainForm`, только если цепочка включена, без блокирующих находок и без
+потерянных позиций. Справка `detourIgnoredOnLink` не повторяется для позиции, о
+которой уже есть `detourReplaced`. Route — `GetEffectiveConfig` один раз при
+открытии; берётся, только если узел в нём есть (иначе конфиг приложения).
+
+Прогнано локально (30.11): `flutter analyze` по изменённым файлам — 0 замечаний;
+`flutter test` — `runtime_chain_test`, `chains/chain_takeover_test`,
+`chain_edit/chain_form_validation_test`, `outbound_view_route_live_test`,
+`chain_edit/chain_edit_screen_smoke_test`, `chains/chain_trouble_state_test`,
+`chain_trouble_banner_test` — все зелёные; `ui_check --strict` и
+`hardcoded_check --strict` — 0/0. Полный набор — на CI. Эмулятор — не делался
+(за сессией-проверяющим).
+
+Не покрыто: `direct` на позиции ≥ 1 ядро набирает через хоп ниже (`below`), а не
+через `outbound`; Route в этом случае покажет `direct` позицией и закончится на
+нём. По спеке путь идёт через `outbound`, отдельной обработки нет.
+
 ### Доки
 
 `USER_GUIDE.md` / `.ru.md` (раздел про цепочку и detour), `features/006-DETOUR_AND_BALANCE`
 `FUNCTIONS/hop-chains*`, `CHANGELOG.md` (Unreleased).
+
+### 3. Решения владельца 30.11 (вторая итерация)
+
+1. **Серая справка редактора `detourIgnoredOnLink` снимается совсем.** Все случаи,
+   где путь узла меняется, закрывает предупреждение `detourReplaced`; в остатке
+   (`detour` равен предыдущей позиции) справка писала «detour не действует» там,
+   где путь тот же. На каждый узел — одна плашка.
+2. **Узел без собственного `detour`, которому цепочка его прописала,** на экране
+   узла (View details → Overview) показывает этот `detour` и причину. Условия — те
+   же, что в разделе 2, кроме пунктов 4 и 5: собственного `detour` у узла нет.
+   Плашка над Route в том же виде, уровень info (не warning), текст:
+   `Chain "<chain>" (position <N>) sets this node's detour: traffic goes through "<prev>" on every route, not only in the chain.`
+   Считается без туннеля (той же чистой функцией, что и раздел 2). В редакторе
+   цепочки для такого узла строки нет: прописать `detour` позициям — назначение
+   цепочки.
+3. Route при поднятом туннеле уже показывает этот путь с подписью позиции
+   цепочки (раздел 1) — отдельной работы не нужно.
+
+**Реализация 30.11 (вторая итерация).** `ChainIssueCode.detourIgnoredOnLink`
+снят целиком: значение, текст, производитель в `validateChainForm`, дедуп
+`replacedHops`, переводы ru/zh. `chainDetourOverrides` получил флаг
+`includeSet`: с ним отдаются и узлы без собственного `detour` (пустой
+считается за отсутствующий), у таких `ChainDetourOverride.detour == null`,
+`setsDetour == true`. Редактор (`chainFormDetourOverrides`) зовёт без флага —
+строка только о замене. Overview зовёт с флагом; плашка `setsDetour` — в виде
+находки уровня info редактора (`surfaceContainerHighest`, `info_outline`),
+ключ `chain-detour-set-<chain>`.
+
+Прогнано локально (30.11): `flutter analyze` по изменённым файлам — 0
+замечаний; `flutter test` — `chains/chain_takeover_test`,
+`chain_edit/chain_form_validation_test`, `outbound_view_route_live_test`,
+`chain_edit/chain_edit_screen_smoke_test`, `chains/chain_trouble_state_test` —
+82 теста, все зелёные; `ui_check --strict` и `hardcoded_check --strict` —
+0/0. Полный набор — на CI. Эмулятор — не делался (за сессией-проверяющим).
