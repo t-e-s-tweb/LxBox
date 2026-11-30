@@ -567,3 +567,54 @@ LxBox: по SPEC 165 ALGORITHM К1 первое — кольцо (NL дости�
 `chain_edit/chain_edit_screen_smoke_test`, `chains/chain_trouble_state_test` —
 82 теста, все зелёные; `ui_check --strict` и `hardcoded_check --strict` —
 0/0. Полный набор — на CI. Эмулятор — не делался (за сессией-проверяющим).
+
+**Эмулятор 30.11 (сессия-проверяющий).** Сборка CI 46312951257 (develop `34b40d1b`,
+2.26.0-dev.110), стенд в воркспейсе QA-empty: socks-узлы A, B, C (`detour = A`), D (без
+`detour`), цепочка `ch233`. Пройдено: `[B, C]` — плашка о замене над Route, Route
+Phone → B (chain ch233, position 1) → C, в редакторе одна строка про C, серой справки
+нет; `[A, C]` — ни плашки, ни строк, Route через A с подписью позиции; цепочка
+выключена — ни плашек, ни подписи; `[B, D]` — info-плашка «sets this node's detour»
+на Overview D, в редакторе строк про D нет. Overview без туннеля с главного не
+открыть (нет списка узлов) — этот случай покрыт виджет-тестом. Скриншоты — в
+`research/issue-233-lolpoi/` (не в репозитории).
+
+### 4. Граф зависимостей учитывает перехват цепочкой (30.11)
+
+**Находка сессии-проверяющего.** Сборка dev.110, стенд `[B, C]`, C с `detour = A`, A
+мёртв (тестовый socks). У A в списке узлов ⚠, вкладка Dependents: «These depend on dead
+node "🔁 A" and are not working: 🔁 C — Node — direct detour». Ядро же ведёт C через
+`ch233#0` (позиция B), от A он не зависит. Тот же класс ошибки, что Route: граф
+(`DependencyGraph.fromConfig`) берёт `detour` из конфига приложения.
+
+**Решение владельца 30.11 — чинить тем же фиксом.** В графе узел, которому цепочка
+заменила или прописала `detour` (раздел 2 и раздел 3 п. 2, та же чистая функция
+`chainDetourOverrides(…, includeSet: true)`), зависит от предыдущей позиции цепочки,
+а не от собственного `detour`. Узел с `detour`, равным предыдущей позиции, и так
+зависит от неё. От туннеля не зависит: ⚠ в списке, вкладка Dependents и «корни
+беды» считаются по одному графу.
+
+Проверка: юнит-тест графа — `[B, C]` при `C.detour = A`: у A зависимых нет, у B
+есть C; `[B, D]` без `detour`: у B есть D; выключенная (не эмитированная) цепочка —
+граф как раньше. Эмулятор — сессия-проверяющий, тот же стенд.
+
+**Реализация 30.11.** `chainDetourMapOf(config)` в `chain_takeover.dart` (узел → позиция
+перед ним, поверх `chainDetourOverrides(…, includeSet: true)`); `DependencyGraph.fromConfig`
+получил `chainDetour` и берёт оттуда `detour` перехваченных узлов; считает его
+`HomeController` (`_chainDetourOf` в `dependency_health.dart`). Прогнано: `flutter analyze`
+по пяти файлам — 0; `dependency_graph_test` (+4 теста), `chains/chain_takeover_test` —
+зелёные. Полный набор — CI.
+
+
+**Эмулятор 30.11 (раздел 4).** Сборка CI 46315995554 (2.26.0-dev.114), стенд QA-empty, все socks
+стенда мёртвы. `[B, C]` — у A нет ⚠ и вкладки Dependents, ⚠ у B с C в Dependents; цепочка
+выключена — ⚠ снова у A с C; `[B, D]` — D в Dependents у B. Не сделано: подпись строки
+Dependents у перехваченного узла по-прежнему «Node — direct detour», без имени цепочки.
+
+**Подпись в Dependents (решение владельца 30.11).** У узла, чью зависимость задала цепочка,
+строка Dependents пишет `Node — chain <цепочка>, position <N>` (позиция узла, с 1)
+вместо «Node — direct detour». `DependentRef` получил `chain` и `chainPosition`,
+`chainDetourMapOf` отдаёт `(prev, chain, position)`; «корни беды» переносят их в
+пострадавших. Прогнано: analyze по шести файлам — 0; `dependency_graph_test` и
+`chains/chain_takeover_test` — 47 зелёных; `ui_check` и `hardcoded_check --strict` — 0/0.
+
+Эмулятор 30.11: сборка CI 46320586184 (2.26.0-dev.116) — `[B, C]` и `[B, D]` дают в Dependents B подпись «Node — chain ch233, position 2», выключенная цепочка — «Node — direct detour» у A. Пройдено.
