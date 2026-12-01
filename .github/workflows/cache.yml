@@ -149,12 +149,7 @@ jobs:
             echo "storeFile=upload-keystore.jks"
           } > android/key.properties
 
-      - name: Boostrap Gradle Memory
-        shell: bash
-        run: |
-          wget https://raw.githubusercontent.com/PaulWoitaschek/Voice/refs/heads/main/scripts/gradle_bootstrap.sh
-          chmod +x gradle_bootstrap.sh
-          bash gradle_bootstrap.sh
+      
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
