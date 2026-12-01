@@ -156,20 +156,20 @@ jobs:
           chmod +x gradle_bootstrap.sh
           bash gradle_bootstrap.sh
 
-          - name: Setup Gradle
-            uses: gradle/actions/setup-gradle@v6
-            with:
-             cache-overwrite-existing: true
-             cache-disabled: false 
-          - name: cache
-            uses: actions/cache@v6
-            with:
-             path: |
-               ~/.gradle/notifications
-               ~/.gradle/configuration-cache
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+           cache-overwrite-existing: true
+           cache-disabled: false 
+      - name: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+              ~/.gradle/notifications
+              ~/.gradle/configuration-cache
               **/.gradle/configuration-cache
-             key: ${{ runner.os }}-gradlelx-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
-             restore-keys: |
+          key: ${{ runner.os }}-gradlelx-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
                ${{ runner.os }}-gradlelx-    
       - name: Build APK (arm64-v8a)
         working-directory: app
