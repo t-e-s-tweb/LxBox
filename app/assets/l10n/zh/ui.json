@@ -1068,8 +1068,13 @@
       "other": "%2$d / %1$d 个节点"
     }
   },
-  "Node budget in App settings": {
-    "value": "节点预算位于应用设置"
+  "Showing %2$d of %1$d nodes: the node budget (%3$d) is shared by all subscriptions": {
+    "value": {
+      "other": "显示 %2$d / %1$d 个节点：节点预算（%3$d）由所有订阅共享"
+    }
+  },
+  "No nodes shown: manual servers use the whole node budget (%d)": {
+    "value": "未显示节点：手动服务器已占满全部节点预算（%d）"
   },
   "Budget used by manual servers": {
     "value": "预算已被手动服务器占满"
@@ -7211,5 +7216,137 @@
   },
   "Chain \"%s\" (position %d) sets this node's detour: traffic goes through \"%s\" on every route, not only in the chain.": {
     "value": "链 \"%s\"（位置 %d）设置了此节点的 detour：流量在所有路由上都经由 \"%s\"，而不仅是在链中。"
+  },
+  "STUN [UDP]": {
+    "value": "STUN [UDP]"
+  },
+  "UDP through this node: external address and NAT": {
+    "value": "经此节点的 UDP：外部地址与 NAT"
+  },
+  "Enter host:port": {
+    "value": "请输入 host:port"
+  },
+  "External address": {
+    "value": "外部地址"
+  },
+  "Latency": {
+    "value": "延迟"
+  },
+  "Checking NAT mapping…": {
+    "value": "正在检测 NAT 映射…"
+  },
+  "Checking NAT filtering…": {
+    "value": "正在检测 NAT 过滤…"
+  },
+  "Checking…": {
+    "value": "正在检测…"
+  },
+  "NAT type was not determined: the server or the path does not support it.": {
+    "value": "未能确定 NAT 类型：服务器或路径不支持。"
+  },
+  "NAT mapping": {
+    "value": "NAT 映射"
+  },
+  "NAT filtering": {
+    "value": "NAT 过滤"
+  },
+  "endpoint-independent": {
+    "value": "与端点无关"
+  },
+  "address-dependent": {
+    "value": "与地址相关"
+  },
+  "address and port dependent": {
+    "value": "与地址和端口相关"
+  },
+  "Open NAT: peer-to-peer calls and games work.": {
+    "value": "开放型 NAT：点对点通话和游戏可正常使用。"
+  },
+  "Restricted NAT: calls and games usually work.": {
+    "value": "受限型 NAT：通话和游戏通常可用。"
+  },
+  "Symmetric NAT: peer-to-peer calls and games may fail or go through relays.": {
+    "value": "对称型 NAT：点对点通话和游戏可能失败或经由中继。"
+  },
+  "NAT type is unknown.": {
+    "value": "NAT 类型未知。"
+  },
+  "Through": {
+    "value": "经由"
+  },
+  "Core: routing rules": {
+    "value": "内核：按路由规则"
+  },
+  "The core could not run the STUN test through %s: %s": {
+    "value": "内核无法经由 %s 执行 STUN 检测：%s"
+  },
+  "Headers (%d)": {
+    "value": "请求头 (%d)"
+  },
+  "Each header line is Name: value.": {
+    "value": "每行请求头应为「名称: 值」。"
+  },
+  "NAT type was not determined.": {
+    "value": "未能确定 NAT 类型。"
+  },
+  "no reply to the filtering test — treated as address and port dependent": {
+    "value": "过滤检测无响应——按「与地址和端口相关」处理"
+  },
+  "No answer from the STUN server.": {
+    "value": "STUN 服务器无响应。"
+  },
+  "Network Quality": {
+    "value": "网络质量"
+  },
+  "The test downloads and uploads for up to 20 s — noticeable on mobile data.": {
+    "value": "测试会在最多 20 秒内进行下载和上传——在移动网络下流量消耗明显。"
+  },
+  "Measuring idle latency…": {
+    "value": "正在测量空闲延迟…"
+  },
+  "Measuring download…": {
+    "value": "正在测量下载…"
+  },
+  "Measuring upload…": {
+    "value": "正在测量上传…"
+  },
+  "Download RPM": {
+    "value": "下载 RPM"
+  },
+  "Upload RPM": {
+    "value": "上传 RPM"
+  },
+  "Idle latency": {
+    "value": "空闲延迟"
+  },
+  "low accuracy": {
+    "value": "精度低"
+  },
+  "Through %s": {
+    "value": "经由 %s"
+  },
+  "%s Mbps": {
+    "value": "%s Mbps"
+  },
+  "%s Gbps": {
+    "value": "%s Gbps"
+  },
+  "Open NAT": {
+    "value": "开放型 NAT"
+  },
+  "Restricted NAT": {
+    "value": "受限型 NAT"
+  },
+  "Symmetric NAT": {
+    "value": "对称型 NAT"
+  },
+  "↓ %s · ↑ %s": {
+    "value": "↓ %s · ↑ %s"
+  },
+  "Download speed": {
+    "value": "下载速度"
+  },
+  "Upload speed": {
+    "value": "上传速度"
   }
 }

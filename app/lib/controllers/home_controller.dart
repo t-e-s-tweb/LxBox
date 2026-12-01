@@ -22,7 +22,7 @@ import '../services/rule_name_resolver.dart';
 import '../services/selector_info.dart';
 import '../services/settings_storage.dart';
 import '../services/workspaces/workspace_controller.dart';
-import '../services/support/support_message.dart';
+import '../services/nudges/nudge_service.dart';
 import '../services/template_loader.dart';
 import '../services/haptic_service.dart';
 import '../services/rule_set_auto_updater.dart';
@@ -157,19 +157,19 @@ class HomeController extends ChangeNotifier
     notifyListeners();
   }
 
-  /// §357 — одноразовый запрос показа support-сообщения от Debug API
-  /// (`POST /support/preview`). Паттерн preview-empty-state: handler кладёт
-  /// запрос + notify, home_screen забирает через [takeSupportPreview] и
-  /// пушит полноэкранный SupportMessageScreen вне гейтов ленты.
-  SupportPreviewRequest? _supportPreview;
-  void requestSupportPreview(SupportPreviewRequest req) {
-    _supportPreview = req;
+  /// §357 — одноразовый запрос показа nudge-сообщения от Debug API
+  /// (`POST /nudges/preview`). Паттерн preview-empty-state: handler кладёт
+  /// запрос + notify, home_screen забирает через [takeNudgePreview] и
+  /// пушит полноэкранный NudgeScreen вне гейтов ленты.
+  NudgePreviewRequest? _nudgePreview;
+  void requestNudgePreview(NudgePreviewRequest req) {
+    _nudgePreview = req;
     notifyListeners();
   }
 
-  SupportPreviewRequest? takeSupportPreview() {
-    final r = _supportPreview;
-    _supportPreview = null;
+  NudgePreviewRequest? takeNudgePreview() {
+    final r = _nudgePreview;
+    _nudgePreview = null;
     return r;
   }
 
@@ -2048,6 +2048,17 @@ class HomeController extends ChangeNotifier
     }
   }
 
+  /// §775 — окно в фоне: поток групп ядра погашен (§164), [state] держит
+  /// выбор групп на момент сворачивания.
+  bool _inBackground = false;
+
+  /// §775 — свежий снапшот групп для читателя вне экрана (Debug API `/state`).
+  /// На переднем плане поток групп живой — ничего не делает; в фоне тянет
+  /// группы одним unary `getGroups` ([pullToRefresh]), поток не поднимает.
+  Future<void> refreshGroupsIfBackground() async {
+    if (_inBackground && _state.tunnelUp) await pullToRefresh();
+  }
+
   /// Called when the app returns from background. Verifies tunnel health:
   ///   1. One-shot pull `getVpnStatus` → если native divergent от Dart state
   ///      (напр., service умер силой Doze/OOM пока app был suspended, и
@@ -2059,6 +2070,7 @@ class HomeController extends ChangeNotifier
   /// Event-driven (не polling) — дёргается только на lifecycle resume,
   /// в steady-state ничего не крутится.
   void onAppResumed() {
+    _inBackground = false;
     unawaited(_resyncOnResume());
     unawaited(refreshOpenConnect()); // §654 C
   }
@@ -2074,6 +2086,7 @@ class HomeController extends ChangeNotifier
   /// перезапускает таймер через первый успешный тик? Нет — `_checkHeartbeat`
   /// таймер не создаёт. Поэтому на resume рестартуем явно (см. `_resyncOnResume`).
   void onAppPaused() {
+    _inBackground = true;
     _stopHeartbeat();
     // §286 — folder-probe sweep / auto-ping-таймер переживали фон, т.к.
     // onAppPaused гасил только status+screen-клиенты, и «молотили после

@@ -1260,8 +1260,16 @@
       "other": "%2$d из %1$d узла"
     }
   },
-  "Node budget in App settings": {
-    "value": "Бюджет узлов — в настройках приложения"
+  "Showing %2$d of %1$d nodes: the node budget (%3$d) is shared by all subscriptions": {
+    "value": {
+      "one": "Показано %2$d из %1$d узла: бюджет узлов (%3$d) общий для всех подписок",
+      "few": "Показано %2$d из %1$d узлов: бюджет узлов (%3$d) общий для всех подписок",
+      "many": "Показано %2$d из %1$d узлов: бюджет узлов (%3$d) общий для всех подписок",
+      "other": "Показано %2$d из %1$d узла: бюджет узлов (%3$d) общий для всех подписок"
+    }
+  },
+  "No nodes shown: manual servers use the whole node budget (%d)": {
+    "value": "Узлы не показаны: весь бюджет узлов (%d) заняли ручные серверы"
   },
   "Budget used by manual servers": {
     "value": "Бюджет занят ручными серверами"
@@ -7499,5 +7507,137 @@
   },
   "Chain \"%s\" (position %d) sets this node's detour: traffic goes through \"%s\" on every route, not only in the chain.": {
     "value": "Цепочка «%s» (позиция %d) задаёт detour этого узла: трафик идёт через «%s» на любом маршруте, а не только в цепочке."
+  },
+  "STUN [UDP]": {
+    "value": "STUN [UDP]"
+  },
+  "UDP through this node: external address and NAT": {
+    "value": "UDP через этот узел: внешний адрес и NAT"
+  },
+  "Enter host:port": {
+    "value": "Введите host:port"
+  },
+  "External address": {
+    "value": "Внешний адрес"
+  },
+  "Latency": {
+    "value": "Задержка"
+  },
+  "Checking NAT mapping…": {
+    "value": "Проверка отображения NAT…"
+  },
+  "Checking NAT filtering…": {
+    "value": "Проверка фильтрации NAT…"
+  },
+  "Checking…": {
+    "value": "Проверка…"
+  },
+  "NAT type was not determined: the server or the path does not support it.": {
+    "value": "Тип NAT не определён: сервер или путь это не поддерживают."
+  },
+  "NAT mapping": {
+    "value": "Отображение NAT"
+  },
+  "NAT filtering": {
+    "value": "Фильтрация NAT"
+  },
+  "endpoint-independent": {
+    "value": "не зависит от адресата"
+  },
+  "address-dependent": {
+    "value": "зависит от адреса"
+  },
+  "address and port dependent": {
+    "value": "зависит от адреса и порта"
+  },
+  "Open NAT: peer-to-peer calls and games work.": {
+    "value": "Открытый NAT: прямые звонки и игры работают."
+  },
+  "Restricted NAT: calls and games usually work.": {
+    "value": "Ограниченный NAT: звонки и игры обычно работают."
+  },
+  "Symmetric NAT: peer-to-peer calls and games may fail or go through relays.": {
+    "value": "Симметричный NAT: прямые звонки и игры могут не работать или идти через ретрансляторы."
+  },
+  "NAT type is unknown.": {
+    "value": "Тип NAT неизвестен."
+  },
+  "Through": {
+    "value": "Через"
+  },
+  "Core: routing rules": {
+    "value": "Ядро: по правилам маршрутизации"
+  },
+  "The core could not run the STUN test through %s: %s": {
+    "value": "Ядро не смогло выполнить STUN-проверку через %s: %s"
+  },
+  "Headers (%d)": {
+    "value": "Заголовки (%d)"
+  },
+  "Each header line is Name: value.": {
+    "value": "Каждая строка заголовка — «Имя: значение»."
+  },
+  "NAT type was not determined.": {
+    "value": "Тип NAT не определён."
+  },
+  "no reply to the filtering test — treated as address and port dependent": {
+    "value": "нет ответа на проверку фильтрации — считаем «зависит от адреса и порта»"
+  },
+  "No answer from the STUN server.": {
+    "value": "STUN-сервер не ответил."
+  },
+  "Network Quality": {
+    "value": "Качество сети"
+  },
+  "The test downloads and uploads for up to 20 s — noticeable on mobile data.": {
+    "value": "Тест до 20 с качает вниз и вверх — на мобильной сети это заметно."
+  },
+  "Measuring idle latency…": {
+    "value": "Замер задержки в покое…"
+  },
+  "Measuring download…": {
+    "value": "Замер загрузки…"
+  },
+  "Measuring upload…": {
+    "value": "Замер отдачи…"
+  },
+  "Download RPM": {
+    "value": "RPM загрузки"
+  },
+  "Upload RPM": {
+    "value": "RPM отдачи"
+  },
+  "Idle latency": {
+    "value": "Задержка в покое"
+  },
+  "low accuracy": {
+    "value": "низкая точность"
+  },
+  "Through %s": {
+    "value": "Через %s"
+  },
+  "%s Mbps": {
+    "value": "%s Мбит/с"
+  },
+  "%s Gbps": {
+    "value": "%s Гбит/с"
+  },
+  "Open NAT": {
+    "value": "Открытый NAT"
+  },
+  "Restricted NAT": {
+    "value": "Ограниченный NAT"
+  },
+  "Symmetric NAT": {
+    "value": "Симметричный NAT"
+  },
+  "↓ %s · ↑ %s": {
+    "value": "↓ %s · ↑ %s"
+  },
+  "Download speed": {
+    "value": "Скорость загрузки"
+  },
+  "Upload speed": {
+    "value": "Скорость отдачи"
   }
 }

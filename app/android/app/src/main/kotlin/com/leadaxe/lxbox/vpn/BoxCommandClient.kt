@@ -306,6 +306,8 @@ class BoxCommandClient(private val logWarning: (String) -> Unit) {
         stopTailscalePing() // §581
         stopTaildropInbox() // §707
         stopConnectionTest() // §687
+        StunTestBridge.stop() // §774
+        NetworkQualityBridge.stop() // §778
         screenAccumulator.set(null)
         profilerAccumulator.set(null)
     }
@@ -634,6 +636,7 @@ class BoxCommandClient(private val logWarning: (String) -> Unit) {
         fresh: Boolean,
         userAgent: String = "",
         maxBytes: Int = 0,
+        headers: List<List<String>> = emptyList(),
     ) {
         stopConnectionTest()
         val gen = connTestGen.incrementAndGet()
@@ -648,7 +651,7 @@ class BoxCommandClient(private val logWarning: (String) -> Unit) {
                 setDepth(depth)
                 setFresh(fresh)
                 // §769 — ответ теста идёт в блок Response вкладки URL Check.
-                userAgentHeaders(userAgent)?.let { setHeaders(it) }
+                userAgentHeaders(userAgent, headers)?.let { setHeaders(it) }
                 if (maxBytes > 0) setMaxBytes(maxBytes)
             }
             val session = client.startConnectionTest(request, ConnectionTestCallback(gen))
@@ -775,17 +778,34 @@ class BoxCommandClient(private val logWarning: (String) -> Unit) {
         timeoutMs: Int,
         maxBytes: Int,
         userAgent: String,
+        headers: List<List<String>> = emptyList(),
     ): Map<String, Any> {
         val client = ensurePingClient()
             ?: return mapOf("error" to "command client not connected")
         return runCatching {
             val r: GetURLResult = client.getURLViaOutbound(
-                tag, link, timeoutMs, maxBytes, userAgentHeaders(userAgent),
+                tag, link, timeoutMs, maxBytes, userAgentHeaders(userAgent, headers),
             )
             getUrlResultMap(r)
         }.getOrElse {
             mapOf("error" to (it.message ?: "getURLViaOutbound failed"))
         }
+    }
+
+    /// §774 — STUN-проверка через исходящий [tag] ("" — по умолчанию) на
+    /// клиенте замеров; блокирует до итога или таймаута ([StunTestBridge]).
+    fun stunTest(server: String, tag: String, timeoutMs: Int): Map<String, Any> {
+        val client = ensurePingClient()
+            ?: return mapOf("error" to "command client not connected")
+        return StunTestBridge.run(client, server, tag, timeoutMs)
+    }
+
+    /// §778 — тест качества сети через исходящий [tag] на клиенте замеров;
+    /// блокирует до итога или бюджета ([NetworkQualityBridge]).
+    fun networkQualityTest(configUrl: String, tag: String, maxRuntimeSeconds: Int): Map<String, Any> {
+        val client = ensurePingClient()
+            ?: return mapOf("error" to "command client not connected")
+        return NetworkQualityBridge.run(client, configUrl, tag, maxRuntimeSeconds)
     }
 
     /// §308 — групповой URLTest: ядро force-тестит ВСЕХ членов группы её
@@ -1565,9 +1585,20 @@ class BoxCommandClient(private val logWarning: (String) -> Unit) {
 /// приложения. Пустая строка → null — легальный вызов «без заголовков» (в
 /// gomobile нет ни overload'ов, ни variadic; см. SPEC 058 §2.3), ядро тогда
 /// шлёт `Go-http-client`.
-internal fun userAgentHeaders(userAgent: String): HTTPHeaders? =
-    if (userAgent.isBlank()) null
-    else HTTPHeaders().apply { add("User-Agent", userAgent) }
+internal fun userAgentHeaders(userAgent: String, extra: List<List<String>> = emptyList()): HTTPHeaders? =
+    if (userAgent.isBlank() && extra.isEmpty()) null
+    else HTTPHeaders().apply {
+        if (userAgent.isNotBlank()) add("User-Agent", userAgent)
+        // §774 — заголовки готовой записи URL check (`headers` ассета), по имени.
+        for (h in extra) if (h.size == 2 && h[0].isNotBlank()) add(h[0], h[1])
+    }
+
+/// §774 — пары `[name, value]` из аргумента вызова окна.
+internal fun headerPairsArg(v: Any?): List<List<String>> =
+    (v as? List<*>)?.mapNotNull { p ->
+        val l = (p as? List<*>)?.filterIsInstance<String>()
+        if (l != null && l.size == 2) l else null
+    } ?: emptyList()
 
 /// §769 — заголовки ответа ядра (SPEC 058 §2.4) парами `[name, value]`:
 /// имена отсортированы, повторы одного имени — отдельными парами.

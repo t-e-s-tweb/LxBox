@@ -14,7 +14,10 @@ import '../../services/subscription/user_agent.dart';
 import '../../widgets/ui_helpers.dart';
 import '../../vpn/cc_channel.dart';
 import '../../widgets/banner_palette.dart';
+import '../../widgets/connection_test_stages.dart';
+import '../../widgets/diagnostics_history_view.dart';
 import '../../widgets/http_reply_view.dart';
+import '../../widgets/request_headers_field.dart';
 import '../../widgets/safe_bottom.dart';
 import '../app_picker_screen.dart';
 
@@ -33,6 +36,10 @@ class _UrlCheckTabState extends State<UrlCheckTab>
     with SnackHelper, AutomaticKeepAliveClientMixin {
   final _cc = CcChannel.instance;
   final _urlCtrl = TextEditingController();
+
+  /// §774 — заголовки запроса (поле Headers): готовая запись ставит свои,
+  /// свой адрес их не сбрасывает.
+  final _headersCtrl = TextEditingController();
   StreamSubscription<ConnectionTestEvent>? _sub;
 
   String _packageName = '';
@@ -57,8 +64,8 @@ class _UrlCheckTabState extends State<UrlCheckTab>
 
   final _scroll = ScrollController();
 
-  /// Стадии, которые пользователь переключил против умолчания [_autoOpen].
-  final Set<int> _toggled = {};
+  /// Сбрасывает раскрытые вручную этапы: новый ключ [ConnectionTestStages].
+  int _stagesEpoch = 0;
 
   /// Стадии находки, на которую нажали: подсвечены и раскрыты.
   Set<int> _focus = const {};
@@ -72,6 +79,10 @@ class _UrlCheckTabState extends State<UrlCheckTab>
   void initState() {
     super.initState();
     widget.homeController.addListener(_onHome);
+    // §774 — готовые адреса из `diagnostics_targets.json`.
+    unawaited(DiagnosticTargets.load().then((_) {
+      if (mounted) setState(() {});
+    }, onError: (_) {}));
   }
 
   @override
@@ -79,6 +90,7 @@ class _UrlCheckTabState extends State<UrlCheckTab>
     widget.homeController.removeListener(_onHome);
     _stop();
     _urlCtrl.dispose();
+    _headersCtrl.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -96,6 +108,8 @@ class _UrlCheckTabState extends State<UrlCheckTab>
       setState(() => _urlError = getLocalText.s("Enter an http or https URL"));
       return;
     }
+    final headers = parseRequestHeaders(_headersCtrl.text);
+    if (headers == null) return;
     FocusScope.of(context).unfocus();
     _stop();
     final trace = ConnectionTestTrace();
@@ -108,7 +122,7 @@ class _UrlCheckTabState extends State<UrlCheckTab>
       _runFresh = _fresh;
       _running = true;
       _savedAt = null;
-      _toggled.clear();
+      _stagesEpoch++;
       _focus = const {};
     });
     _sub = _cc.connectionTest.listen((e) {
@@ -137,6 +151,8 @@ class _UrlCheckTabState extends State<UrlCheckTab>
       fresh: _fresh,
       userAgent: resolveAppUserAgent(),
       maxBytes: HttpReply.maxBytes,
+      // §774 — заголовки из поля Headers.
+      headers: headers,
     );
     if (!ok && mounted && identical(_trace, trace)) {
       setState(() {
@@ -185,6 +201,14 @@ class _UrlCheckTabState extends State<UrlCheckTab>
     setState(() {
       _urlCtrl.text = link;
       _urlCtrl.selection = TextSelection.collapsed(offset: link.length);
+      // §774 — готовая запись ставит свои заголовки; недавний адрес — нет.
+      for (final c in DiagnosticTargets.cached?.urlChecks ??
+          const <DiagnosticTarget>[]) {
+        if (c.value == link) {
+          _headersCtrl.text = formatRequestHeaders(c.headers);
+          break;
+        }
+      }
       _urlError = null;
       _resetResult();
     });
@@ -211,7 +235,7 @@ class _UrlCheckTabState extends State<UrlCheckTab>
       _runDepth = r.depth;
       _runApp = r.packageName;
       _runFresh = r.fresh;
-      _toggled.clear();
+      _stagesEpoch++;
       _focus = const {};
       _savedAt = r.at;
     });
@@ -220,9 +244,6 @@ class _UrlCheckTabState extends State<UrlCheckTab>
           duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
   }
-
-  static String _hhmm(DateTime t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   Widget? _urlSuffix() {
     final clear = _urlCtrl.text.isEmpty
@@ -244,11 +265,12 @@ class _UrlCheckTabState extends State<UrlCheckTab>
       position: PopupMenuPosition.under,
       onSelected: _pickLink,
       itemBuilder: (ctx) => <PopupMenuEntry<String>>[
-        for (final c in kDiagnosticChecks)
+        for (final c in DiagnosticTargets.cached?.urlChecks ??
+            const <DiagnosticTarget>[])
           PopupMenuItem<String>(
-            value: c.url,
+            value: c.value,
             child: Text(
-              getLocalText.s(c.title),
+              getLocalText.s(c.label),
               style: const TextStyle(fontSize: 13),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
@@ -273,66 +295,13 @@ class _UrlCheckTabState extends State<UrlCheckTab>
     );
   }
 
-  Widget _historyRow(BuildContext context, UrlCheckRecord r) {
-    final sev = switch (r.outcome) {
-      UrlCheckOutcome.success => BannerSeverity.success,
-      UrlCheckOutcome.warning => BannerSeverity.warning,
-      UrlCheckOutcome.error => BannerSeverity.error,
-      UrlCheckOutcome.stopped => BannerSeverity.info,
-    };
-    final color = bannerIconColor(context, sev);
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: _running ? null : () => _showSaved(r),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            Icon(
-              switch (r.outcome) {
-                UrlCheckOutcome.success => Icons.check_circle,
-                UrlCheckOutcome.warning => Icons.warning_amber_rounded,
-                UrlCheckOutcome.error => Icons.error,
-                UrlCheckOutcome.stopped => Icons.stop_circle_outlined,
-              },
-              size: 20,
-              color: color,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    r.link,
-                    style: theme.textTheme.bodyMedium,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                  Text(
-                    // Время первым: длинный текст ошибки режется с конца.
-                    '${_hhmm(r.at)} · ${r.summary}',
-                    style: theme.textTheme.bodySmall?.copyWith(color: color),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// Результат относится к параметрам своего прогона: смена любого из них
   /// снимает дерево и останавливает идущую проверку.
   void _resetResult() {
     _stop();
     _trace = null;
     _savedAt = null;
-    _toggled.clear();
+    _stagesEpoch++;
     _focus = const {};
   }
 
@@ -379,7 +348,6 @@ class _UrlCheckTabState extends State<UrlCheckTab>
     super.build(context);
     final cs = Theme.of(context).colorScheme;
     final trace = _trace;
-    final rows = trace?.rows() ?? const <TraceRow>[];
     final history = UrlCheckHistory.instance.items;
     final savedAt = _savedAt;
     return ListView(
@@ -407,7 +375,13 @@ class _UrlCheckTabState extends State<UrlCheckTab>
             isDense: true,
           ),
         ),
-        const SizedBox(height: 12),
+        RequestHeadersField(
+          controller: _headersCtrl,
+          enabled: !_running,
+          padding: const EdgeInsets.only(top: 4),
+          onChanged: () => setState(() {}),
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             Text(
@@ -487,7 +461,11 @@ class _UrlCheckTabState extends State<UrlCheckTab>
         const SizedBox(height: 4),
         FilledButton.icon(
           onPressed:
-              _running ? () => setState(_stop) : (_tunnelUp ? _run : null),
+              _running
+                  ? () => setState(_stop)
+                  : (_tunnelUp && parseRequestHeaders(_headersCtrl.text) != null
+                      ? _run
+                      : null),
           icon: Icon(_running ? Icons.stop : Icons.play_arrow),
           label: Text(
             _running ? getLocalText.s("Stop") : getLocalText.s("Run"),
@@ -506,32 +484,31 @@ class _UrlCheckTabState extends State<UrlCheckTab>
           const SizedBox(height: 16),
           _summary(context, trace),
           if (savedAt != null)
-            Padding(
+            SavedResultNote(
+              at: savedAt,
               padding: const EdgeInsets.only(left: 32, bottom: 4),
-              child: Text(
-                getLocalText.s("Saved result from %s", _hhmm(savedAt)),
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: cs.onSurfaceVariant),
-              ),
             ),
           for (final f in trace.result?.findings ?? const <TestFinding>[])
             _finding(context, f),
           const SizedBox(height: 8),
-          for (final row in rows) _stageRow(context, trace, row),
+          ConnectionTestStages(
+            key: ValueKey(_stagesEpoch),
+            trace: trace,
+            running: _running,
+            focus: _focus,
+          ),
           if (savedAt == null && _runDepth == ConnectionTestDepth.http)
             ..._replyBlock(context),
         ],
-        if (history.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          Text(
-            getLocalText.s("History"),
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: 4),
-          for (final r in history) _historyRow(context, r),
-        ],
+        // §778 — общий с STUN и Network Quality блок истории.
+        DiagnosticsHistoryBlock(
+          rows: [
+            for (final r in history)
+              HistoryRowData(
+                  title: r.link, summary: r.summary, at: r.at, outcome: r.outcome),
+          ],
+          onTap: _running ? null : (i) => _showSaved(history[i]),
+        ),
       ],
     );
   }
@@ -682,395 +659,8 @@ class _UrlCheckTabState extends State<UrlCheckTab>
     );
   }
 
-  /// Раскрыта ли стадия без тапа: корневая причина, пустой или ошибочный
-  /// ответ DNS приложения, стадии выбранной находки.
-  bool _autoOpen(ConnectionTestTrace t, TestStage s) {
-    if (s.id != 0 && t.result?.rootCause == s.id) return true;
-    if (_focus.contains(s.id)) return true;
-    if (s.kind == 'app_dns' && s.result != StageResult.running) {
-      final rcode = s.attr('rcode');
-      if (rcode.isNotEmpty && rcode != 'NOERROR') return true;
-      if (rcode == 'NOERROR' && _answers(s).isEmpty) return true;
-    }
-    return false;
-  }
-
-  /// Записи ответа DNS приложения: атрибут `answer` по одной (ядро SPEC 139
-  /// релиз 2). У стадии `dns` атрибут `answers` — число записей, не список.
-  static List<String> _answers(TestStage s) => s.attrsOf('answer');
-
-  static const _shownApart = {
-    'answer',
-    'authority',
-    'source',
-    'cache_age',
-    'stale',
-    'type',
-    'lost_race',
-  };
-
-  Widget _stageRow(BuildContext context, ConnectionTestTrace t, TraceRow row) {
-    final s = row.stage;
-    final cs = Theme.of(context).colorScheme;
-    final isRoot = t.result?.rootCause == s.id && s.id != 0;
-    final auto = _autoOpen(t, s);
-    final open = auto != _toggled.contains(s.id);
-    final small = Theme.of(context).textTheme.bodySmall;
-    final mono = small?.copyWith(fontFamily: 'monospace');
-    final muted = small?.copyWith(color: cs.onSurfaceVariant);
-    final rcode = s.attr('rcode');
-    final badRcode = rcode.isNotEmpty && rcode != 'NOERROR';
-    final details =
-        open ? _details(context, t, s, mono, muted) : const <Widget>[];
-    return InkWell(
-      onTap: () => setState(
-        () => _toggled.contains(s.id)
-            ? _toggled.remove(s.id)
-            : _toggled.add(s.id),
-      ),
-      child: Container(
-        color: isRoot
-            ? cs.errorContainer.withValues(alpha: 0.5)
-            : _focus.contains(s.id)
-                ? cs.tertiaryContainer.withValues(alpha: 0.5)
-                : null,
-        child: CustomPaint(
-          painter: _TreeLinesPainter(
-            lastPath: row.lastPath,
-            color: cs.outlineVariant,
-          ),
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: _TreeLinesPainter.indent(row.depth),
-              right: 4,
-              top: 4,
-              bottom: 4,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _resultIcon(context, s.result),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: s.kind,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            // Тип DNS-запроса (A/AAAA/HTTPS) — в строке: без него
-                            // три app_dns одного домена неразличимы.
-                            if (s.attr('type').isNotEmpty)
-                              TextSpan(
-                                text: ' ${s.attr('type')}',
-                                style: TextStyle(color: cs.onSurfaceVariant),
-                              ),
-                            if (s.subject.isNotEmpty)
-                              TextSpan(text: '  ${s.subject}'),
-                            if (badRcode)
-                              TextSpan(
-                                text: '  $rcode',
-                                style: TextStyle(color: cs.error),
-                              ),
-                          ],
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: open ? 4 : 1,
-                      ),
-                    ),
-                    if (s.durationMs > 0)
-                      Text(
-                        // l10n-exempt: unit
-                        '${s.durationMs} ms',
-                        style: muted,
-                      ),
-                    Icon(
-                      open ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-                for (final w in details)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 22, top: 2),
-                    child: w,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Тело раскрытой стадии (§688): что за шаг, почему такой исход, откуда
-  /// ответ DNS, записи ответа и authority, прочие атрибуты, ошибка.
-  List<Widget> _details(
-    BuildContext context,
-    ConnectionTestTrace t,
-    TestStage s,
-    TextStyle? mono,
-    TextStyle? muted,
-  ) {
-    final cs = Theme.of(context).colorScheme;
-    final out = <Widget>[];
-    final about = stageKindText(s.kind);
-    if (about != null) out.add(Text(about, style: muted));
-    final why = _resultNote(t, s);
-    if (why != null) out.add(Text(why, style: muted));
-    final source = _sourceText(s);
-    if (source != null) out.add(Text(source, style: muted));
-    final answers = _answers(s);
-    if (answers.isNotEmpty) {
-      out.add(Text(getLocalText.s("Answer"), style: muted));
-      for (final a in answers) {
-        out.add(SelectableText(a, style: mono));
-      }
-    } else if (s.kind == 'app_dns' && s.attr('rcode') == 'NOERROR') {
-      // Без `source` сервер не спрашивали: ответило правило или тип
-      // отсекла стратегия домена (SPEC 139 §4).
-      out.add(Text(
-          s.attr('source').isEmpty
-              ? getLocalText.s(
-                  "No records: the core answered without asking a DNS server (a rule or the domain strategy)")
-              : getLocalText.s("No records"),
-          style: muted));
-    }
-    final authority = s.attrsOf('authority');
-    if (authority.isNotEmpty) {
-      out.add(Text(getLocalText.s("Authority"), style: muted));
-      for (final a in authority) {
-        out.add(SelectableText(a, style: mono));
-      }
-    }
-    final rcode = s.attr('rcode');
-    final badRcode = rcode.isNotEmpty && rcode != 'NOERROR';
-    for (final a in s.attrs) {
-      if (_shownApart.contains(a.key)) continue;
-      // Код ответа уже в строке этапа.
-      if (badRcode && a.key == 'rcode') continue;
-      out.add(SelectableText('${a.key}: ${a.value}', style: mono));
-    }
-    if (s.error.isNotEmpty && !(badRcode && s.error == 'rcode $rcode')) {
-      out.add(SelectableText(s.error, style: mono?.copyWith(color: cs.error)));
-    }
-    return out;
-  }
-
-  String? _resultNote(ConnectionTestTrace t, TestStage s) {
-    switch (s.result) {
-      case StageResult.skipped:
-        // SPEC 139 §5.13: проиграл параллельную попытку. Номер победителя —
-        // id стадии; 0 — победитель на этом уровне неизвестен.
-        if (s.attrs.any((a) => a.key == 'lost_race')) {
-          final winner = t.stage(int.tryParse(s.attr('lost_race')) ?? 0);
-          return winner == null
-              ? getLocalText.s("Cut short: a parallel attempt answered first")
-              : getLocalText.s(
-                  "Lost the race: %s answered first",
-                  winner.subject.isEmpty ? winner.kind : winner.subject,
-                );
-        }
-        final root = t.rootStage;
-        if (root == null || root.id == s.id) return getLocalText.s("Not run");
-        return getLocalText.s(
-          "Not run: %s failed",
-          '${root.kind} ${root.subject}'.trim(),
-        );
-      case StageResult.reused:
-        return getLocalText.s("Reused: an open connection or a cached answer");
-      case StageResult.noAck:
-        return getLocalText.s("Sent; the protocol gives no confirmation");
-      case StageResult.notEvaluated:
-        return getLocalText.s("Not evaluated");
-      default:
-        return null;
-    }
-  }
-
-  /// Возраст записи кэша: секунды до 2 мин, минуты до 2 ч, дальше часы.
-  // l10n-exempt: units
-  static String _ageText(int sec) => sec < 120
-      ? '$sec s'
-      : sec < 7200
-          ? '${sec ~/ 60} min'
-          : '${sec ~/ 3600} h';
-
-  String? _sourceText(TestStage s) {
-    switch (s.attr('source')) {
-      case 'network':
-        return getLocalText.s("From the network");
-      case 'cache':
-        final age = int.tryParse(s.attr('cache_age'));
-        final text = age == null
-            ? getLocalText.s("From cache")
-            : getLocalText.s("From cache, %s old", _ageText(age));
-        return s.attr('stale') == 'true'
-            ? '$text · ${getLocalText.s("expired, refreshing")}'
-            : text;
-      case 'local':
-        return getLocalText.s("Local answer: fake IP or hosts");
-      default:
-        return null;
-    }
-  }
-
-  Widget _resultIcon(BuildContext context, StageResult r) {
-    final cs = Theme.of(context).colorScheme;
-    // Тест остановлен или оборван: незавершённая стадия больше не идёт.
-    if (r == StageResult.running && !_running) {
-      return Tooltip(
-        message: getLocalText.s("Stopped"),
-        child: Icon(Icons.stop_circle_outlined, size: 16, color: cs.outline),
-      );
-    }
-    if (r == StageResult.running) {
-      return const SizedBox(
-        width: 16,
-        height: 16,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      );
-    }
-    final (icon, color, tip) = switch (r) {
-      StageResult.ok => (
-          Icons.check,
-          bannerIconColor(context, BannerSeverity.success),
-          getLocalText.s("OK"),
-        ),
-      StageResult.failed => (Icons.close, cs.error, getLocalText.s("Failed")),
-      StageResult.skipped => (
-          Icons.remove,
-          cs.outline,
-          getLocalText.s("Skipped"),
-        ),
-      StageResult.reused => (
-          Icons.replay,
-          cs.primary,
-          getLocalText.s("Reused"),
-        ),
-      StageResult.noAck => (
-          Icons.help_outline,
-          bannerIconColor(context, BannerSeverity.warning),
-          getLocalText.s("Sent, not confirmed"),
-        ),
-      _ => (Icons.block, cs.outline, getLocalText.s("Not evaluated")),
-    };
-    return Tooltip(
-      message: tip,
-      child: Icon(icon, size: 16, color: color),
-    );
-  }
 }
 
-/// §688 — одна строка о том, что за шаг, по `kind` ядра (SPEC 139 §4);
-/// null — kind неизвестен (словарь ядра открыт), строки нет.
-String? stageKindText(String kind) => switch (kind) {
-      'app_dns' => getLocalText.s("DNS query the app makes for the site"),
-      'route' => getLocalText.s(
-          "Routing rule match: which outbound takes the connection",
-        ),
-      'group' => getLocalText.s("Node selection inside a group"),
-      'chain' => getLocalText.s("Chain unfolded into its nodes"),
-      'dial' => getLocalText.s("Connection through a node"),
-      'detour' =>
-        getLocalText.s("Hand-off to the detour that carries this node"),
-      'lookup' => getLocalText.s(
-          "Resolving the server address of a node or DNS server",
-        ),
-      'dns' => getLocalText.s("Query to a DNS server"),
-      'dns_member' => getLocalText.s(
-          "Query to one server of a DNS group",
-        ),
-      'connection' => getLocalText.s(
-          "Connection to the DNS server, already open: idle in the pool or opened by a parallel query",
-        ),
-      'wake' => getLocalText.s("Waking an endpoint that was idle-suspended"),
-      'tcp_connect' => getLocalText.s("TCP connection to the server"),
-      'udp' => getLocalText
-          .s("UDP socket to the server; UDP has no handshake to confirm"),
-      'quic' => getLocalText.s("QUIC connection to the server"),
-      'tls' => getLocalText.s("TLS handshake with the server"),
-      'reality' => getLocalText.s(
-          "REALITY check: did the server recognize the client",
-        ),
-      'transport' => getLocalText.s(
-          "Transport over TLS: WS, gRPC, XHTTP, HTTPUpgrade or H2",
-        ),
-      'auth' => getLocalText.s(
-          "Authentication: the server confirms the credentials",
-        ),
-      'wg_handshake' => getLocalText.s("WireGuard handshake with the peer"),
-      'proxy_header' => getLocalText.s(
-          "Protocol header to the server; this protocol sends no confirmation",
-        ),
-      'target_tls' => getLocalText.s(
-          "TLS with the site itself, through the tunnel",
-        ),
-      'first_byte' => getLocalText.s("First bytes of the site's response"),
-      'http' => getLocalText.s("HTTP response of the site"),
-      _ => null,
-    };
-
-/// §688 — линии дерева слева от строки стадии: вертикаль у предков, у
-/// которых ниже есть ещё братья, уголок у самой строки. Высота строки любая
-/// (раскрытая выше): вертикали тянутся на всю высоту и стыкуются с соседями.
-class _TreeLinesPainter extends CustomPainter {
-  _TreeLinesPainter({required this.lastPath, required this.color});
-
-  final List<bool> lastPath;
-  final Color color;
-
-  static const double _step = 14;
-  static const double _base = 4;
-
-  /// Отступ содержимого строки глубины [depth].
-  static double indent(int depth) => _base + depth * _step;
-
-  /// Середина значка исхода по вертикали (top padding 4 + половина 16).
-  static const double _elbowY = 12;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final depth = lastPath.length - 1;
-    if (depth <= 0) return;
-    final p = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    // Колонка уровня i стоит под значком предка уровня i.
-    double col(int i) => _base + i * _step + 7;
-    for (var i = 1; i < depth; i++) {
-      if (!lastPath[i]) {
-        canvas.drawLine(
-          Offset(col(i - 1), 0),
-          Offset(col(i - 1), size.height),
-          p,
-        );
-      }
-    }
-    final x = col(depth - 1);
-    final last = lastPath[depth];
-    canvas.drawLine(Offset(x, 0), Offset(x, last ? _elbowY : size.height), p);
-    canvas.drawLine(Offset(x, _elbowY), Offset(indent(depth) - 2, _elbowY), p);
-  }
-
-  @override
-  bool shouldRepaint(_TreeLinesPainter old) =>
-      old.color != color || !_sameList(old.lastPath, lastPath);
-
-  static bool _sameList(List<bool> a, List<bool> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-}
 
 /// §687 — текст находки по коду ядра (SPEC 139 §6); null — код неизвестен,
 /// показывается как есть.
