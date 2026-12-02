@@ -310,6 +310,37 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   int _directionsWithoutNodesStamp = 0;
   int get directionsWithoutNodesStamp => _directionsWithoutNodesStamp;
 
+  /// §784 — правила, снятые последней УСПЕШНОЙ сборкой из-за цели, которой
+  /// нет в конфиге, `route_final`, переключённый на vpn-1, и DNS-серверы,
+  /// выпавшие из-за висячего `detour`. Stamp растёт на каждую сборку, где
+  /// есть хоть что-то из этого, — Home показывает один SnackBar на сборку.
+  List<DroppedRuleTarget> _droppedRuleTargets = const [];
+  List<DroppedRuleTarget> get droppedRuleTargets => _droppedRuleTargets;
+  String? _routeFinalMissing;
+  String? get routeFinalMissing => _routeFinalMissing;
+  List<DroppedDnsDetour> _droppedDnsDetours = const [];
+  List<DroppedDnsDetour> get droppedDnsDetours => _droppedDnsDetours;
+  int _ruleTargetsStamp = 0;
+  int get ruleTargetsStamp => _ruleTargetsStamp;
+
+  /// Итог одной сборки ЗАМЕНЯЕТ прежний, пустой тоже. Stamp растёт, если
+  /// есть что показать или было что показывать: Home по пустому итогу
+  /// закрывает прежнюю всплывашку. Новый воркспейс — новый контроллер
+  /// (`HomeScreen` с ключом поколения), итог начинается с пустого.
+  void _setRuleTargets(List<DroppedRuleTarget> rules, String? missingFinal,
+      List<DroppedDnsDetour> dns) {
+    final had = _droppedRuleTargets.isNotEmpty ||
+        _routeFinalMissing != null ||
+        _droppedDnsDetours.isNotEmpty;
+    _droppedRuleTargets = rules;
+    _routeFinalMissing = missingFinal;
+    _droppedDnsDetours = dns;
+    if (had || rules.isNotEmpty || missingFinal != null || dns.isNotEmpty) {
+      _ruleTargetsStamp++;
+      notifyListeners();
+    }
+  }
+
   /// §555 / задача 570 — предупреждения движка шаблона последней успешной
   /// сборки (`template_degraded`): Home показывает их коротким снеком
   /// «Template: N warnings» с переходом в шторку кодов. Сохранение они не
@@ -1509,16 +1540,32 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     // выхода: перестановка тёзок меняет ключ записи, но не адрес узла.
     await _relinkTailscaleState(before, after, renamed);
     final diff = diffNodeAddresses(before, after, renamed: renamed);
-    if (diff.moves.isEmpty && diff.gone.isEmpty && goneContainers.isEmpty) {
+    // Фича 033 — контейнеры, которых больше нет (в т. ч. роспуск папки с
+    // сохранением серверов): член группы «весь контейнер» на них снимается.
+    final afterIds = {
+      for (final l in after)
+        if (l is! UserServer) l.id,
+    };
+    final removedContainers = {
+      for (final l in before)
+        if (l is! UserServer && !afterIds.contains(l.id)) l.id,
+    };
+    if (diff.moves.isEmpty &&
+        diff.gone.isEmpty &&
+        goneContainers.isEmpty &&
+        removedContainers.isEmpty) {
       return null;
     }
     final chains = await SettingsStorage.getChains();
+    final groups = await SettingsStorage.getLinkGroups();
     final r = relinkNodeLinks(
       after,
       chains,
+      groups: groups,
       moves: diff.moves,
       gone: diff.gone,
       goneContainers: goneContainers,
+      removedContainers: removedContainers,
     );
     for (var i = 0; i < _entries.length && i < r.lists.length; i++) {
       if (!identical(r.lists[i], after[i])) _entries[i]._replaceList(r.lists[i]);
@@ -1527,11 +1574,16 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       await SettingsStorage.setChains(r.chains);
       _chainsRelinked = true;
     }
+    // Фича 033 — члены корневых групп переписаны или сняты.
+    if (r.cleared.linkGroupsChanged || r.rewritten.linkGroupsChanged) {
+      await SettingsStorage.setLinkGroups(r.groups);
+    }
     final cleared = r.cleared;
     if (!cleared.isEmpty) {
       AppLog.I.info('Node links cleared: ${cleared.detourCarriers.length} '
           'detour(s), ${cleared.groupMembers} group member(s), '
-          '${cleared.positions} chain position(s)');
+          '${cleared.positions} chain position(s), '
+          '${cleared.linkGroupMembers} auto group member(s)');
       if (subject != null) {
         _linkNotices.add(NodeLinkNotice(subject: subject, change: cleared));
       }
@@ -2185,6 +2237,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // кэш цели не попадают.
       final config = await SettingsStorage.runAsSceneOwner(() => !stale,
           () => SettingsStorage.withoutDirtyBump(_generate));
+      // 781 — сцену переписали, пока шла сборка (восстановление бэкапа):
+      // конфиг собран из прежнего снимка. Не отдавать его на запись и флаг
+      // не гасить — пересоберёт новый контроллер.
+      if (stale) throw const StaleSceneOwnerError();
       _lastGeneratedConfig = config;
       // §707 итер. 9 — итоговые теги узлов с полями Taildrop: теги этой
       // сборки (с суффиксом дедупа), в зеркало boxvpn_boot.
@@ -2410,6 +2466,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     // безвредно), но ДО возврата json: `generateConfig`-catch выставит
     // `_lastError` и вернёт null, все callsite сделают skip-save.
     if (result.validation.hasFatal) {
+      // Отказ сборки — тоже итог: прежний результат всплывашки не держится.
+      _setRuleTargets(const [], null, const []);
       final fatal = result.validation.fatal;
       for (final issue in fatal) {
         AppLog.I.error('Validation: ${issue.renderEn()}');
@@ -2424,6 +2482,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       _directionsWithoutNodesStamp++;
       notifyListeners();
     }
+    _setRuleTargets(result.droppedRuleTargets, result.routeFinalMissing,
+        result.droppedDnsDetours);
     _templateWarnings = result.templateWarnings;
     if (_templateWarnings.isNotEmpty) {
       _templateWarningsStamp++;

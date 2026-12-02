@@ -11,6 +11,7 @@ import '../services/app_log.dart';
 import '../services/core_reject/core_reject_guard.dart';
 import '../services/core_reject/core_reject_runner.dart';
 import '../services/core_reject/core_reject_state.dart';
+import 'home/bootstrap_rebuild.dart';
 import 'home/core_reject_ui.dart';
 import '../services/error_humanize.dart';
 import '../services/nudges/active_time_tracker.dart';
@@ -60,6 +61,7 @@ import '../services/update_checker.dart';
 import '../vpn/box_vpn_client.dart';
 import '../services/l10n/locale_controller.dart';
 import 'home/widgets/template_warnings_snack.dart';
+import 'home/widgets/rule_targets_snack.dart';
 import '../widgets/double_back_to_exit.dart';
 import '../services/probe/probe_lifecycle.dart';
 import '../services/workspaces/workspace_controller.dart';
@@ -289,6 +291,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     // SnackBar (паттерн §166: всплывашка снизу, не баннер).
     _prevNoNodesStamp = _subController.directionsWithoutNodesStamp;
     _subController.addListener(_onDirectionsWithoutNodes);
+    // §784 — правила, снятые сборкой из-за несуществующей цели, и
+    // route_final, переключённый на vpn-1: та же транзиентная всплывашка.
+    _prevRuleTargetsStamp = _subController.ruleTargetsStamp;
+    _subController.addListener(_onRuleTargets);
     // §555 — предупреждения шаблона после сборки: снек со счётчиком.
     _prevTemplateStamp = _subController.templateWarningsStamp;
     _subController.addListener(_onTemplateWarnings);
@@ -377,6 +383,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 5),
       ));
+    });
+  }
+
+  /// §784 — сборка сняла правила, чья цель не существует (правило в
+  /// хранилище цело), DNS-серверы с несуществующим detour и/или переключила
+  /// маршрут по умолчанию на vpn-1:
+  /// всплывашка снизу, один показ на сборку (дедуп по stamp). Конфиг при
+  /// этом собран и применяется.
+  int _prevRuleTargetsStamp = 0;
+  final _ruleTargetsSnack = RuleTargetsSnack();
+  void _onRuleTargets() {
+    final stamp = _subController.ruleTargetsStamp;
+    if (stamp == _prevRuleTargetsStamp) return;
+    _prevRuleTargetsStamp = stamp;
+    final dropped = _subController.droppedRuleTargets;
+    final missingFinal = _subController.routeFinalMissing;
+    final dnsDropped = _subController.droppedDnsDetours;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _ruleTargetsSnack.show(context,
+          rules: dropped, dns: dnsDropped, missingFinal: missingFinal);
     });
   }
 
@@ -587,12 +614,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
         // поднимаем VPN, о котором человек уже просил.
         final startAfterRebuild = await _vpn.takeStartAfterRebuild();
         if (!mounted) return;
-        if (hasEntries && emptyConfig && tunnelUp) {
+        // 781 — решение вынесено в чистую функцию (таблица в тесте); новое
+        // правило: источников нет, а устаревший конфиг на диске есть.
+        final action = bootstrapConfigAction(
+          hasEntries: hasEntries,
+          emptyConfig: emptyConfig,
+          tunnelUp: tunnelUp,
+          dirty: dirty,
+        );
+        if (action == BootstrapConfigAction.configLoadError) {
           // §116 case B — конфиг не прочёлся, но туннель жив и несёт рабочий
           // конфиг. НЕ пересобираем (нечего примирять, пересборка+tunnelUp =
           // ложный «config changed»). Постоянная error-плашка + рестарт.
           _controller.markConfigLoadError();
-        } else if (hasEntries && (emptyConfig || dirty)) {
+        } else if (action == BootstrapConfigAction.rebuild) {
           // case A (нет конфига, туннель не поднят) или реальный dirty →
           // пересобрать. Дифф в saveParsedConfig снимет ложный «config changed»,
           // если конфиг совпал с работающим.
@@ -645,7 +680,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
       // §101 — AutoUpdater после bootstrap'а: его appStart-fetch'и персистят
       // настройки (mtime bump) и не должны попадать в окно сборки конфига.
       // mounted-guard: после dispose (autoUpdater остановлен) не рестартуем.
-      if (mounted) _autoUpdater.start();
+      // 781 — после восстановления бэкапа первый проход принудительный.
+      // Запрос забирает только живой владелец сцены: бутстрап прежнего
+      // экрана, дошедший сюда после remount'а, его не съест.
+      if (mounted) {
+        _autoUpdater.start(
+            forceFirstPass: !_subController.stale &&
+                WorkspaceController.I.takePendingSubscriptionRefresh());
+      }
       StartupTiming.I.bootstrapDone(
           note: rebuildMs == null ? 'no rebuild' : 'rebuild $rebuildMs ms');
     }
@@ -671,6 +713,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     _filter.dispose();
     _controller.removeListener(_onControllerChange);
     _subController.removeListener(_onDirectionsWithoutNodes);
+    _subController.removeListener(_onRuleTargets);
+    // Итог сборки этой сцены не переживает её (смена воркспейса).
+    _ruleTargetsSnack.dismiss();
     _subController.removeListener(_onTemplateWarnings);
     _controller.removeListener(_checkChainTroubles);
     _subController.removeListener(_checkChainTroubles);
@@ -1126,11 +1171,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
           presenter: _nodeList,
           state: state,
           showEmptyGuide: showEmptyGuide,
-          onRestoreFromBackup: () =>
-              restoreFromBackup(context, _subController, _autoUpdater),
+          onRestoreFromBackup: () => restoreFromBackup(context),
           onReceiveFromPhone: _isTelevision
-              ? () => unawaited(receiveFromPhone(
-                  context, _subController, _autoUpdater))
+              ? () => unawaited(receiveFromPhone(context))
               : null,
           onTapToConnect: () => unawaited(_startWithAutoRefresh()),
           rowKeyFor: _nodeRowKey, // §203
