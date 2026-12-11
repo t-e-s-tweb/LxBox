@@ -3,6 +3,7 @@ import 'dart:convert' show utf8;
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart' show FileType;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -27,6 +28,7 @@ import '../services/preset_nodes_view.dart';
 import '../services/preset_on_change.dart';
 import '../services/rule_display_names.dart';
 import '../services/rule_set_downloader.dart';
+import '../services/rule_set_files.dart';
 import '../services/storage_migration/rule_set_cache_ids.dart';
 import '../services/rule_transfer.dart';
 import '../services/selectable_to_custom.dart';
@@ -36,6 +38,7 @@ import '../widgets/ui_helpers.dart';
 import '../services/url_launcher.dart';
 import '../services/utf8_decode.dart';
 import '../widgets/export_action_sheet.dart';
+import '../services/rule_target_servers.dart';
 import '../widgets/outbound_picker.dart';
 import 'direction_edit_screen.dart';
 import 'custom_rule_edit_screen.dart';
@@ -111,6 +114,10 @@ class _RoutingScreenState extends State<RoutingScreen>
   // custom-rule tile (N Направлений × M правил реконструкций/build). Инвалидируем
   // при любой мутации _directions (_invalidateOutboundOptions).
   List<RoutingOutboundOption>? _cachedOutboundOptions;
+
+  /// Задача 790 — цели раздела Servers пикера Action (сервер, Tailscale,
+  /// цепочка, группа). Пересчитывается после загрузки и правки источников.
+  List<RuleTargetServer> _targetServers = const [];
   // §674 — пул кандидатов Направлений от сборщика (не снимок ядра): число
   // узлов в подписи и превью редактора работают без туннеля. null — ещё
   // считается; поколение отсекает устаревший ответ.
@@ -151,7 +158,10 @@ class _RoutingScreenState extends State<RoutingScreen>
   @override
   void onLocaleTemplateFetch({required bool first}) {
     if (first) {
-      unawaited(_load().then((_) => _focusDirectionIfAny()));
+      unawaited(_load().then((_) {
+        _focusDirectionIfAny();
+        return _refreshTargetServers();
+      }));
     } else {
       unawaited(_refetchTemplate());
     }
@@ -269,7 +279,23 @@ class _RoutingScreenState extends State<RoutingScreen>
     setState(() {});
   }
 
+  /// Задача 790 — пересчёт целей Servers из источников, цепочек и групп.
+  Future<void> _refreshTargetServers() async {
+    final chains = await SettingsStorage.getChains();
+    final groups = await SettingsStorage.getLinkGroups();
+    if (!mounted) return;
+    final next = collectRuleTargetServers(
+      lists: [for (final e in widget.subController.entries) e.list],
+      chains: chains,
+      groups: groups,
+      directions: _directions,
+    );
+    if (listEquals(next, _targetServers)) return;
+    setState(() => _targetServers = next);
+  }
+
   void _onSubControllerChanged() {
+    unawaited(_refreshTargetServers());
     // §674 — источники поменялись: пул пересчитать (с отсрочкой — контроллер
     // уведомляет пачками).
     _nodePoolDebounce?.cancel();
@@ -591,7 +617,8 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   /// §248 Q3 — heal молчаливым не бывает: SnackBar со счётчиками вылеченных
   /// ссылок после мутации Направления. [ruleLead] — вводная для rules-части
-  /// («disabled» / «deleted»; §274 убрал flag-set-heal и его вводную).
+  /// («disabled»; §274 убрал flag-set-heal и его вводную, задача 783 —
+  /// уведомление удаления: всё названо в подтверждении).
   /// Оба счётчика ненулевые → один суммарный SnackBar. Нулевые → тишина.
   void _notifyHealed(
     Direction direction,
@@ -609,9 +636,8 @@ class _RoutingScreenState extends State<RoutingScreen>
       return;
     }
     final label = direction.label.isNotEmpty ? direction.label : direction.tag;
-    // §393 A3 — include-heal бывает ТОЛЬКО на удалении, и там `ruleLead` уже
-    // «deleted»: одиночный include-heal (правила и detour'ы на Направление не
-    // ссылались) берёт ту же вводную, а не detour'ную.
+    // §393 A3 — include-heal бывает ТОЛЬКО на удалении, а удаление с задачи
+    // 783 сюда не приходит; условие держит общий форматтер счётчиков.
     final lead = healed.rules > 0 ||
             healed.includes > 0 ||
             healed.chainPositions > 0 ||
@@ -704,12 +730,14 @@ class _RoutingScreenState extends State<RoutingScreen>
     );
     if (result == null || !mounted) return;
     if (result.wasDeleted) {
-      // deleteDirection в storage лечит ссылки: rules → vpn-1 (§202),
-      // detour-ссылки → None (§248), include-ссылки вычеркнуты (§393 A3).
-      // Счётчики — в SnackBar ниже.
+      // deleteDirection в storage лечит ссылки: правила, route_final и DNS →
+      // цель, выбранная в подтверждении (задача 783), detour-ссылки → None
+      // (§248), include-ссылки вычеркнуты (§393 A3). Уведомления после
+      // удаления нет: всё названо в подтверждении.
       final healed = await DirectionMutations.delete(
         direction.tag,
         widget.subController,
+        to: result.deleteTarget,
       );
       if (!mounted) return;
       await _resyncHealedRefs(healed);
@@ -730,7 +758,6 @@ class _RoutingScreenState extends State<RoutingScreen>
       });
       _markDirty();
       _refreshNodePool(); // §674 — тег Направления больше не зарезервирован
-      _notifyHealed(direction, healed, ruleLead: getLocalText.s('deleted'));
     } else if (result.saved != null) {
       final saved = result.saved!;
       // §202/§248/§274 — persist Направления: disable лечит оба рода ссылок,
@@ -978,7 +1005,12 @@ class _RoutingScreenState extends State<RoutingScreen>
       // Контекст санации: теги ВСЕХ Направлений (ссылку на выключенный лечит
       // существующая механика §274/§277) + DNS-теги как в дропдауне §117
       // (`edit_controller._loadDnsServerTags`: storage-refs ∪ template).
-      final directionTags = {for (final c in _directions) c.tag};
+      // Задача 790 — цели Servers (сервер, Tailscale, цепочка, группа)
+      // — тоже законные цели: правило на них не уходит на vpn-1.
+      final directionTags = {
+        for (final c in _directions) c.tag,
+        for (final s in _targetServers) s.tag,
+      };
       final existingServers = await SettingsStorage.getDnsServers();
       final existingServerTags = <String>{
         for (final s in existingServers)
@@ -1199,6 +1231,7 @@ class _RoutingScreenState extends State<RoutingScreen>
       // шаблона + порядковый суффикс копий; fallback — сохранённый снапшот.
       displayName: ruleDisplayName(rule, _customRules, _template),
       options: options,
+      targetServers: _targetServers,
       subtitle: subtitle,
       pickerValue: pickerValue,
       pickerDisabled: pickerDisabled,
@@ -1338,22 +1371,19 @@ class _RoutingScreenState extends State<RoutingScreen>
       _srsCached.remove(rule.id);
       _markDirty();
     });
-    // Подчищаем cached-файлы: SRS — один файл по `id`, preset — по каждому
-    // remote rule_set'у пресета + убираем composite-ключи из _srsCached.
-    if (rule.allRefs.isNotEmpty) {
-      // ## 12 / §757 — файл на каждый набор дерева.
-      for (final cacheId in rule.cacheIds) {
-        unawaited(RuleSetDownloader.delete(cacheId));
+    // Подчищаем cached-файлы, на которые больше никто не ссылается
+    // (задача 792): свои — всегда, общие файлы пресета — когда не осталось
+    // другой копии того же пресета. Composite-ключи — из _srsCached.
+    final preset =
+        rule is CustomRulePreset ? _presetFor(rule.presetId) : null;
+    final removedTags = await deleteRuleSetFilesOfRemovedRule(
+        rule, _customRules, preset);
+    if (!mounted || rule is! CustomRulePreset) return;
+    setState(() {
+      for (final tag in removedTags) {
+        _srsCached.remove(_presetSrsKey(rule, tag));
       }
-    } else if (rule is CustomRulePreset) {
-      final preset = _presetFor(rule.presetId);
-      if (preset != null) {
-        for (final rs in _remoteRuleSetsOf(preset)) {
-          unawaited(RuleSetDownloader.deleteForPreset(rule.presetId, rs.tag));
-          _srsCached.remove(_presetSrsKey(rule, rs.tag));
-        }
-      }
-    }
+    });
   }
 
   void _addCustomRule() async {
@@ -1369,6 +1399,7 @@ class _RoutingScreenState extends State<RoutingScreen>
       outboundOptions: _outboundOptions()
           .map((o) => OutboundOption(value: o.tag, label: o.label))
           .toList(),
+      targetServers: _targetServers,
       // §279 — дедуп по ВИДИМЫМ именам: inline-правило не может взять
       // live-label пресета (display-резолв + снапшоты).
       existingNames: visibleRuleNames(_customRules, _template),
@@ -1406,6 +1437,7 @@ class _RoutingScreenState extends State<RoutingScreen>
       outboundOptions: _outboundOptions()
           .map((o) => OutboundOption(value: o.tag, label: o.label))
           .toList(),
+      targetServers: _targetServers,
       existingNames: existing,
       preset: current.kind == CustomRuleKind.preset
           ? _presetFor(current.presetId)

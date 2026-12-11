@@ -102,6 +102,8 @@ Future<String> _requireFreeChainTag(String? tag, List<SourceChain> chains) async
   final used = [
     ...chains.map((c) => c.tag),
     ...directions.map((d) => d.tag),
+    // Фича 033 — группы из ссылок делят корневое пространство тегов.
+    ...(await _getLinkGroups()).map((g) => g.tag),
   ];
   final wanted = (tag ?? nextChainTag(used)).trim();
   final conflict = directionTagConflict(wanted, used);
@@ -200,6 +202,9 @@ Future<SourceChain> _renameChain(String oldTag, SourceChain chain) async {
           ChainEntry(retargetChainHopRefs([renamed], retarget).single),
         ChainEntry(:final chain) =>
           ChainEntry(retargetChainHopRefs([chain], retarget).single),
+        // Фича 033 — корневой член-узел группы идёт за цепочкой.
+        GroupEntry(:final group) =>
+          GroupEntry(retargetGroupRootNodeMembers(group, retarget)),
         ContainerEntry(:final list) =>
           ContainerEntry(retargetDetourRefs(list, retarget).healed ?? list),
         OpaqueEntry() => e,
@@ -236,10 +241,22 @@ Future<void> _reorderChains(List<SourceChain> chains) => _setChains(chains);
 /// попадает — там остаётся деградация билдера `chain_hop_missing`. Узел может
 /// вернуться следующим обновлением, и фоновое событие не вправе молча резать
 /// маршруты, которые пользователь написал руками.
-Future<ChainHealResult> _deleteChain(String tag) async {
+///
+/// Задача 790 — правила, `route_final` и DNS-серверы на цепочке переходят на
+/// цель замены [to] (по умолчанию vpn-1), как у удаления группы (задача
+/// 783). Допустимы только [deleteReplacementTags], иначе [ArgumentError]
+/// до любой записи.
+Future<ChainHealResult> _deleteChain(String tag, {String to = 'vpn-1'}) async {
+  if (!deleteReplacementTags(await _getDirections(), tag).contains(to)) {
+    throw ArgumentError.value(to, 'to', 'not a replacement target');
+  }
   final chains = (await _getChains()).toList()..removeWhere((c) => c.tag == tag);
   final healed = clearChainHopRefs(chains, tag);
-  await _setChains(healed.chains);
+  await _setChains(healed.chains, flush: false);
+  // Фича 033 (P5) — член-узел группы на удалённую цепочку снимается.
+  await _dropLinkGroupRootNodeRefs(tag, flush: false);
+  await _retargetOutboundRefs({tag: to});
+  await _save();
   return healed;
 }
 

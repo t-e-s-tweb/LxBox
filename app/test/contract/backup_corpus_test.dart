@@ -7,6 +7,7 @@ import 'package:lxbox/models/auto_select.dart';
 import 'package:lxbox/models/custom_rule.dart';
 import 'package:lxbox/models/direction.dart';
 import 'package:lxbox/models/dns_ref.dart';
+import 'package:lxbox/models/link_group.dart';
 import 'package:lxbox/models/node_link.dart';
 import 'package:lxbox/models/record_codec.dart';
 import 'package:lxbox/models/node_spec.dart';
@@ -233,6 +234,7 @@ class _State {
   List<ServerList> lists = [];
   List<Direction> directions = [];
   List<SourceChain> chains = [];
+  List<LinkGroup> groups = [];
   List<CustomRule> rules = [];
   List<DnsServerRef> dnsServers = [];
   List<DnsRuleRef> dnsRules = [];
@@ -252,6 +254,7 @@ class _State {
         lists: lists,
         directions: directions,
         chains: chains,
+        groups: groups,
         // §640 — правила сцены: файл без ключа `rules` их не трогает.
         rules: rules,
         receiverTargets: sceneTargets,
@@ -268,6 +271,7 @@ class _State {
     lists = plan.lists;
     directions = plan.directions;
     chains = plan.chains;
+    groups = plan.groups;
     // `rules[]` — единственная секция полной замены (BACKUP.md §9 п. 7).
     rules = plan.rules;
     final file = plan.file;
@@ -552,10 +556,17 @@ void _checkDetours(_State state, Map<String, dynamic> expected) {
 /// Член без `folder_id` внутри папки — член этой папки (NODE_LINK §5.1 № 8);
 /// группа по правилу явного состава не несёт — `members: []`. `default` —
 /// тег выбранного члена (§565), сверяется как ссылка на члена папки.
+///
+/// Контракт 1.1.191 — в карту входят и корневые группы из ссылок (фича
+/// 033); у ссылки ожидания необязательный `type` — вид члена: есть ключ —
+/// сверяется, нет — не проверяется. Член группы в папке — всегда `node`.
+/// Контракт 1.1.201 — так же необязательные `filter` / `invert` члена-
+/// контейнера (033 P11): есть ключ — сверяются дословно.
 void _checkGroups(_State state, Map<String, dynamic> expected) {
   final want = (expected['groups'] as Map?)?.cast<String, dynamic>();
   if (want == null) return;
-  final got = <String, List<String>>{
+  final got = <String,
+      List<({String type, String view, String filter, bool invert})>>{
     for (final l in state.lists)
       if (l is FolderServers)
         for (final m in l.members)
@@ -563,15 +574,35 @@ void _checkGroups(_State state, Map<String, dynamic> expected) {
             g.tag: switch (g.membership) {
               ExplicitMembers(:final members) => [
                   for (final link in members)
-                    _resolveHop(
-                            link.isRoot
-                                ? NodeLink(folderId: l.id, tag: link.tag)
-                                : link,
-                            state.lists)
-                        .view,
+                    (
+                      type: 'node',
+                      view: _resolveHop(
+                              link.isRoot
+                                  ? NodeLink(folderId: l.id, tag: link.tag)
+                                  : link,
+                              state.lists)
+                          .view,
+                      filter: '',
+                      invert: false,
+                    ),
                 ],
-              RuleMembers() => const <String>[],
+              RuleMembers() => const <({
+                  String type,
+                  String view,
+                  String filter,
+                  bool invert
+                })>[],
             },
+    for (final g in state.groups)
+      g.tag: [
+        for (final m in g.members)
+          (
+            type: m.type.wire,
+            view: _resolveHop(m.link, state.lists).view,
+            filter: m.filter,
+            invert: m.invert,
+          ),
+      ],
   };
   final gotDefault = <String, String?>{
     for (final l in state.lists)
@@ -587,11 +618,33 @@ void _checkGroups(_State state, Map<String, dynamic> expected) {
   expect(got.keys.toSet(), want.keys.toSet(), reason: 'набор групп');
   for (final entry in want.entries) {
     final w = (entry.value as Map).cast<String, dynamic>();
+    final wantMembers = [
+      for (final m in (w['members'] as List? ?? const []))
+        (m as Map).cast<String, dynamic>(),
+    ];
+    final gotMembers = got[entry.key]!;
+    String typed(String? type, String view) =>
+        type == null ? view : '$type $view';
+    bool has(int i, String k) =>
+        i < wantMembers.length && wantMembers[i].containsKey(k);
+    String filtered(String s, String? filter, bool? invert) => [
+          s,
+          if (filter != null) 'filter=${jsonEncode(filter)}',
+          if (invert != null) 'invert=$invert',
+        ].join(' ');
     expect(
-      got[entry.key],
       [
-        for (final m in (w['members'] as List? ?? const []))
-          _wantLinkView((m as Map).cast<String, dynamic>()),
+        for (var i = 0; i < gotMembers.length; i++)
+          filtered(
+              typed(has(i, 'type') ? gotMembers[i].type : null,
+                  gotMembers[i].view),
+              has(i, 'filter') ? gotMembers[i].filter : null,
+              has(i, 'invert') ? gotMembers[i].invert : null),
+      ],
+      [
+        for (final m in wantMembers)
+          filtered(typed(m['type'] as String?, _wantLinkView(m)),
+              m['filter'] as String?, m['invert'] as bool?),
       ],
       reason: '${entry.key}: члены группы',
     );

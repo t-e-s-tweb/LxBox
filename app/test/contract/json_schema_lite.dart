@@ -4,7 +4,8 @@
 // `allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`, `minimum`/`maximum`,
 // `minLength`, `minItems`, `pattern`, булева схема свойства (`false` —
 // ключа быть не может) (контракт 1.1.158: `native_prefs.memory_limit`;
-// 1.1.179, §757: `rules[].body` — `oneOf` простого правила и `logical`). `format`,
+// 1.1.179, §757: `rules[].body` — `oneOf` простого правила и `logical`;
+// 1.1.201: `dependentRequired` — `invert` члена группы только при `filter`). `format`,
 // `default`, `title`, `description` проверки не несут.
 //
 // Библиотеки валидатора в зависимостях проекта нет, а тянуть её ради одного
@@ -24,6 +25,7 @@ const Set<String> _known = {
   'type',
   'properties',
   'required',
+  'dependentRequired',
   'additionalProperties',
   'enum',
   'const',
@@ -35,6 +37,7 @@ const Set<String> _known = {
   'minItems',
   'if',
   'then',
+  'else',
   'minimum',
   'maximum',
   'minLength',
@@ -121,6 +124,17 @@ void _validate(
     for (final req in (schema['required'] as List? ?? const [])) {
       if (!value.containsKey(req)) errors.add('$at: missing required "$req"');
     }
+    final dependent =
+        (schema['dependentRequired'] as Map?)?.cast<String, dynamic>() ??
+            const {};
+    for (final d in dependent.entries) {
+      if (!value.containsKey(d.key)) continue;
+      for (final req in (d.value as List)) {
+        if (!value.containsKey(req)) {
+          errors.add('$at: "${d.key}" requires "$req"');
+        }
+      }
+    }
     final additional = schema['additionalProperties'];
     for (final entry in value.entries) {
       final key = '${entry.key}';
@@ -182,9 +196,13 @@ void _validate(
 
   final ifSchema = schema['if'];
   final thenSchema = schema['then'];
-  if (ifSchema is Map && thenSchema is Map) {
-    if (_matches(value, ifSchema.cast<String, dynamic>(), root)) {
-      _validate(value, thenSchema.cast<String, dynamic>(), root, at, errors);
+  final elseSchema = schema['else'];
+  if (ifSchema is Map) {
+    final branch = _matches(value, ifSchema.cast<String, dynamic>(), root)
+        ? thenSchema
+        : elseSchema;
+    if (branch is Map) {
+      _validate(value, branch.cast<String, dynamic>(), root, at, errors);
     }
   }
 }

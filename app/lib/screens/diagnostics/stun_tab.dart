@@ -8,8 +8,9 @@ import '../../services/diagnostics/diagnostic_check.dart';
 import '../../services/diagnostics/stun_checker.dart';
 import '../../services/diagnostics/stun_test.dart';
 import '../../services/l10n/locale_controller.dart';
-import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/picker_search.dart';
 import '../../widgets/connection_test_stages.dart';
+import '../../widgets/diagnostics_history_view.dart';
 import '../../widgets/safe_bottom.dart';
 import '../../widgets/stun_check_view.dart';
 
@@ -43,6 +44,10 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
 
   /// Этапы проверки по правилам маршрутизации; null — не было проверки.
   ConnectionTestTrace? _trace;
+
+  /// §778 — показан результат из истории: время той проверки.
+  DateTime? _savedAt;
+  final _scroll = ScrollController();
   StreamSubscription<TestStage>? _stagesSub;
 
   @override
@@ -67,6 +72,7 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
     if (_running) unawaited(_cc.stop());
     unawaited(_sub?.cancel());
     unawaited(_stagesSub?.cancel());
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -84,6 +90,7 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
     StunRecentServers.instance.remember(server);
     setState(() {
       _running = true;
+      _savedAt = null;
       _progress = null;
       _result = null;
       _error = '';
@@ -116,34 +123,57 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
             through,
             StunResultView.errorText(r));
       }
+      // §778 — в историю: итог или ошибка; остановленная проверка — нет.
+      if (r.ok || _error.isNotEmpty) {
+        stunCheckHistory.add(StunCheckRecord(
+          server: server,
+          through: tag,
+          result: r.ok ? r : null,
+          error: _error,
+          at: DateTime.now(),
+          trace: _trace,
+        ));
+      }
     });
   }
 
+  /// §778 — строка истории: её результат и параметры наверху, без нового прогона.
+  void _showSaved(StunCheckRecord r) {
+    setState(() {
+      _server = r.server;
+      _through = r.through;
+      _result = r.result;
+      _error = r.error;
+      _trace = r.trace;
+      _savedAt = r.at;
+    });
+    if (_scroll.hasClients) {
+      _scroll.animateTo(0,
+          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+  }
+
   Future<void> _pickThrough(List<String> nodes) async {
-    final picked = await showAppBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => ConstrainedBox(
-          constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(ctx).size.height * 0.7),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: nodes.length + 1,
-            itemBuilder: (ctx, i) {
-              final tag = i == 0 ? '' : nodes[i - 1];
-              return ListTile(
-                dense: true,
-                selected: tag == _through,
-                title: Text(
-                  i == 0 ? getLocalText.s("Core: routing rules") : tag,
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                ),
-                onTap: () => Navigator.of(ctx).pop(tag),
-              );
-            },
+    // 🔍 в шапке — поиск по имени узла ([SearchablePickerSheet]).
+    PickerItem item(String tag) => PickerItem(
+          search: [tag.isEmpty ? getLocalText.s("Core: routing rules") : tag],
+          build: (ctx) => ListTile(
+            dense: true,
+            selected: tag == _through,
+            title: Text(tag.isEmpty ? getLocalText.s("Core: routing rules") : tag,
+                overflow: TextOverflow.ellipsis, maxLines: 1),
+            onTap: () => Navigator.of(ctx).pop(tag),
           ),
-        ),
+        );
+    final picked = await showPickerSheet<String>(
+      context: context,
+      builder: (ctx) => SearchablePickerSheet(
+        title: getLocalText.s("Through"),
+        // Первый пункт — по правилам маршрутизации (пустой тег).
+        sections: [
+          PickerSection(items: [item(''), for (final n in nodes) item(n)]),
+        ],
+      ),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -151,6 +181,7 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
       _result = null;
       _trace = null;
       _error = '';
+      _savedAt = null;
     });
   }
 
@@ -162,10 +193,13 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
     // Узел пропал из группы (сменили группу) — назад к исходящему по умолчанию.
     final through = nodes.contains(_through) ? _through : '';
     final serverOk = validStunServer(_server);
+    final history = stunCheckHistory.items;
     return ListView(
+      controller: _scroll,
       padding: const EdgeInsets.all(16).withSafeBottom(context),
       children: [
         StunServerField(
+          boxedLabel: true,
           value: _server,
           onChanged: (v) => setState(() {
             _server = v;
@@ -173,6 +207,7 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
               _result = null;
               _trace = null;
               _error = '';
+              _savedAt = null;
             }
           }),
         ),
@@ -231,6 +266,10 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
                   ?.copyWith(color: theme.colorScheme.error),
             ),
           ),
+        if (_savedAt case final at? when !_running) ...[
+          const SizedBox(height: 12),
+          SavedResultNote(at: at),
+        ],
         if (_running || _result != null) ...[
           const SizedBox(height: 16),
           StunResultView(
@@ -249,6 +288,11 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
             running: _running,
           ),
         ],
+        // §778 — история проверок (общий блок с URL Check).
+        DiagnosticsHistoryBlock(
+          rows: [for (final r in history) StunResultView.historyRow(r)],
+          onTap: _running ? null : (i) => _showSaved(history[i]),
+        ),
       ],
     );
   }

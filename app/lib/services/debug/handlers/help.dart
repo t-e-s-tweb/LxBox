@@ -62,7 +62,8 @@ GET /help[?format=text|json]        This map. No auth. text (default) — markdo
 
 GET /state                          HomeState dump (tunnel, groups, nodes_count, last_delay, traffic, busy).
                                       last_start_error / last_start_error_at — last VPN start/stop
-                                      failure reason; cleared only by a successful start; in-memory
+                                      failure reason (after a core-reject guard run: the error the
+                                      run ended with); cleared only by a successful start; in-memory
                                       (empty after process restart)
 GET /state/subs[?reveal=true]       Subscriptions. URL masked default; reveal=true — full URL
 GET /state/rules                    CustomRule[] — sealed: inline | srs | preset (with per-kind fields)
@@ -114,8 +115,8 @@ POST /impair/{tag}/schedule         Body: {"entries":[...], "start":""|"now"|"fi
 
 GET /logs?limit=N&source=app|core&q=substr&level=error,warning,info,debug
                                     AppLog entries (per-source quotas:
-                                      app=300, core=500 in-memory).
-                                      limit  — default 200, max 1000
+                                      app=1000, core=500 in-memory).
+                                      limit  — default 200, max 1500
                                       source — filter by source
                                       q      — substring search in message
                                       level  — multi-filter, comma-separated
@@ -216,8 +217,10 @@ POST /warp/quick                               WARP quick start headless (the Au
 GET    /rules                                  alias /state/rules
 GET    /rules/{id}                             Single rule
 POST   /rules[?rebuild=true]                   Create. Body: CustomRule JSON, kind=inline|srs|preset
+                                                 (409 for a preset already in the rules: one rule per preset)
 PATCH  /rules/{id}[?rebuild=true]              Partial update (any subset of fields)
-DELETE /rules/{id}[?rebuild=true]              Delete
+DELETE /rules/{id}[?rebuild=true]              Delete. Rule-set files of the rule go only with rebuild=true
+                                                 (the saved config uses them until rebuilt)
 POST   /rules/reorder                          Body: {"order":[id1,id2,...]} — all ids required; renumbers the num axis
 POST   /rules/move                             Body: {"id":"<uuid>","after":"<uuid>"|null} — §370 mirror of the UI drag:
                                                  rule takes target.num+1, neighbours shift only if that number is taken
@@ -240,6 +243,10 @@ GET    /subs/{id}[?reveal=true][?warnings=true]  Single entry. reveal=true also 
 POST   /subs[?rebuild=true]                    Create. Body {"input":"<url|URI|WG-conf|JSON-outbounds>"}.
                                                  input runs through the parser pipeline (same as UI paste);
                                                  JSON with multiple outbounds may create several entries.
+                                                 A subscription URL that is already added → 409 (the
+                                                 message names the existing id). A URL whose first update
+                                                 runs past the request budget → 202 with id, `pending`
+                                                 and empty tags; the update keeps running.
                                                  Rejected input → 400, nothing created; top-level dropped[]
                                                  lists the parse reasons ({code, path, value, title_en}).
                                                  → 201 {id, kind, tags} (one entry) or {ids, count, tags}; tags = final
@@ -270,7 +277,9 @@ PATCH  /subs/{id}[?rebuild=true][?reveal=true] Update meta, any subset: {enabled
                                                  field, null resets it to inherit (node → source → global).
                                                  fallback_delay must be a core duration (500ms, 1s) → else 400.
                                                  Responses carry "tls": all four keys, or {} when nothing is set.
-DELETE /subs/{id}[?rebuild=true]               Remove
+DELETE /subs/{id}[?target=T&rebuild=true]      Remove. Rules, route_final and DNS servers on a single server's
+                                                 nodes move to target T (default vpn-1; direct-out, enabled
+                                                 Directions, vpn-1; other → 400), see "healed"
 POST   /subs/{id}/refresh                      Force HTTP re-fetch (SubscriptionServers only). Fire-and-forget.
 POST   /subs/reorder                           Body {"order":[id1,id2,...]} — exactly the current ids
 
@@ -367,10 +376,15 @@ PATCH  /directions/{tag}[?rebuild=true]          Partial update: {label,enabled,
                                                  prefix is added to / stripped from the stored label
                                                  (like detour-server tag marks) — responses carry the
                                                  normalized label, which may differ from what was sent.
-DELETE /directions/{tag}[?rebuild=true]          Remove. vpn-1 is not deletable (409). References to the removed
-                                                 direction (route_final / custom-rule outbound) degrade to vpn-1;
-                                                 detour references (override_detour / members[].detour) reset
-                                                 to None.
+DELETE /directions/{tag}[?target=T][?rebuild=true]
+                                                 Remove. vpn-1 is not deletable (409). Rules (outbound and
+                                                 outbound-type preset variables), route_final and DNS servers
+                                                 (template outbound variables, body.detour) that name the
+                                                 direction or its <tag>-auto switch to one target T (default
+                                                 vpn-1; any rule target except the direction itself and its
+                                                 -auto, else 400). Detour references reset to None; chain
+                                                 positions, auto group members and other directions' include
+                                                 entries are removed.
 POST   /directions/reorder[?rebuild=true]        Body {"order":["vpn-1",...]} — exactly the current tags.
                                                  Direction order = emit order in the config.
 
@@ -453,7 +467,10 @@ PATCH  /chains/{tag}[?rebuild=true]              Partial update: {tag,enabled,ho
                                                  lx.detour.strip) — not read, not stored.
                                                  rewrite = JSON merge-patch (RFC 7396) per outbound type, kept
                                                  verbatim (a null inside DELETES a key — no "empty cleanup").
-DELETE /chains/{tag}[?rebuild=true]              Remove. Positions of OTHER chains pointing at the removed tag
+DELETE /chains/{tag}[?target=T&rebuild=true]     Remove. Rules, route_final and DNS servers on the chain move to
+                                                 target T (default vpn-1; direct-out, enabled Directions, vpn-1;
+                                                 other → 400), "healed.target" names it.
+                                                 Positions of OTHER chains pointing at the removed tag
                                                  are NOT cleaned up (dropping a position makes it a DIFFERENT
                                                  route) — the build degrades such a chain as a whole
                                                  ("chain_hop_missing"). The response lists them in
@@ -796,7 +813,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET', 'path': '/ping', 'auth': false, 'description': 'Health-check', 'response': '{"pong":true,"server":"lxbox-debug","uptime_seconds":N}'},
     {'method': 'GET', 'path': '/help', 'auth': false, 'description': 'This capability map', 'params': {'format': 'text|json (default text)'}},
     // State
-    {'method': 'GET', 'path': '/state', 'description': 'HomeState dump (tunnel, groups, nodes, traffic). With the app in the background the group selection is pulled from the core at request time. last_start_error/last_start_error_at — last VPN start/stop failure reason; cleared only by a successful start; in-memory (empty after process restart)'},
+    {'method': 'GET', 'path': '/state', 'description': 'HomeState dump (tunnel, groups, nodes, traffic). With the app in the background the group selection is pulled from the core at request time. last_start_error/last_start_error_at — last VPN start/stop failure reason (after a core-reject guard run: the error the run ended with); cleared only by a successful start; in-memory (empty after process restart)'},
     {'method': 'GET', 'path': '/state/subs', 'params': {'reveal': 'true|false (default false → URLs masked)'}, 'description': 'Subscriptions list'},
     {'method': 'GET', 'path': '/state/rules', 'description': 'CustomRule[] sealed (inline|srs|preset)'},
     {'method': 'GET', 'path': '/state/storage', 'description': 'Raw SettingsStorage._cache JSON'},
@@ -889,7 +906,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET', 'path': '/directions/{tag}', 'description': "Single direction (tag = the direction's outbound tag, e.g. vpn-1 or a custom one)"},
     {'method': 'POST', 'path': '/directions', 'params': {'rebuild': 'true|false'}, 'body': 'optional {"label":"...","tag":"..."} + any PATCH field', 'description': 'Create direction. No tag → first free vpn-N; a custom tag is accepted as-is. No cap on the number of directions. Rejected tag → 409 with the machine reason: empty|reserved|duplicate|auto_twin.'},
     {'method': 'PATCH', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'body': 'Any subset: {label,enabled,include_direct,include_block,node_filter,node_filter_invert,default_filter,include,interrupt_exist_connections,auto,detour}', 'description': 'Partial update. auto merges into current urltest options; "auto":null disables the twin. tag immutable; vpn-1 cannot be disabled. detour:true = direction selectable as detour target (stays a valid rule target; include_block allowed); vpn-1+detour → 409; detour:false resets detour references to None. Toggling detour renames the direction: the reserved gear prefix is added to/stripped from the stored label — responses carry the normalized label. Mutation responses carry "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
-    {'method': 'DELETE', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'description': 'Remove direction. vpn-1 not deletable (409). Rule references degrade to vpn-1; detour references reset to None; the tag is stripped from every other direction include[]; outbound-type variables of template DNS servers and rule presets, and body.detour of user DNS servers, degrade to vpn-1. Response carries "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
+    {'method': 'DELETE', 'path': '/directions/{tag}', 'params': {'target': 'replacement target, default vpn-1', 'rebuild': 'true|false'}, 'description': 'Remove direction. vpn-1 not deletable (409). Rules (outbound and outbound-type preset variables), route_final and DNS servers (outbound-type variables of template servers, body.detour of user servers) that name the direction or its <tag>-auto switch to one target: ?target= (any rule target — direct-out, an enabled direction, block — except the direction itself and its -auto; else 400), default vpn-1. Detour references reset to None; the tag is stripped from every other direction include[], chain positions and auto group members. Response carries "healed":{target,rules,detours,includes,chain_positions,dns_servers} and "link_groups" when groups lost a member.'},
     {'method': 'POST', 'path': '/directions/reorder', 'params': {'rebuild': 'true|false'}, 'body': '{"order":[tag,...]}', 'description': 'Reorder (exactly the current tags). Order = emit order in config.'},
     // Mixins CRUD (spec 704)
     {'method': 'GET', 'path': '/mixins', 'description': 'List mixins of the final config in apply order: {id,name,enabled,target,op,value}'},

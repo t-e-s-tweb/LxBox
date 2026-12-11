@@ -9,6 +9,7 @@ import '../models/auto_select.dart';
 import '../models/core_reject_verdict.dart';
 import '../models/import_rule.dart';
 import '../models/node_link.dart';
+import '../models/direction.dart' show deleteReplacementTags;
 import '../models/node_spec.dart';
 import '../models/node_warning.dart';
 import '../models/server_list.dart';
@@ -25,6 +26,7 @@ import '../services/app_log.dart';
 import '../services/taildrop_tags_sync.dart' show pushTaildropTags;
 import 'subscription_controller/cache_rehydrate.dart';
 import 'subscription_controller/core_reject_ops.dart';
+import 'subscription_controller/refresh_timing.dart';
 import '../services/core_reject/core_reject_guard.dart';
 import '../services/automation/event_emitter.dart';
 import '../services/config_dirty_check.dart';
@@ -54,7 +56,9 @@ import '../services/parser/tailscale_split.dart';
 import '../services/parser/uri_parsers.dart';
 import '../services/parser/uri_utils.dart';
 import '../services/haptic_service.dart';
+import '../services/rule_target_servers.dart';
 import '../services/settings_storage.dart';
+import '../services/startup_timing.dart';
 import '../services/subscription/auto_updater.dart';
 import '../services/subscription/http_cache.dart';
 import '../services/subscription/input_helpers.dart';
@@ -205,6 +209,21 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   bool get configDirty => SettingsStorage.configDirty;
   set configDirty(bool v) => SettingsStorage.configDirty = v;
 
+  /// 801 — флаг поднят не только загрузкой подписки (см.
+  /// [SettingsStorage.configDirtyVisible]): по нему плашка и подсветка ⟳.
+  bool get configDirtyVisible => SettingsStorage.configDirtyVisible;
+
+  /// 801 — последняя успешная сборка не несла видимых правок: всё, что
+  /// подняло флаг до её старта, пришло из загрузки подписок. Запись такого
+  /// конфига при живом туннеле не зовёт перезапускать VPN.
+  bool get lastBuildQuiet => _lastBuildQuiet;
+
+  /// 801 — для всплывашки ручного Update: загруженное применится только на
+  /// следующем старте VPN (см. [AutoUpdater.changesWaitForNextStart]).
+  bool get updateWaitsForNextStart =>
+      _autoUpdater?.changesWaitForNextStart ?? false;
+  bool _lastBuildQuiet = false;
+
   /// §101 — завершение стартового восстановления нод из HTTP-кеша.
   /// Bootstrap-rebuild (home_screen) обязан дождаться, иначе соберёт конфиг
   /// из подписок с ещё пустыми `nodes` и молча потеряет их outbounds.
@@ -308,6 +327,47 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   int _directionsWithoutNodesStamp = 0;
   int get directionsWithoutNodesStamp => _directionsWithoutNodesStamp;
 
+  /// §784 — правила, снятые последней УСПЕШНОЙ сборкой из-за цели, которой
+  /// нет в конфиге, `route_final`, переключённый на vpn-1, и DNS-серверы,
+  /// выпавшие из-за висячего `detour`. Stamp растёт на каждую сборку, где
+  /// есть хоть что-то из этого, — Home показывает один SnackBar на сборку.
+  List<DroppedRuleTarget> _droppedRuleTargets = const [];
+  List<DroppedRuleTarget> get droppedRuleTargets => _droppedRuleTargets;
+  String? _routeFinalMissing;
+  String? get routeFinalMissing => _routeFinalMissing;
+  List<DroppedDnsDetour> _droppedDnsDetours = const [];
+  List<DroppedDnsDetour> get droppedDnsDetours => _droppedDnsDetours;
+  // Задача 790 — цели-серверы, чей тег забрал узел подписки или папки.
+  List<CapturedTarget> _capturedTargets = const [];
+  List<CapturedTarget> get capturedTargets => _capturedTargets;
+  int _ruleTargetsStamp = 0;
+  int get ruleTargetsStamp => _ruleTargetsStamp;
+
+  /// Итог одной сборки ЗАМЕНЯЕТ прежний, пустой тоже. Stamp растёт, если
+  /// есть что показать или было что показывать: Home по пустому итогу
+  /// закрывает прежнюю всплывашку. Новый воркспейс — новый контроллер
+  /// (`HomeScreen` с ключом поколения), итог начинается с пустого.
+  void _setRuleTargets(List<DroppedRuleTarget> rules, String? missingFinal,
+      List<DroppedDnsDetour> dns,
+      [List<CapturedTarget> captured = const []]) {
+    final had = _droppedRuleTargets.isNotEmpty ||
+        _routeFinalMissing != null ||
+        _droppedDnsDetours.isNotEmpty ||
+        _capturedTargets.isNotEmpty;
+    _droppedRuleTargets = rules;
+    _routeFinalMissing = missingFinal;
+    _droppedDnsDetours = dns;
+    _capturedTargets = captured;
+    if (had ||
+        rules.isNotEmpty ||
+        missingFinal != null ||
+        dns.isNotEmpty ||
+        captured.isNotEmpty) {
+      _ruleTargetsStamp++;
+      notifyListeners();
+    }
+  }
+
   /// §555 / задача 570 — предупреждения движка шаблона последней успешной
   /// сборки (`template_degraded`): Home показывает их коротким снеком
   /// «Template: N warnings» с переходом в шторку кодов. Сохранение они не
@@ -395,6 +455,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   }
 
   Future<void> _rehydrateFromCache() async {
+    // Задача 772 — строка времени старта: регидрация целиком, чтение тел и
+    // разбор (сумма по подпискам).
+    final readBefore = _hydrateReadUs, parseBefore = _hydrateParseUs;
+    var hydrated = 0;
     try {
       // §101 — обход по снапшоту ссылок (паттерн _fetchEntryByRef): между
       // await'ами юзер может перетащить (§098 moveEntry) или удалить entry,
@@ -407,6 +471,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
         // попадают, а разбор большого тела подвешивал UI. Выключенная
         // догружается по требованию — [ensureHydrated].
         if (!list.enabled) continue;
+        hydrated++;
         await ensureHydrated(entry);
         // §515 — регидрация стартует `unawaited` из `_initBody`: контроллер
         // прежнего слота может дожить до неё уже после переключения.
@@ -416,8 +481,17 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       }
     } finally {
       if (!_rehydrated.isCompleted) _rehydrated.complete();
+      final nodes = _entries.fold<int>(0, (n, e) => n + e.list.nodes.length);
+      StartupTiming.I.mark('rehydrated',
+          note: '$hydrated subscriptions, $nodes nodes; '
+              'read ${(_hydrateReadUs - readBefore) ~/ 1000} ms, '
+              'parse ${(_hydrateParseUs - parseBefore) ~/ 1000} ms');
     }
   }
+
+  /// Задача 772 — суммарное время чтения тел кэша и разбора в регидрации.
+  int _hydrateReadUs = 0;
+  int _hydrateParseUs = 0;
 
   /// §652 — тест-шов: подмена воркера разбора кэша (счёт вызовов, отказ).
   @visibleForTesting
@@ -450,8 +524,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   Future<void> _hydrateEntry(
       SubscriptionEntry entry, SubscriptionServers list) async {
     final shortUrl = maskSubscriptionUrl(list.url);
+    final clock = Stopwatch()..start();
     try {
       final body = await HttpCache.loadBody(list.url);
+      _hydrateReadUs += clock.elapsedMicroseconds;
       if (stale) return;
       if (body == null || body.isEmpty) {
         // §615 — раньше пропуск молчал: вкладка Nodes писала «No nodes
@@ -470,6 +546,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // Бюджет узлов — доля подписки и узлы со ссылками режутся в воркере.
       final budget = await _nodeBudgetInputFor(list);
       if (stale) return;
+      final parseStartUs = clock.elapsedMicroseconds;
       var parsed = await _parseCachedBody(CacheParseInput(
         body: body,
         rules: list.activeImportRules,
@@ -478,6 +555,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
         quota: budget.quota,
         protected: budget.protected,
       ), shortUrl);
+      _hydrateParseUs += clock.elapsedMicroseconds - parseStartUs;
       if (stale) return;
       // Бюджет узлов — пусто после обрезки (доля 0) — не пустой разбор.
       if (parsed.totalNodeCount == 0) {
@@ -573,16 +651,27 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   /// §652 C — разбор тела подписки (ответ сети, снапшот файловой, тело
   /// нового файла) в отдельном isolate; отказ воркера → тот же разбор на
   /// main с warning. Записи журнала воркера воспроизводятся здесь.
+  ///
+  /// [timing] — строка времени обновления (задача 772): вызов воркера,
+  /// возврат и воспроизведение журнала по часам процесса.
   Future<FetchParseResult> _parseFetchedBody(
-      FetchParseInput input, String shortUrl) async {
+      FetchParseInput input, String shortUrl,
+      {RefreshTiming? timing}) async {
     final worker = fetchParseWorkerForTesting ?? parseFetchedInIsolate;
+    final calledAtUs = DateTime.now().microsecondsSinceEpoch;
     try {
       final result = await worker(input, ParseEnvSnapshot.capture());
+      final returnedAtUs = DateTime.now().microsecondsSinceEpoch;
       replayCapturedLogs(result.logs);
+      timing?.noteWorker(result.timing,
+          calledAtUs: calledAtUs,
+          returnedAtUs: returnedAtUs,
+          replayUs: DateTime.now().microsecondsSinceEpoch - returnedAtUs);
       return result;
     } catch (e) {
       AppLog.I.warning('Parse: worker failed for $shortUrl '
           '(${humanizeError(e).renderEn()}) — parsing on main');
+      timing?.noteMainFallback();
       return parseFetchedWithRules(input);
     }
   }
@@ -1477,17 +1566,36 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     // §445 — записи каталогов состояния Tailscale идут за узлами. До раннего
     // выхода: перестановка тёзок меняет ключ записи, но не адрес узла.
     await _relinkTailscaleState(before, after, renamed);
+    // Задача 790 — правила и DNS-серверы на одиночном сервере идут за его
+    // финальным тегом (переименование, смена префикса записи).
+    await _retargetServerTargets(before, after, renamed);
     final diff = diffNodeAddresses(before, after, renamed: renamed);
-    if (diff.moves.isEmpty && diff.gone.isEmpty && goneContainers.isEmpty) {
+    // Фича 033 — контейнеры, которых больше нет (в т. ч. роспуск папки с
+    // сохранением серверов): член группы «весь контейнер» на них снимается.
+    final afterIds = {
+      for (final l in after)
+        if (l is! UserServer) l.id,
+    };
+    final removedContainers = {
+      for (final l in before)
+        if (l is! UserServer && !afterIds.contains(l.id)) l.id,
+    };
+    if (diff.moves.isEmpty &&
+        diff.gone.isEmpty &&
+        goneContainers.isEmpty &&
+        removedContainers.isEmpty) {
       return null;
     }
     final chains = await SettingsStorage.getChains();
+    final groups = await SettingsStorage.getLinkGroups();
     final r = relinkNodeLinks(
       after,
       chains,
+      groups: groups,
       moves: diff.moves,
       gone: diff.gone,
       goneContainers: goneContainers,
+      removedContainers: removedContainers,
     );
     for (var i = 0; i < _entries.length && i < r.lists.length; i++) {
       if (!identical(r.lists[i], after[i])) _entries[i]._replaceList(r.lists[i]);
@@ -1496,11 +1604,16 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       await SettingsStorage.setChains(r.chains);
       _chainsRelinked = true;
     }
+    // Фича 033 — члены корневых групп переписаны или сняты.
+    if (r.cleared.linkGroupsChanged || r.rewritten.linkGroupsChanged) {
+      await SettingsStorage.setLinkGroups(r.groups);
+    }
     final cleared = r.cleared;
     if (!cleared.isEmpty) {
       AppLog.I.info('Node links cleared: ${cleared.detourCarriers.length} '
           'detour(s), ${cleared.groupMembers} group member(s), '
-          '${cleared.positions} chain position(s)');
+          '${cleared.positions} chain position(s), '
+          '${cleared.linkGroupMembers} auto group member(s)');
       if (subject != null) {
         _linkNotices.add(NodeLinkNotice(subject: subject, change: cleared));
       }
@@ -1514,11 +1627,69 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     return cleared;
   }
 
-  Future<void> removeAt(int index) async {
+  /// Задача 790 — одиночные серверы не трогали — пул не считаем: он идёт
+  /// по всем источникам.
+  Future<void> _retargetServerTargets(List<ServerList> before,
+      List<ServerList> after, Map<NodeSpec, NodeSpec> renamed) async {
+    final ub = before.whereType<UserServer>().toList();
+    final ua = after.whereType<UserServer>().toList();
+    if (renamed.isEmpty &&
+        ub.length == ua.length &&
+        [for (var i = 0; i < ub.length; i++) identical(ub[i], ua[i])]
+            .every((x) => x)) {
+      return;
+    }
+    final moves = rootServerTargetMoves(
+      before,
+      after,
+      renamed: renamed,
+      groups: await SettingsStorage.getLinkGroups(),
+      directions: await SettingsStorage.getDirections(),
+    );
+    if (moves.isEmpty) return;
+    final r = await SettingsStorage.retargetOutboundRefs(moves);
+    configDirty = true;
+    AppLog.I.info('Server targets renamed: ${moves.length} tag(s), '
+        '${r.rules} rule(s), ${r.dnsServers} DNS server(s)');
+  }
+
+  /// Задача 790 — финальные теги целей Servers одиночного сервера [index]
+  /// (на них могут ссылаться правила и DNS). Пусто — не одиночный сервер
+  /// или ни один узел не цель.
+  Future<List<String>> serverTargetTagsAt(int index) async {
+    if (index < 0 || index >= _entries.length) return const [];
+    final list = _entries[index].list;
+    if (list is! UserServer) return const [];
+    final tags = rootServerTargetTags(
+      _lists(),
+      groups: await SettingsStorage.getLinkGroups(),
+      directions: await SettingsStorage.getDirections(),
+    );
+    return [
+      for (final n in list.nodes) ?tags[n],
+    ];
+  }
+
+  /// Удалить источник [index]. Задача 790 — правила, `route_final` и
+  /// DNS-серверы на узлах одиночного сервера переходят на цель замены [to]
+  /// (по умолчанию vpn-1; цель вне [deleteReplacementTags] — [ArgumentError]
+  /// до любой записи).
+  Future<void> removeAt(int index, {String to = 'vpn-1'}) async {
     if (index < 0 || index >= _entries.length) return;
+    final targets = await serverTargetTagsAt(index);
+    if (targets.isNotEmpty) {
+      final dirs = await SettingsStorage.getDirections();
+      if (!deleteReplacementTags(dirs, '').contains(to)) {
+        throw ArgumentError.value(to, 'to', 'not a replacement target');
+      }
+    }
     final before = _lists();
     final gone = _entries.removeAt(index);
     final list = gone.list;
+    if (targets.isNotEmpty) {
+      await SettingsStorage.retargetOutboundRefs({for (final t in targets) t: to});
+      configDirty = true;
+    }
     // §439 (D-114) — ссылки на узлы удалённого источника гаснут: detour
     // снимается, позиция уходит из цепочки (цепочка остаётся, §393 D2).
     await _relink(
@@ -1537,15 +1708,26 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     notifyListeners();
   }
 
-  Future<void> updateAt(int index) async {
-    if (index < 0 || index >= _entries.length) return;
-    final list = _entries[index].list;
+  /// 801 — исход для всплывашки ручного Update: состав сменился / тот же /
+  /// загрузка не удалась.
+  Future<SubscriptionUpdateOutcome> updateAt(int index) async {
+    if (index < 0 || index >= _entries.length) {
+      return SubscriptionUpdateOutcome.failed;
+    }
+    final entry = _entries[index];
+    final list = entry.list;
     // Сбрасываем session fail-count для этой подписки — ручной refresh =
     // осознанное действие юзера, замороженная подписка должна разморозиться.
     if (list is SubscriptionServers) {
       _autoUpdater?.resetFailCount(list.url);
     }
-    await _fetchEntry(index, trigger: UpdateTrigger.manual);
+    final changed = await _fetchEntryByRef(entry, trigger: UpdateTrigger.manual);
+    if (changed) return SubscriptionUpdateOutcome.changed;
+    final fresh = entry.list;
+    return fresh is SubscriptionServers &&
+            fresh.lastUpdateStatus == UpdateStatus.ok
+        ? SubscriptionUpdateOutcome.unchanged
+        : SubscriptionUpdateOutcome.failed;
   }
 
   /// §129 — новая файловая подписка из тела файла. Парсит тело; при > 1 ноде
@@ -1724,6 +1906,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   static String memberNameHintFor(NodeSpec n) =>
       _FolderOpsMixin.memberNameHintFor(n);
 
+  /// См. [_FolderOpsMixin.memberRawFor].
+  static String memberRawFor(NodeSpec n, {String? document}) =>
+      _FolderOpsMixin.memberRawFor(n, document: document);
+
   /// См. [_FolderOpsMixin.rawWithName].
   static String rawWithName(String raw, String name) =>
       _FolderOpsMixin.rawWithName(raw, name);
@@ -1744,12 +1930,48 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   /// запускала бы пересборку (а в режиме reload — и попытку reload) на каждом
   /// часовом тике. Ручной путь (⟳ → `_fetchEntryByRef`) гейтится тем же
   /// `sameComposition` внутри.
+  ///
+  /// Ручной ⟳ всех подписок — [pending]: сетевой ответ, который проход
+  /// запустил заранее (загрузки параллельны, применение по одной). Ошибка
+  /// загрузки уходит в обычный путь неудачи. [reactHere] = false: реакцию
+  /// `onUpdateAction` применяет проход, один раз в конце.
   Future<bool> refreshEntry(SubscriptionEntry entry,
           {UpdateTrigger? trigger,
           FetchResult? prefetched,
+          Future<FetchResult>? pending,
+          bool reactHere = true,
           void Function(FetchResult fetched)? onFetched}) =>
       _fetchEntryByRef(entry,
-          trigger: trigger, prefetched: prefetched, onFetched: onFetched);
+          trigger: trigger,
+          prefetched: prefetched,
+          pending: pending,
+          reactHere: reactHere,
+          onFetched: onFetched);
+
+  /// Сетевой запрос тела подписки — тот же, что в [refreshEntry] (своя
+  /// identity, тестовый клиент). Проход ручного ⟳ запускает его заранее.
+  Future<FetchResult> fetchSubscriptionBody(SubscriptionServers list) =>
+      fetchRaw(UrlSource(list.url, identity: list.identity),
+          client: httpClientForTesting);
+
+  /// Ручной ⟳ всех подписок — строка показывает загрузку с момента, когда
+  /// запрос ушёл в сеть, а не когда до записи дошла очередь применения.
+  /// Возвращает прежний статус для [restoreFetchingStatus].
+  UiMsg? markFetching(SubscriptionEntry entry) {
+    final prev = entry.status;
+    entry.status = const SubStatusFetching();
+    notifyListeners();
+    return prev;
+  }
+
+  /// Снять пометку [markFetching], если запись так и не применилась (проход
+  /// прерван, ответ не понадобился). Статус, выставленный применением, не
+  /// трогает.
+  void restoreFetchingStatus(SubscriptionEntry entry, UiMsg? prev) {
+    if (entry.status is! SubStatusFetching) return;
+    entry.status = prev;
+    notifyListeners();
+  }
 
   Future<void> toggleAt(int index) async {
     if (index < 0 || index >= _entries.length) return;
@@ -1892,7 +2114,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   /// из неё: выбор живёт только в ядре.
   Future<bool> rememberGroupMember(String groupTag, String memberTag,
       {required bool live}) async {
-    final group = _lastTagMap[groupTag];
+    // Группа — не узел: её итоговый тег знает карта групп сборки.
+    final group = _lastGroupTagMap[groupTag];
     final member = _lastTagMap[memberTag];
     if (group is! AutoSelectSpec || !group.isManual || member == null) {
       return false;
@@ -1920,10 +2143,9 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
           members[i] = FolderMember.auto(chosen,
               enabled: m.enabled, warnings: m.warnings);
           next = list.copyWith(members: members);
-          // Узел группы сменился (равенство включает `manualDefault`):
-          // карта сборки ведёт к новому, иначе следующий выбор до
-          // пересборки его не нашёл бы.
-          _lastTagMap = {..._lastTagMap, groupTag: chosen};
+          // Узел группы сменился: карта групп сборки ведёт к новому, чтобы
+          // до пересборки она не отдавала устаревший `manualDefault`.
+          _lastGroupTagMap = {..._lastGroupTagMap, groupTag: chosen};
         case UserServer():
           continue;
       }
@@ -2117,13 +2339,27 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     }
   }
 
+  /// 797 — последний записанный в лог текст проблемы сборки: пересборку
+  /// зовут десятки мест, одинаковые строки не забивают сохраняемый лог.
+  static String? _lastLoggedBuildProblem;
+
+  static void _logBuildProblemOnce(String message, {required bool error}) {
+    if (message == _lastLoggedBuildProblem) return;
+    _lastLoggedBuildProblem = message;
+    error ? AppLog.I.error(message) : AppLog.I.warning(message);
+  }
+
   Future<String?> generateConfig() async {
     // §037: Когда юзер pin'ит свой config через Debug API `PUT /config`,
     // ставится lock var. Любые UI-driven rebuild'ы возвращают null
     // silently — config.json остаётся как был. Все 24+ callsite'а уже
     // делают `if (json != null)` skip-check, так что null не ломает ничего.
     if (await SettingsStorage.getConfigLockedForDebug()) {
-      AppLog.I.info('generateConfig: skipped (config_locked_for_debug=true)');
+      // 797 — WARNING (в экспортируемом логе), один раз за процесс: иначе
+      // заблокированный конфиг не виден в логе пользователя.
+      _logBuildProblemOnce('generateConfig: skipped — config locked in Debug '
+          'API settings (config_locked_for_debug=true), the saved config is '
+          'used as is', error: false);
       // §254 — не дать залипшему DetourCycle прошлой генерации показать
       // ложный sheet и отменить старт с запиненным конфигом.
       _lastFatalIssues = const [];
@@ -2147,6 +2383,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // догружаются из кэша ДО снимка: регидрация флаг не поднимает.
       await _hydrateEnabledEntries();
       final generation = SettingsStorage.configDirtyGeneration;
+      final quiet = !SettingsStorage.configDirtyVisible;
       // Записи самой сборки (сиды, DNS-листы, generatedVars) — в зоне «своих»
       // записей: поколение они не двигают.
       // §515 — сборка пишет от имени владельца сцены: после смены слота её
@@ -2154,7 +2391,13 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // кэш цели не попадают.
       final config = await SettingsStorage.runAsSceneOwner(() => !stale,
           () => SettingsStorage.withoutDirtyBump(_generate));
+      // 781 — сцену переписали, пока шла сборка (восстановление бэкапа):
+      // конфиг собран из прежнего снимка. Не отдавать его на запись и флаг
+      // не гасить — пересоберёт новый контроллер.
+      if (stale) throw const StaleSceneOwnerError();
       _lastGeneratedConfig = config;
+      _lastBuildQuiet = quiet;
+      _lastLoggedBuildProblem = null;
       // §707 итер. 9 — итоговые теги узлов с полями Taildrop: теги этой
       // сборки (с суффиксом дедупа), в зеркало boxvpn_boot.
       unawaited(pushTaildropTags(_entries.map((e) => e.list).toList(),
@@ -2172,6 +2415,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       return null;
     } catch (e) {
       _lastError = humanizeError(e);
+      // 797 — сбой сборки в экспортируемый лог (раньше — только снек).
+      _logBuildProblemOnce(
+          'generateConfig: config build failed: ${_lastError!.renderEn()}',
+          error: true);
       // §254 — сохранить структуру fatal-issues для UI (DetourCycle → sheet).
       if (e is FatalValidationException) _lastFatalIssues = e.issues;
       return null;
@@ -2379,6 +2626,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     // безвредно), но ДО возврата json: `generateConfig`-catch выставит
     // `_lastError` и вернёт null, все callsite сделают skip-save.
     if (result.validation.hasFatal) {
+      // Отказ сборки — тоже итог: прежний результат всплывашки не держится.
+      _setRuleTargets(const [], null, const []);
       final fatal = result.validation.fatal;
       for (final issue in fatal) {
         AppLog.I.error('Validation: ${issue.renderEn()}');
@@ -2393,6 +2642,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       _directionsWithoutNodesStamp++;
       notifyListeners();
     }
+    _setRuleTargets(result.droppedRuleTargets, result.routeFinalMissing,
+        result.droppedDnsDetours, result.capturedTargets);
     _templateWarnings = result.templateWarnings;
     if (_templateWarnings.isNotEmpty) {
       _templateWarningsStamp++;
@@ -2425,9 +2676,27 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   /// запроса; кэш тела тогда не перезаписывается. [onFetched] получает ответ
   /// успешного сетевого фетча (> 0 узлов) — AutoUpdater отдаёт его записям с
   /// тем же URL в том же проходе.
+  ///
+  /// 801 — весь путь загрузки идёт в зоне подписки: поднятый им флаг
+  /// «настройки новее конфига» тихий (плашки нет), пересборка — как прежде.
   Future<bool> _fetchEntryByRef(SubscriptionEntry entry,
+          {UpdateTrigger? trigger,
+          FetchResult? prefetched,
+          Future<FetchResult>? pending,
+          bool reactHere = true,
+          void Function(FetchResult fetched)? onFetched}) =>
+      SettingsStorage.asSourceContentUpdate(() => _fetchEntryByRefInZone(entry,
+          trigger: trigger,
+          prefetched: prefetched,
+          pending: pending,
+          reactHere: reactHere,
+          onFetched: onFetched));
+
+  Future<bool> _fetchEntryByRefInZone(SubscriptionEntry entry,
       {UpdateTrigger? trigger,
       FetchResult? prefetched,
+      Future<FetchResult>? pending,
+      bool reactHere = true,
       void Function(FetchResult fetched)? onFetched}) async {
     // §652 (в) — прежние узлы нужны ниже (`oldBodies` вердиктов, ключ
     // состава): у неразобранной выключенной подписки их ещё нет, и пустой
@@ -2480,6 +2749,9 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
     final shortUrl = maskSubscriptionUrl(list.url);
     final triggerName = trigger?.name ?? 'manual';
     AppLog.I.info('Fetching subscription [$triggerName]: $shortUrl');
+    // Задача 772 — время этапов: одна строка на обновление, только успех и
+    // пустой разбор (ошибка и ранние выходы — без строки).
+    RefreshTiming? timing = RefreshTiming(shortUrl);
     final attemptAt = DateTime.now();
     var compositionChanged = false;
     try {
@@ -2499,6 +2771,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       ));
       await _persist(keepDirtyFlag: true);
       notifyListeners();
+      timing.lap('persist');
 
       // §289 — per-subscription идентичность (null → глобальная).
       // §302 — import-rules здесь не участвуют: применяются ниже, к уже
@@ -2506,8 +2779,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // §652 C — сеть (ретраи, ожидание I/O) на main, разбор ответа и
       // import-правила — в isolate.
       final fetched = pre ??
-          await fetchRaw(UrlSource(list.url, identity: list.identity),
-              client: httpClientForTesting);
+          await (pending ??
+              fetchRaw(UrlSource(list.url, identity: list.identity),
+                  client: httpClientForTesting));
+      timing.lap('fetch', note: local ? 'local body' : null);
       // §515 — сетевые секунды это окно, в котором пользователь успевает
       // переключить пространство. Выходим до разбора результата: писать в
       // чужую сцену нечего (барьер в `_persist` поймал бы и так, но тогда
@@ -2520,13 +2795,16 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       final ruleSource = entry.list as SubscriptionServers;
       // Бюджет узлов — доля подписки и узлы со ссылками режутся в воркере.
       final budget = await _nodeBudgetInputFor(ruleSource);
+      timing.lap('budget');
       final parsed = await _parseFetchedBody(
           FetchParseInput(
               fetch: fetched,
               rules: ruleSource.activeImportRules,
               quota: budget.quota,
               protected: budget.protected),
-          shortUrl);
+          shortUrl,
+          timing: timing);
+      timing.lap('parse', note: timing.parseDetail);
       // §515 / §101 — и после воркера: пространство могли переключить,
       // запись — удалить или перевести на другой источник (Edit source).
       if (stale) {
@@ -2595,6 +2873,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
         AutomationEventEmitter.I
             .emitSubRefreshFailed(shortUrl, '0 nodes parsed');
         notifyListeners();
+        timing.lap('after');
+        AppLog.I.debug(timing.render(result: '0 nodes'));
         return false;
       }
 
@@ -2670,7 +2950,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // регидрация из кэша состав не проясняют; §603 — повторный разбор
       // снапшота file:-подписки тоже, GC для неё пропускаем). Хеш свежих нод
       // считаем лишь когда есть что чистить.
-      final freshIdentities = sourceNodeIdentities(result.nodes).values.toSet();
+      final freshIdentities = sourceDisableKeys(result.nodes).values.toSet();
       final baseDisabled =
           isFile || (migrated.isEmpty && ruleMarks.disable.isEmpty)
           ? migrated
@@ -2749,7 +3029,9 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // фейлы, sweep) — метаданные с keepDirtyFlag: true, поэтому никакого
       // «запомнить и восстановить» здесь больше нет (см. историю §331: у
       // restore-варианта была гонка с правками юзера во время fetch'а).
+      timing.lap('apply');
       await _persist(keepDirtyFlag: sameComposition || !affectsConfig);
+      timing.lap('save');
       compositionChanged = !sameComposition;
       if (sameComposition) {
         AppLog.I.debug('§331: composition unchanged for $shortUrl');
@@ -2763,7 +3045,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       // агрегируется за весь проход (один reload на N подписок, а не N).
       // §349 — и реакция только для включённой: выключенная не в конфиге,
       // пересборка/reload ей нечего применять (зеркало гейта auto_updater).
-      if (trigger == UpdateTrigger.manual && !sameComposition && affectsConfig) {
+      if (reactHere &&
+          trigger == UpdateTrigger.manual &&
+          !sameComposition &&
+          affectsConfig) {
         switch (next.onUpdateAction) {
           case SubscriptionOnUpdateAction.reload:
             await _autoUpdater?.applyReaction(reload: true);
@@ -2772,6 +3057,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
           case SubscriptionOnUpdateAction.none:
             break;
         }
+        timing.lap('reaction', note: next.onUpdateAction.name);
       }
       // Haptic только на user-инициированные fetch'и — auto/periodic тихие.
       if (trigger == UpdateTrigger.manual) HapticService.I.onFetchSuccess();
@@ -2784,6 +3070,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
         result.nodes.length - current.lastNodeCount,
       );
     } catch (e) {
+      timing = null;
       AppLog.I.error('Fetch failed for $shortUrl: $e');
       entry.status = entry.nodeCount > 0
           ? SubStatusUpdateFailed(entry.nodeCount)
@@ -2809,6 +3096,10 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
           .emitSubRefreshFailed(shortUrl, humanizeError(e).renderEn());
     }
     notifyListeners();
+    if (timing != null) {
+      timing.lap('notify');
+      AppLog.I.debug(timing.render());
+    }
     return compositionChanged;
   }
 
@@ -3039,3 +3330,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
         FolderServers() => l.copyWith(enabled: enabled),
       };
 }
+
+/// 801 — исход ручного обновления одной подписки (см.
+/// [SubscriptionController.updateAt]).
+enum SubscriptionUpdateOutcome { changed, unchanged, failed }

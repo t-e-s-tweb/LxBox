@@ -13,6 +13,7 @@ import '../../config/consts.dart';
 import '../../models/direction.dart';
 import '../../models/emit_context.dart';
 import '../../models/node_link.dart';
+import '../../models/node_spec.dart' show NodeSpec;
 import '../../models/node_warning.dart' show RegistryWarning;
 import '../../models/server_list.dart';
 import '../../models/singbox_entry.dart';
@@ -25,25 +26,33 @@ import 'source_replace_build.dart' show ReplacePlan;
 
 /// Пул ссылок источников [lists]: словарь с финальными тегами узлов и
 /// корневыми именами ([directions] и их `-auto`, служебные outbound'ы).
+///
+/// Фича 033 — [linkGroupTags]: теги включённых групп из ссылок, корневые
+/// цели (detour, позиция цепочки, член группы).
 NodeLinkTargets computeNodeLinkPool(
   List<ServerList> lists, {
   List<Direction> directions = const [],
+  Iterable<String> linkGroupTags = const [],
+  void Function(NodeSpec node, String finalTag)? onNodeEmitted,
 }) {
   final targets = NodeLinkTargets()
     ..addRootNames([
       kDirectOutboundTag,
       kBlockOutboundTag,
       for (final d in directions) ...[d.tag, d.autoTag],
+      ...linkGroupTags,
       // Фича 565 фаза B — имена свёрток: корневые цели ссылок (§74 п.5).
       ...sourceReplaceNames(lists),
     ]);
   for (final l in lists) {
-    if (l is! UserServer) targets.noteContainer(l.id, l.name);
+    if (l is! UserServer) {
+      targets.noteContainer(l.id, l.name, kind: containerKindOf(l));
+    }
   }
   final ctx = _PoolCtx(targets, [
     for (final d in directions) ...[d.tag, d.autoTag],
     ...sourceReplaceNames(lists),
-  ]);
+  ], onNodeEmitted: onNodeEmitted);
   for (final l in lists) {
     try {
       l.build(ctx);
@@ -128,9 +137,12 @@ String nodeLinkDisplay(
 }
 
 class _PoolCtx implements EmitContext {
-  _PoolCtx(this.linkTargets, Iterable<String> reserved) {
+  _PoolCtx(this.linkTargets, Iterable<String> reserved, {this.onNodeEmitted}) {
     _taken.addAll(reserved);
   }
+
+  /// Задача 790 — финальный тег каждого эмитированного узла (цели Servers).
+  final void Function(NodeSpec node, String finalTag)? onNodeEmitted;
 
   @override
   final NodeLinkTargets linkTargets;
@@ -174,10 +186,14 @@ class _PoolCtx implements EmitContext {
   bool isReplaceBlocked(String listId) => false;
 
   @override
-  void noteEmitted(node, String finalTag) {}
+  void noteEmitted(node, String finalTag) =>
+      onNodeEmitted?.call(node, finalTag);
 
   @override
   void noteEmittedAlias(String finalTag, node) {}
+
+  @override
+  void noteEmittedHop(NodeSpec hop, String finalTag) {}
 
   @override
   void noteGroupEmitted(group, String finalTag) {}

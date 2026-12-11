@@ -3,12 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../services/node_link_address.dart';
+import '../models/source_chain.dart';
+import '../models/link_group.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/tag_resolver.dart';
 import '../controllers/subscription_controller.dart';
 import '../models/codec/source_record.dart';
+import '../models/core_reject_verdict.dart';
 import '../vpn/box_vpn_client.dart';
 import '../services/error_format.dart';
 import '../services/parser/body_decoder.dart' show SourceKind;
@@ -130,6 +134,11 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
   // §248 — Направления: секция Directions в пикере + рендер сохранённого Направления
   // detour как «⚙ <label>».
   List<Direction> _directions = const [];
+
+  /// Фича 033 — группы из ссылок и цепочки: секция Auto groups пикера
+  /// detour, проверка кольца и ⚠ у сохранённого detour на группу.
+  List<LinkGroup> _linkGroups = const [];
+  List<SourceChain> _chains = const [];
 
   /// §392 — разобранный узел для вкладки Diagnostics (probe-ветка собирает
   /// из него временный конфиг).
@@ -316,12 +325,32 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     _node = node; // §392 — источник probe-ветки диагностики
     final emittedTag =
         TagResolver.displayTag(widget.entry.list.tagPrefix, node.tag);
-    _notifications = warningsForConfigTag(
-      emittedTag,
-      widget.subController.entries,
-      emittedTagMap: widget.subController.lastEmittedTagMap,
-      buildWarningsByTag: widget.subController.lastBuildWarningsByTag,
-    );
+    // Задача 791 ч. 4 — пометки своей записи (член папки / одиночный
+    // сервер), не первого владельца тега: при одном теге у корня и у члена
+    // папки иначе экран показал бы пометки чужой записи.
+    final list = widget.entry.list;
+    final List<StoredWarning>? stored = member != null
+        ? member.warnings
+        : list is UserServer
+            ? list.warnings
+            : null;
+    _notifications = stored == null
+        ? warningsForConfigTag(
+            emittedTag,
+            widget.subController.entries,
+            emittedTagMap: widget.subController.lastEmittedTagMap,
+            buildWarningsByTag: widget.subController.lastBuildWarningsByTag,
+          )
+        : recordNodeWarnings(
+            node,
+            stored,
+            build: buildWarningsOfRecordNode(
+              node,
+              list.tagPrefix,
+              emittedTagMap: widget.subController.lastEmittedTagMap,
+              buildWarningsByTag: widget.subController.lastBuildWarningsByTag,
+            ),
+          );
 
     // §130 — AWG-детект: WireguardSpec с непустыми obfuscation-полями.
     _isAwg = node is WireguardSpec && node.awg != null;
@@ -402,6 +431,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     // §248 — Направления для подписи «⚙ <label>» сохранённого Направления detour
     // (_pickDetour перечитывает свежий список перед показом пикера).
     _directions = await SettingsStorage.getDirections();
+    _linkGroups = await SettingsStorage.getLinkGroups();
+    _chains = await SettingsStorage.getChains();
 
     // §656 — блок входящих из туннеля: своя запись и тип endpoint'а.
     final nodeBody = node.emit(TemplateVars.empty).map;
@@ -448,6 +479,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     final member = _member;
     // §248 — свежий список Направлений (мог измениться, пока экран открыт).
     _directions = await SettingsStorage.getDirections();
+    _linkGroups = await SettingsStorage.getLinkGroups();
+    _chains = await SettingsStorage.getChains();
     if (!mounted) return;
     final target = await showDetourTargetPicker(
       context,
@@ -460,6 +493,9 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
           ? TagResolver.displayTag(list.tagPrefix, _originalTag)
           : '',
       selfSourceId: list.id,
+      linkGroups: _linkGroups,
+      chains: _chains,
+      holder: _detourHolder(),
     );
     if (target == null || !mounted) return;
     setState(() => _detour = target.link);
@@ -470,6 +506,30 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
   /// СВОЕЙ папки (пара с `id` папки) — его тег; прочий узел — финальная форма
   /// тега (§439, [detourLinkDisplay]).
   String _detourDisplay(NodeLink stored) {
+    final shown = _detourDisplayPlain(stored);
+    // Фича 033 — кольцо возникло позже (группа изменилась): узел в составе
+    // своей detour-группы, сборка снимает его оттуда.
+    final loops = detourGroupLoops(stored.tag,
+        holder: _detourHolder(),
+        lists: [for (final e in widget.subController.entries) e.list],
+        directions: _directions,
+        linkGroups: _linkGroups,
+        chains: _chains);
+    return loops ? getLocalText.s("%s ⚠ leads back here", shown) : shown;
+  }
+
+  /// Ссылка на сам узел: член папки — пара, одиночный — финальная форма.
+  List<NodeLink> _detourHolder() {
+    final list = widget.entry.list;
+    final mi = widget.memberIndex;
+    if (mi != null && list is FolderServers) {
+      return [?folderMemberAddress(list, mi)];
+    }
+    if (_originalTag.isEmpty) return const [];
+    return [NodeLink(tag: TagResolver.displayTag(list.tagPrefix, _originalTag))];
+  }
+
+  String _detourDisplayPlain(NodeLink stored) {
     final list = widget.entry.list;
     return detourLinkDisplay(
       stored,
@@ -708,7 +768,9 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         value: Masquerade.fromFields(fields),
         unavailableReason: reason,
         sipBlocked: fields?['i2'] != null,
-        sourceDirty: _sourceCtrl.text != raw,
+        // §788 — запись секции идёт через `_saveSource` и унесла бы с собой
+        // несохранённые поля Tag (§626 `_dirty`), а не только текст Source.
+        sourceDirty: _dirty,
         onSourceDirty: () =>
             _snack(getLocalText.s("Source has unsaved changes.")),
         domainPool: picker?.sniPool ?? const [],

@@ -10,6 +10,7 @@ class _CcMethods {
 
   static const ccCancelOpenConnectChallenge = 'ccCancelOpenConnectChallenge';
   static const ccCancelPing = 'ccCancelPing';
+  static const ccClearDnsCache = 'ccClearDnsCache';
   static const ccCloseConnection = 'ccCloseConnection';
   static const ccCloseConnections = 'ccCloseConnections';
   static const ccConnectProfiler = 'ccConnectProfiler';
@@ -18,6 +19,7 @@ class _CcMethods {
   static const ccDisconnectScreen = 'ccDisconnectScreen';
   static const ccGetDnsGroups = 'ccGetDnsGroups';
   static const ccGetGroups = 'ccGetGroups';
+  static const ccGetGroup = 'ccGetGroup';
   static const ccGetOpenConnectStatus = 'ccGetOpenConnectStatus';
   static const ccGetOutbounds = 'ccGetOutbounds';
   static const ccGetImpairStatus = 'ccGetImpairStatus';
@@ -45,6 +47,9 @@ class _CcMethods {
   static const ccStartTailscaleStatus = 'ccStartTailscaleStatus';
   static const ccStopConnectionTest = 'ccStopConnectionTest';
   static const ccStopStunTest = 'ccStopStunTest'; // §774
+  static const ccConnectionTestOnce = 'ccConnectionTestOnce'; // §779
+  static const ccNetworkQualityTest = 'ccNetworkQualityTest'; // §778
+  static const ccStopNetworkQualityTest = 'ccStopNetworkQualityTest'; // §778
   static const ccStunTest = 'ccStunTest'; // §774
   static const ccStopOpenConnectCallback = 'ccStopOpenConnectCallback';
   static const ccStopTaildropInbox = 'ccStopTaildropInbox';
