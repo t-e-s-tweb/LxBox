@@ -82,11 +82,11 @@ class NodeLinkTargets {
 
   /// Фича 033 — узел контейнера [containerId] эмитирован под [finalTag]
   /// (сам узел, не звено его цепочки и не группа). Порядок вызовов —
-  /// порядок контейнера.
+  /// порядок контейнера. Финальный тег выдаёт `allocateTag`, в сборке он
+  /// один — повторов здесь нет, список не сверяется.
   void noteContainerNode(String containerId, String finalTag) {
     if (finalTag.isEmpty) return;
-    final list = _containerNodes.putIfAbsent(containerId, () => []);
-    if (!list.contains(finalTag)) list.add(finalTag);
+    _containerNodes.putIfAbsent(containerId, () => []).add(finalTag);
   }
 
   /// Узлы контейнера [id] в его порядке, кроме выпавших на этой сборке.
@@ -122,6 +122,15 @@ class NodeLinkTargets {
     if (finalTag.isEmpty) return;
     (_groupForms.putIfAbsent(containerId, () => {})[finalForm] ??= [])
         .add(finalTag);
+  }
+
+  /// Цепочка папки [containerId] эмитирована под своим тегом [tag]: ссылка
+  /// парой `{id папки, тег}` (форма лаунчера) разрешается в неё. Корневой
+  /// ссылкой цепочка остаётся ([linkOfFinal] её не переводит в пару) —
+  /// ссылки, которые пишет LxBox, от места цепочки не зависят.
+  void noteFolderChain(String containerId, String tag) {
+    if (tag.isEmpty) return;
+    _byFolder.putIfAbsent(containerId, () => {}).putIfAbsent(tag, () => tag);
   }
 
   /// Узел одиночного сервера эмитирован под [finalTag].

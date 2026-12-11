@@ -9,7 +9,6 @@ import '../models/link_group.dart';
 import 'package:flutter/services.dart';
 
 import '../controllers/subscription_controller.dart';
-import '../controllers/subscription_controller/core_reject_ops.dart';
 import '../models/direction.dart';
 import '../models/node_warning.dart';
 import '../models/node_link.dart';
@@ -21,7 +20,10 @@ import '../services/probe/probe_controller.dart';
 import '../services/probe/probe_detour.dart';
 import '../services/probe/probe_runner.dart';
 import 'probe_gate_mixin.dart';
+import '../controllers/home_controller.dart';
 import '../services/settings_storage.dart';
+import 'chain_edit/chain_edit_flow.dart';
+import 'subscriptions_screen/widgets/chains_section.dart';
 import '../services/subscription/input_helpers.dart';
 import 'home/filter_widgets.dart';
 import 'node_settings_screen.dart';
@@ -38,14 +40,15 @@ import '../widgets/probe_detour_note.dart';
 import 'subscription_detail_screen/widgets/node_warning_row.dart';
 import 'subscription_detail_screen/widgets/source_build_codes_row.dart';
 import 'subscriptions_screen/entry_warnings.dart';
-import '../services/tag_resolver.dart';
 import '../widgets/reorder_grab_strip.dart';
+import '../services/l10n/count_label.dart';
 import '../services/l10n/locale_controller.dart';
 import '../services/file_import.dart';
 import '../widgets/ui_helpers.dart';
 import '../widgets/app_bottom_sheet.dart';
 import '../widgets/focus_safe_tab_bar_view.dart';
 import '../services/link_groups/link_group_refs.dart';
+import 'folder_detail/find_replace_tab.dart';
 
 /// §234 — экран папки серверов. Зеркалит SubscriptionDetailScreen: вкладка
 /// членов (per-member toggle, drag-reorder, long-press меню) + Settings
@@ -55,11 +58,17 @@ class FolderDetailScreen extends StatefulWidget {
     super.key,
     required this.entry,
     required this.controller,
+    this.homeController,
     this.focusMemberIndex,
   });
 
   final SubscriptionEntry entry;
   final SubscriptionController controller;
+
+  /// Для правки цепочки папки (редактор судит по последнему собранному
+  /// конфигу и пересобирает его после записи). null — строки цепочек
+  /// видны, тап их не открывает (экран открыт не из Servers).
+  final HomeController? homeController;
 
   /// §255 — при открытии проскроллить к этому члену и мигнуть его строкой
   /// (навигация из detour-cycle sheet к ноде-виновнику). null = нет.
@@ -184,7 +193,7 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
+    _tabCtrl = TabController(length: 3, vsync: this);
     _nameCtrl = TextEditingController(text: widget.entry.name);
     _committedTagPrefix = widget.entry.tagPrefix; // §393 A6
     widget.controller.addListener(_onEntriesChanged); // §278
@@ -241,6 +250,7 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
       oldPrefix: oldPrefix,
       newPrefix: newPrefix,
       sub: widget.controller,
+      containerId: widget.entry.list.id,
     );
     if (!mounted || outcome.isEmpty) return;
     await _loadDirections(); // переписанные фильтры — в буфер экрана
@@ -622,6 +632,13 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
     setState(() {});
   }
 
+  /// Задача 799 — удалить все серверы папки (авто-узлы и сама папка
+  /// остаются). Удаление — то же, что у Delete unreachable.
+  Future<void> _clearFolder() async {
+    final ok = await confirmAndClearFolder(context, widget.controller, _index);
+    if (ok && mounted) setState(() {});
+  }
+
   Future<void> _sortByPing() async {
     final idx = _index;
     if (idx < 0) return;
@@ -735,6 +752,11 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
       if (mounted) Navigator.pop(context);
       return;
     }
+    if (choice == 'clear') {
+      // Задача 799 — папка остаётся, экран тоже.
+      await _clearFolder();
+      return;
+    }
     // §278 — свой явный pop ниже; гасим авто-pop слушателя (двойной pop
     // снял бы экран под нами).
     _leaving = true;
@@ -788,6 +810,14 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
         if (problem != null && mounted) {
           ScaffoldMessenger.of(context)
               .showSnackBar(SnackBar(content: Text(problem)));
+        }
+        return;
+      }
+      final zip = zipArchiveRefusalText(outcome.files);
+      if (zip != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(zip)));
         }
         return;
       }
@@ -1160,6 +1190,8 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
             controller: _tabCtrl,
             tabs: [
               Tab(text: getLocalText.s("Servers")),
+              // Задача 804.
+              Tab(text: getLocalText.s("Find & replace")),
               Tab(text: getLocalText.s("Settings")),
             ],
           ),
@@ -1168,6 +1200,16 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
           controller: _tabCtrl,
           children: [
             _buildMembersTab(theme),
+            FolderFindReplaceTab(
+              entry: widget.entry,
+              controller: widget.controller,
+              onApplied: (msg) {
+                _tabCtrl.animateTo(0);
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text(msg)));
+              },
+            ),
             _buildSettingsTab(theme),
           ],
         ),
@@ -1176,9 +1218,56 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
     );
   }
 
+  /// Цепочки, лежащие в этой папке, в их порядке.
+  List<SourceChain> get _folderChains => [
+        for (final c in _chains)
+          if (c.folderId == widget.entry.id) c,
+      ];
+
+  /// Строка цепочки папки — та же, что на Servers, без полосы перетаскивания:
+  /// место цепочки в папке — после её серверов.
+  Widget _chainTile(SourceChain chain) => ChainEntryTile(
+        key: ValueKey('chain:${chain.tag}'),
+        chain: chain,
+        onTap: () => unawaited(_editChain(chain)),
+        onToggle: () => unawaited(_toggleChain(chain)),
+        onLongPress: () => unawaited(_showChainMenu(chain)),
+      );
+
+  Future<void> _editChain(SourceChain chain) async {
+    final home = widget.homeController;
+    if (home == null) return;
+    final outcome = await editChainAndPersist(context, chain,
+        subController: widget.controller, homeController: home);
+    if (outcome == null) return;
+    await _afterChainChange();
+  }
+
+  Future<void> _toggleChain(SourceChain chain) async {
+    await SettingsStorage.updateChain(chain.copyWith(enabled: !chain.enabled));
+    await _afterChainChange();
+  }
+
+  Future<void> _showChainMenu(SourceChain chain) async {
+    final outcome = await showChainContextMenu(context, chain,
+        subController: widget.controller);
+    if (outcome == null) return;
+    await _afterChainChange();
+  }
+
+  /// Цепочки перечитать и конфиг пересобрать — тем же путём, что Servers
+  /// после правки цепочки (без [HomeController] сборку сделает следующий
+  /// заход на Servers: запись уже пометила конфиг устаревшим).
+  Future<void> _afterChainChange() async {
+    await _loadDirections();
+    final home = widget.homeController;
+    if (home != null) await regenerateSourcesConfig(widget.controller, home);
+  }
+
   Widget _buildMembersTab(ThemeData theme) {
     final members = _folder.members;
-    if (members.isEmpty) {
+    final chains = _folderChains;
+    if (members.isEmpty && chains.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -1223,18 +1312,23 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
         padding: EdgeInsets.fromLTRB(
             12, 4, 12, MediaQuery.of(context).padding.bottom + 24),
         buildDefaultDragHandles: false,
-        itemCount: members.length,
+        itemCount: members.length + chains.length,
         onReorderItem: (oldIndex, newIndex) {
           // onReorderItem уже приводит newIndex к списку БЕЗ перетаскиваемого
           // элемента — ручной сдвиг «-1 при move вниз» здесь не нужен.
           final idx = _index;
           if (idx < 0) return;
+          // Строки цепочек — хвост списка, их не таскают; сервер, брошенный
+          // ниже них, встаёт последним сервером.
+          if (oldIndex >= members.length || members.isEmpty) return;
+          if (newIndex >= members.length) newIndex = members.length - 1;
           unawaited(widget.controller.reorderMember(idx, oldIndex, newIndex));
           // §326 — сдвиг ключей больше не нужен: результат привязан к узлу,
           // а не к позиции, и едет вместе со строкой.
         },
-        itemBuilder: (context, i) =>
-            _memberTile(i, members[i], reorderable: true),
+        itemBuilder: (context, i) => i < members.length
+            ? _memberTile(i, members[i], reorderable: true)
+            : _chainTile(chains[i - members.length]),
       );
     }
     return Column(
@@ -1262,17 +1356,12 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
   List<NodeWarning> _buildWarningsOfMember(FolderMember m) {
     final node = m.node;
     if (node == null) return const [];
-    final byTag = widget.controller.lastBuildWarningsByTag;
-    if (byTag.isEmpty) return const [];
-    String? tag;
-    for (final e in widget.controller.lastEmittedTagMap.entries) {
-      if (identical(e.value, node)) {
-        tag = e.key;
-        break;
-      }
-    }
-    tag ??= TagResolver.displayTag(widget.entry.list.tagPrefix, node.tag);
-    return byTag[tag] ?? const [];
+    return buildWarningsOfRecordNode(
+      node,
+      widget.entry.list.tagPrefix,
+      emittedTagMap: widget.controller.lastEmittedTagMap,
+      buildWarningsByTag: widget.controller.lastBuildWarningsByTag,
+    );
   }
 
   Widget _memberTile(int i, FolderMember m, {required bool reorderable}) {
@@ -1296,7 +1385,12 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
             : null,
         // §739 итер. 3 — ⚠ сборки (недоступный detour и др.) у строки члена;
         // ListenableBuilder — строка обновляется после пересборки.
-        child: ListenableBuilder(
+        // Задача 791 ч. 7 — фон подсветки лежит над ближайшей Material: без
+        // своей прозрачной Material фон и ink строки рисовались бы под ним
+        // (невидимы), а debug-сборка ловила assert ListTile.
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListenableBuilder(
           listenable: widget.controller,
           builder: (context, _) => _MemberTile(
           member: m,
@@ -1344,6 +1438,7 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
       },
         ),
         ),
+        ),
       ),
     );
   }
@@ -1375,9 +1470,15 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
     } else {
       final total = _folder.members.length;
       final off = _folder.disabledCount;
+      final chains = _folderChains.length;
       info = [
-        getLocalText.plural("%d servers", total),
+        if (total > 0 || chains == 0)
+          countLabel(total, getLocalText.plural("%d servers", total),
+              getLocalText.s("1 server")),
         if (off > 0) getLocalText.s("%d off", off),
+        if (chains > 0)
+          countLabel(chains, getLocalText.plural("%d hop chains", chains),
+              getLocalText.s("1 hop chain")),
       ].join(' · ');
     }
     return Padding(
@@ -1454,6 +1555,7 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
               if (v == 'disable_dead') unawaited(_disableUnreachable());
               if (v == 'delete_dead') unawaited(_deleteUnreachable());
               if (v == 'sort') unawaited(_sortByPing());
+              if (v == 'clear') unawaited(_clearFolder());
             },
             itemBuilder: (menuCtx) {
               final ready = _hasProbeVerdict;
@@ -1474,6 +1576,14 @@ class _FolderDetailScreenState extends State<FolderDetailScreen>
                     value: 'sort',
                     enabled: ready,
                     child: Text(getLocalText.s("Sort by ping"))),
+                // Задача 799 — не ждёт теста, в отличие от пунктов выше.
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                    value: 'clear',
+                    enabled: !_testing &&
+                        !_stopping &&
+                        clearFolderMemberIndexes(_folder).isNotEmpty,
+                    child: Text(getLocalText.s("Clear folder…"))),
               ];
             },
           ),
@@ -1746,21 +1856,6 @@ class _MemberTile extends StatelessWidget {
     return ProbeBadge(result: r, thresholds: thresholds, onTap: onProbeBadgeTap);
   }
 
-  static List<NodeWarning> _withBuild(
-      List<NodeWarning> base, List<NodeWarning> build) {
-    if (build.isEmpty) return base;
-    final out = [...base];
-    for (final w in build) {
-      final dup = out.any((x) =>
-          x is RegistryWarning &&
-          w is RegistryWarning &&
-          x.code == w.code &&
-          x.path == w.path);
-      if (!dup) out.add(w);
-    }
-    return out;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1775,7 +1870,7 @@ class _MemberTile extends StatelessWidget {
     // без «:0».
     final warnings = node == null
         ? const <NodeWarning>[]
-        : _withBuild(mergedNodeWarnings(node, member.warnings), buildWarnings);
+        : recordNodeWarnings(node, member.warnings, build: buildWarnings);
     final hideProto = node != null && member.warnings.any((w) => w.isCoreRejected);
     final subtitle = node == null
         ? getLocalText.s("Tap to edit or delete")
@@ -1817,10 +1912,23 @@ class _MemberTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (subtitle != null)
-            Text(subtitle,
-                style: TextStyle(fontSize: 12, color: muted),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
+            Row(
+              children: [
+                // Задача 791 ч. 3 — `ⓘ` в начале строки протокола, как в
+                // списке узлов подписки (§479): только у узла без
+                // warning/error; при них значок стоит в конце строки
+                // предупреждения (сам `NodeWarningRow`).
+                if (warnings.isNotEmpty &&
+                    !nodeHasActionableWarnings(warnings))
+                  NodeInfoBadge(warnings),
+                Flexible(
+                  child: Text(subtitle,
+                      style: TextStyle(fontSize: 12, color: muted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
           if (nodeHasActionableWarnings(warnings)) NodeWarningRow(warnings),
         ],
       ),

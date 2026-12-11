@@ -24,6 +24,7 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SystemProxyStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -144,8 +145,14 @@ class BoxService(
     /// §049 F2 — `AtomicReference` вместо `@Volatile`. `getAndSet(null)?.close()`
     /// гарантирует что только один поток выполнит close(); остальные — no-op.
     /// Главный fix для §047 race condition на mutations `fileDescriptor`.
-    /// Public для `BoxVpnService.openTun()` которому нужен `set(pfd)`.
-    val fileDescriptor = AtomicReference<ParcelFileDescriptor?>(null)
+    /// Дескриптор туннеля и запрет открывать новый после остановки
+    /// ([TunFdGate]): `BoxVpnService.openTun()` кладёт сюда через `adopt`,
+    /// пути остановки забирают через [closeFileDescriptor].
+    val tunFd = TunFdGate<ParcelFileDescriptor> { pfd ->
+        val fd = pfd.runCatching { fd }.getOrNull()
+        Log.w(TAG, "[fd §329] close(late, opened after stop or replaced) fd=$fd at=${SystemClock.elapsedRealtime()}ms")
+        pfd.close()
+    }
 
     /// §049 F2/F3 — same atomic CAS pattern для commandServer.
     private val commandServer = AtomicReference<CommandServer?>(null)
@@ -238,21 +245,6 @@ class BoxService(
                     offloadFromMain("ACTION_RESET_NETWORK") {
                         lastResetNetworkAt = SystemClock.elapsedRealtime()
                         commandServer.get()?.resetNetwork()
-                    }
-                }
-                BoxVpnService.ACTION_CLEAR_DNS_CACHE -> {
-                    // §263 — удалить cache.db, затем serviceReload: startOrReloadService
-                    // закрывает старый box-инстанс (освобождает fd cache.db) и
-                    // поднимает новый, который создаёт чистый cache.db. Delete
-                    // перед reload — старый инстанс ещё держит unlink'нутый inode,
-                    // новый пишет в свежий файл. Тоннель дропается ~3с (как reload).
-                    //
-                    // §373 — весь блок off-main: тот же reload внутри. Delete едет в
-                    // ту же корутину, чтобы порядок delete→reload не разъехался.
-                    Log.d(TAG, "[vpn] receiver: ACTION_CLEAR_DNS_CACHE → delete cache.db + serviceReload() (off-main)")
-                    offloadFromMain("ACTION_CLEAR_DNS_CACHE") {
-                        BoxVpnService.deleteCacheDbFile()
-                        serviceReload()
                     }
                 }
                 BoxVpnService.ACTION_UPDATE_NOTIFICATION -> {
@@ -529,6 +521,7 @@ class BoxService(
         ledger.begin()
         val previousTeardown = forceTeardown
         resetScope()
+        tunFd.allow()
         setStatus(VpnStatus.Starting)
         // §345 — подтянуть persist-значение verbose (live-изменения дальше
         // приходят напрямую в volatile из VpnPlugin).
@@ -543,7 +536,6 @@ class BoxService(
                 addAction(BoxVpnService.ACTION_RECONNECT)   // §182
                 addAction(BoxVpnService.ACTION_RELOAD)
                 addAction(BoxVpnService.ACTION_RESET_NETWORK)
-                addAction(BoxVpnService.ACTION_CLEAR_DNS_CACHE)   // §263
                 addAction(BoxVpnService.ACTION_UPDATE_NOTIFICATION)   // §223
                 // §340 — вне when(mode): нудж на пробуждение экрана нужен в любом
                 // фоновом режиме (стухший NAT от энергорежима не зависит).
@@ -580,6 +572,14 @@ class BoxService(
                 BoxApplication.ensureLibbox()
                 startCommandServer()
                 startSingbox()
+            } catch (e: CancellationException) {
+                // 797 — отказ старта (`stopAndAlert`) сам останавливает сервис:
+                // `stopSelf` → `onDestroy` → `serviceScope.cancel()`, и эта
+                // корутина получает отмену на выходе из `withContext`. Это не
+                // сбой старта: второй `stopAndAlert` с текстом отмены был
+                // лишней ошибкой в логе.
+                Log.d(TAG, "[vpn] start coroutine cancelled: ${e.message}")
+                throw e
             } catch (t: Throwable) {
                 Log.e(TAG, "Start failed", t)
                 // Payload (t.message) — OS/kernel passthrough, не переводится.
@@ -657,7 +657,7 @@ class BoxService(
     /// сопоставляются с `[fd §329] openTun` и с warn'ом ядра о смерти acceptLoop.
     /// Единообразно с соседним `closeCommandServerAtomic(reason)`.
     private fun closeFileDescriptor(reason: String) {
-        val pfd = fileDescriptor.getAndSet(null)
+        val pfd = tunFd.closeForStop()
         // Номер читаем ДО close() — после закрытия `pfd.fd` уже невалиден.
         // no-op (уже закрыт другим потоком) логируем тоже: он говорит, что
         // этот путь пришёл вторым, и называет победителя гонки по времени.
@@ -740,7 +740,9 @@ class BoxService(
         // не принять (2.25.x → 2.26.0). Собирает конфиг только окно, поэтому
         // здесь не стартуем, а оставляем пометку — окно пересоберёт и поднимет
         // VPN само. Из окна сюда со старым конфигом не попадают: Start там
-        // пересобирает грязный конфиг до старта.
+        // пересобирает грязный конфиг, а не пересобранный (сбой сборки) не
+        // запускает; заблокированный (Debug API) пересохраняет с новой
+        // отметкой (задача 797).
         if (ConfigFile.isFromOtherVersion(service)) {
             ConfigFile.markStartAfterRebuild(service)
             stopAndAlert(L10n.str(service, R.string.stop_alert_config_from_other_version))
@@ -995,6 +997,9 @@ class BoxService(
                 // номер ([StartLedger.stopToken]) страхует обратный порядок —
                 // старт, запрошенный раньше (плитка, приёмник), остановку
                 // отменяет и исполняется на этом же экземпляре.
+                // Вторая линия к [TunFdGate]: дескриптор, который всё же
+                // оказался открыт к концу остановки, закрывается до Stopped.
+                if (tunFd.peek() != null) closeFileDescriptor("doStop-final")
                 trace.mark("cleanup done → stopSelf(${ledger.stopToken()}) + setStatus(Stopped)")
                 service.stopSelf(ledger.stopToken())
                 setStatus(VpnStatus.Stopped)
@@ -1252,6 +1257,7 @@ class BoxService(
             val cs = commandServer.get() ?: run {
                 Log.w(TAG, "serviceReload: commandServer == null, treating as fresh start")
                 notification.stop()
+                tunFd.allow()
                 setStatus(VpnStatus.Starting)
                 serviceScope.launch { startSingbox() }
                 return@runCatching

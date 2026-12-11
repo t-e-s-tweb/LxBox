@@ -8,7 +8,7 @@ import '../../services/diagnostics/network_quality.dart';
 import '../../services/diagnostics/network_quality_checker.dart';
 import '../../services/l10n/locale_controller.dart';
 import '../../services/diagnostics/diagnostics_history.dart';
-import '../../widgets/app_bottom_sheet.dart';
+import '../../widgets/picker_search.dart';
 import '../../widgets/diagnostics_history_view.dart';
 import '../../widgets/safe_bottom.dart';
 import '../../widgets/template_var_list.dart';
@@ -184,27 +184,25 @@ class _NetworkQualityTabState extends State<NetworkQualityTab>
       tag.isEmpty ? getLocalText.s("Core: routing rules") : tag;
 
   Future<void> _pickThrough(List<String> nodes, String current) async {
-    final picked = await showAppBottomSheet<String>(
+    // 🔍 в шапке — поиск по имени узла ([SearchablePickerSheet]).
+    PickerItem item(String tag) => PickerItem(
+          search: [_throughLabel(tag)],
+          build: (ctx) => ListTile(
+            dense: true,
+            selected: tag.isEmpty ? _byRules : !_byRules && tag == current,
+            title: Text(_throughLabel(tag),
+                overflow: TextOverflow.ellipsis, maxLines: 1),
+            onTap: () => Navigator.of(ctx).pop(tag),
+          ),
+        );
+    final picked = await showPickerSheet<String>(
       context: context,
-      isScrollControlled: true,
-      builder: (ctx) => ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: nodes.length + 1,
-          itemBuilder: (ctx, i) {
-            // Первый пункт — по правилам маршрутизации (пустой тег), как у STUN.
-            final tag = i == 0 ? '' : nodes[i - 1];
-            return ListTile(
-              dense: true,
-              selected: i == 0 ? _byRules : !_byRules && tag == current,
-              title: Text(_throughLabel(tag),
-                  overflow: TextOverflow.ellipsis, maxLines: 1),
-              onTap: () => Navigator.of(ctx).pop(tag),
-            );
-          },
-        ),
+      builder: (ctx) => SearchablePickerSheet(
+        title: getLocalText.s("Through"),
+        // Первый пункт — по правилам маршрутизации (пустой тег).
+        sections: [
+          PickerSection(items: [item(''), for (final n in nodes) item(n)]),
+        ],
       ),
     );
     if (picked == null || !mounted) return;
@@ -348,6 +346,9 @@ class _NetworkQualityTabState extends State<NetworkQualityTab>
 
 /// §778 — цифры теста: скорость вниз и вверх, RPM, задержка в покое; у цифры с
 /// точностью low — пометка (только в итоге: по ходу точность ещё растёт).
+/// По ходу нулевая цифра (ещё не измерена) не показывается; в итоге скорость и
+/// RPM видны всегда, и 0 — тоже: ядро отдаёт 0, когда за фазу не набралось ни
+/// одного замера (как у лаунчера, §786).
 class NetworkQualityView extends StatelessWidget {
   const NetworkQualityView({super.key, required this.report, this.isFinal = true});
 
@@ -367,16 +368,16 @@ class NetworkQualityView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (r.downloadBps > 0)
+        if (r.downloadBps > 0 || isFinal)
           _row(context, getLocalText.s("Download speed"), bitrate(r.downloadBps),
               r.downloadBpsAccuracy),
-        if (r.uploadBps > 0)
+        if (r.uploadBps > 0 || isFinal)
           _row(context, getLocalText.s("Upload speed"), bitrate(r.uploadBps),
               r.uploadBpsAccuracy),
-        if (r.downloadRpm > 0)
+        if (r.downloadRpm > 0 || isFinal)
           _row(context, getLocalText.s("Download RPM"), '${r.downloadRpm}',
               r.downloadRpmAccuracy),
-        if (r.uploadRpm > 0)
+        if (r.uploadRpm > 0 || isFinal)
           _row(context, getLocalText.s("Upload RPM"), '${r.uploadRpm}',
               r.uploadRpmAccuracy),
         if (r.idleLatencyMs > 0)

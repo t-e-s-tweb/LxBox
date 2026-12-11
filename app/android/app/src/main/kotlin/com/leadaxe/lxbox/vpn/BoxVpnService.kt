@@ -37,8 +37,6 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
         const val ACTION_FORCE_STOP = "com.leadaxe.lxbox.ACTION_FORCE_STOP"
         const val ACTION_RELOAD = "com.leadaxe.lxbox.ACTION_RELOAD"
         const val ACTION_RESET_NETWORK = "com.leadaxe.lxbox.ACTION_RESET_NETWORK"
-        /// §263 — сброс DNS-кэша: удалить cache.db + reload (если running).
-        const val ACTION_CLEAR_DNS_CACHE = "com.leadaxe.lxbox.ACTION_CLEAR_DNS_CACHE"
         /// §182 — кнопка Reconnect в foreground-уведомлении: native-side
         /// reconnect (stopAwait→start), переживает убитый UI-движок.
         const val ACTION_RECONNECT = "com.leadaxe.lxbox.ACTION_RECONNECT"
@@ -264,23 +262,6 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
             context.sendBroadcast(
                 Intent(ACTION_RESET_NETWORK).setPackage(context.packageName)
             )
-        }
-
-        /// §263 — сброс DNS-кэша. Running: broadcast → receiver удалит cache.db
-        /// в правильном окне и reload'нёт (ядро создаст чистый). Off: broadcast
-        /// некому ловить (receiver жив только у работающего сервиса) → удаляем
-        /// файл прямо здесь; чистый cache.db создастся при следующем старте.
-        fun clearDnsCache(context: Context) {
-            Log.d(TAG, "[vpn] companion.clearDnsCache() current status=${TunnelState.status.name}")
-            if (TunnelState.status == VpnStatus.Started ||
-                TunnelState.status == VpnStatus.Starting
-            ) {
-                context.sendBroadcast(
-                    Intent(ACTION_CLEAR_DNS_CACHE).setPackage(context.packageName)
-                )
-            } else {
-                deleteCacheDbFile()
-            }
         }
 
         /// §263 — удалить cache.db (FakeIP-аллокации + DNS RDRC). Путь =
@@ -592,9 +573,17 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
         // была утечка fd на каждом reload. Паттерн — как в `closeFileDescriptor`
         // (§049 F2): порядок безопасен, `oldInstance.Close()` завершается
         // синхронно до `openTun`, т.е. ядро свой dup уже отпустило.
-        service.fileDescriptor.getAndSet(pfd)?.runCatching { close() }
-            ?.onFailure { Log.w(TAG, "[fd §329] stale pfd close failed: ${it.message}") }
-        return pfd.fd
+        //
+        // Остановка, пришедшая во время этого старта или перезагрузки, уже
+        // закрыла дескриптор и запретила новые ([TunFdGate]): открытый сейчас
+        // закрывается сразу, иначе системный VPN остался бы поднятым при
+        // «Stopped» в приложении.
+        val fdNum = pfd.fd
+        if (!service.tunFd.adopt(pfd)) {
+            Log.w(TAG, "[fd §329] openTun after stop — fd=$fdNum closed at once")
+            error("android: VPN is stopping")
+        }
+        return fdNum
     }
 
     override fun protect(fd: Int): Boolean = super.protect(fd)

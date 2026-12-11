@@ -56,6 +56,7 @@ part 'settings_storage/backup_tun.dart';
 part 'settings_storage/vpn_mode.dart';
 part 'settings_storage/warp.dart';
 part 'settings_storage/native_prefs.dart';
+part 'settings_storage/home_filters.dart';
 
 /// Persistent storage for user settings: vars, proxy sources, enabled rules.
 ///
@@ -189,7 +190,34 @@ class SettingsStorage {
       AppLog.I.debug('configDirty ↑ $caller');
     }
     if (v && Zone.current[_selfWriteZoneKey] != true) _configDirtyGeneration++;
+    if (!v) {
+      _configDirtyVisible = false;
+    } else if (Zone.current[_selfWriteZoneKey] != true &&
+        Zone.current[_sourceContentZoneKey] != true) {
+      _configDirtyVisible = true;
+    }
     _configDirty = v;
+  }
+
+  /// 801 — флаг поднят не только загрузкой подписки: правка человека,
+  /// mtime-проверка старта, сбой сборки. Плашка «Settings changed» и подсветка
+  /// ⟳ на главной идут за ним; гейты пересборки — за [configDirty].
+  static bool get configDirtyVisible => _configDirty && _configDirtyVisible;
+  static bool _configDirtyVisible = false;
+
+  static const _sourceContentZoneKey = #lxboxConfigDirtySourceContent;
+
+  /// 801 — [body] — обновление содержимого источника (загрузка подписки,
+  /// скачивание набора правил): подъём флага из неё и всей её async-цепочки
+  /// тихий (плашки нет), гейты пересборки работают как прежде. Правка из UI
+  /// в это окно идёт в своей зоне и видна, как положено.
+  static Future<T> asSourceContentUpdate<T>(Future<T> Function() body) =>
+      runZoned(body, zoneValues: {_sourceContentZoneKey: true});
+
+  /// 801 — тихий флаг сделать видимым (сборка упала — плашка остаётся
+  /// единственным сигналом).
+  static void revealConfigDirty() {
+    if (_configDirty) _configDirtyVisible = true;
   }
 
   /// Помечает конфиг грязным. Зовётся из config-значимых сейверов.
@@ -376,6 +404,11 @@ class SettingsStorage {
     'dynamic_color', // §735 — системные цвета (Material You)
     'app_language', // §279 — язык приложения (system|en|ru); НЕ config-var
     'region', // §425 — регион использования (auto|none|<cc>); НЕ config-var
+    // Ключи, которые приложение пишет само: без них импорт своего же бэкапа
+    // называл их «unknown keys skipped», а скрытое предупреждение о цепочке
+    // после восстановления возвращалось.
+    'dismissed_chain_trouble_stamp', // скрытая плашка «цепочка не собралась»
+    'donate_cache_json', // кэш списка способов поддержки проекта
   };
 
   /// Полный allowlist для подключей `vars` при импорте: кодовые флаги ∪ все
@@ -667,6 +700,12 @@ class SettingsStorage {
   /// Позиция в общем списке источников не меняется.
   static Future<void> updateChain(SourceChain chain) => _updateChain(chain);
 
+  /// Перенести цепочку [tag] в папку [folderId] или в корень (`''`); см.
+  /// [ChainMoveResult]. Ссылки на цепочку не меняются: имя остаётся прежним.
+  static Future<ChainMoveResult> moveChainToFolder(
+          String tag, String folderId) =>
+      _moveChainToFolder(tag, folderId);
+
   /// §609 — обновить цепочку [oldTag] с переименованием в `chain.tag`: место
   /// в списке источников сохраняется, ссылки на старый тег переписываются в
   /// той же записи. Throws [StateError] на неизвестном [oldTag] или занятом
@@ -681,7 +720,28 @@ class SettingsStorage {
 
   /// Удалить цепочку. §393 D2 — позиции с её тегом вычищаются из ОСТАЛЬНЫХ
   /// цепочек (сами они остаются); счётчик снятого — в [ChainHealResult].
-  static Future<ChainHealResult> deleteChain(String tag) => _deleteChain(tag);
+  /// Задача 790 — правила, `route_final` и DNS на цепочке переходят на [to]
+  /// (по умолчанию vpn-1; недопустимая цель — [ArgumentError]).
+  static Future<ChainHealResult> deleteChain(String tag,
+          {String to = 'vpn-1'}) =>
+      _deleteChain(tag, to: to);
+
+  /// Задача 790 — что удаление цели [tags] (цепочка, одиночный сервер)
+  /// переведёт на цель замены: правила, `route_final`, DNS-серверы. Ничего
+  /// не пишет.
+  static Future<OutboundRefImpact> outboundRefImpact(Iterable<String> tags) =>
+      _outboundRefImpact({for (final t in tags) t: 'vpn-1'});
+
+  /// Задача 790 — перевести правила, `route_final` и DNS-серверы по карте
+  /// [retarget] (старый тег → новый) одной записью: переименование или
+  /// удаление одиночного сервера.
+  static Future<({int rules, int dnsServers})> retargetOutboundRefs(
+      Map<String, String> retarget) async {
+    if (retarget.isEmpty) return (rules: 0, dnsServers: 0);
+    final r = await _retargetOutboundRefs(retarget);
+    await _save();
+    return r;
+  }
 
   /// §393 D2 — вычистить позиции-корневые ссылки на [tag] из всех цепочек.
   /// Зовётся при удалении Направления; ссылки на узлы (сервер, член папки,
@@ -697,10 +757,6 @@ class SettingsStorage {
 
   /// Группы в их взаимном порядке (порядок записей `sources[]`).
   static Future<List<LinkGroup>> getLinkGroups() => _getLinkGroups();
-
-  /// Группы документа хранения [doc] (снимок, блок `storage` бэкапа).
-  static List<LinkGroup> linkGroupsOf(Map<String, dynamic> doc) =>
-      _linkGroupsOf(doc);
 
   /// Записать группы в порядке [groups], не двигая места прочих источников.
   static Future<void> setLinkGroups(List<LinkGroup> groups,
@@ -838,6 +894,25 @@ class SettingsStorage {
     await _save();
   }
 
+  /// Задача 083 (03.12.2026) — фильтры списка узлов главной: набор на
+  /// каждое Направление + общие тоглы. Свойство экрана на устройстве, как
+  /// [nativePrefsKey]: в [allowedTopLevelKeys] нет (там только то, что
+  /// переносит бэкап), в экспорт не идёт, замена из снимка оставляет
+  /// значение получателя. Форма — spec/tasks/083, «Изменение 03.12.2026».
+  static const String homeFiltersKey = 'home_filters';
+
+  static Future<Map<String, dynamic>> getHomeFilters() => _getHomeFilters();
+
+  static Future<void> setHomeFilters(Map<String, dynamic> value) =>
+      _setHomeFilters(value);
+
+  static final StreamController<String> _directionDeleted =
+      StreamController<String>.broadcast();
+
+  /// Тег удалённого Направления — сразу после записи удаления. Главная
+  /// забывает его набор фильтров, иначе следующая запись вернула бы его.
+  static Stream<String> get directionDeleted => _directionDeleted.stream;
+
   /// §143 §9 — разовый перенос снятого тумблера «Interrupt connections on
   /// switch» (`interrupt_connections_on_switch`) в галки Направлений. При
   /// `true` у всех Направлений с выключенным `interrupt_exist_connections`
@@ -873,6 +948,20 @@ class SettingsStorage {
   static Future<void> setEditorTextSize(int value) async {
     final c = await _load();
     c['editor_text_size'] = value;
+    SettingsStorage._cache = c;
+    await _save();
+  }
+
+  /// §800 — режим плашки ↑/↓ на главной: `true` — скорость, `false` —
+  /// объём за сессию. Не config-significant. Default false (объём).
+  static Future<bool> getHomeShowSpeed() async {
+    final c = await _load();
+    return c['home_show_speed'] == true;
+  }
+
+  static Future<void> setHomeShowSpeed(bool value) async {
+    final c = await _load();
+    c['home_show_speed'] = value;
     SettingsStorage._cache = c;
     await _save();
   }
@@ -1069,8 +1158,13 @@ class SettingsStorage {
   static Future<bool> getConfigLockedForDebug() async =>
       (await getVar('config_locked_for_debug', 'false')) == 'true';
 
-  static Future<void> setConfigLockedForDebug(bool locked) =>
-      setVar('config_locked_for_debug', locked ? 'true' : 'false');
+  /// 797 — снятие блокировки поднимает dirty: под ней конфиг мог остаться
+  /// собранным прошлой версией приложения (старт обновил только отметку
+  /// версии), и без подъёма он дожил бы до случайной правки.
+  static Future<void> setConfigLockedForDebug(bool locked) async {
+    await setVar('config_locked_for_debug', locked ? 'true' : 'false');
+    if (!locked) markConfigDirty();
+  }
 
   // ---------------------------------------------------------------------------
   // §051 Phase 2 — Wi-Fi network history (для CustomRuleEditScreen «Pick saved»).

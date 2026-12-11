@@ -29,8 +29,12 @@
                          "replace_tags": {...}, "replaces": {...},
                          "extensions_dropped": true|false}
 
-ссылка = {"tag", "type"?, "folder"? | "subscription"? | "folder_id"?}
+ссылка = {"tag", "type"?, "filter"?, "invert"?,
+          "folder"? | "subscription"? | "folder_id"?}
          type — вид ссылки члена группы (контракт 1.1.191); нет ключа — не проверяем
+         filter / invert — фильтр члена folder / subscription (контракт 1.1.201):
+         filter сверяется дословно ("" = фильтра нет), invert — как есть;
+         нет ключа — не проверяем
 ```
 
 Все ключи, кроме `rules` и `warnings`, **необязательны**: отсутствие ключа
@@ -380,10 +384,12 @@ Side-specific ожидание `directions_ping_roundtrip.expected.lxbox.json` (
 ровно в двух ключах; всё прочее у ожиданий совпадает.
 
 Side-specific ожидание `v10_sources_union.expected.lxbox.json` (формат 1.0,
-различие моделей сторон, согласовано с LxBox 14.09.2026): у LxBox цепочки
-живут только в корне `sources[]`, поэтому член папки `kind: chain`
-(`de-via-nl`) не применяется и называется `backup_source_kind_unsupported`, а
-в `folders.Europe` его нет; `postfix` политики тегов подписки у LxBox нет
+различие моделей сторон, согласовано с LxBox 14.09.2026): цепочка в папке
+у LxBox есть с контракта 1.1.207 (11.12.2026, LxBox d7a83014e) — член папки
+`kind: chain` (`de-via-nl`) применяется, стоит в `folders.Europe` третьим, и
+`warnings` пусты, как у лаунчера. Прежнее различие (цепочки только в корне,
+`de-via-nl` отбрасывался с `backup_source_kind_unsupported`) снято. Остались:
+`postfix` политики тегов подписки у LxBox нет
 (ключа в ожидании нет); свёртка не применяется (ключа `replace_tags` нет).
 Ступени слияния папок, `folder_ids` и перепись `hops[].folder_id` совпадают с
 базовым ожиданием лаунчера.

@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import '../services/tag_resolver.dart';
 import '../controllers/subscription_controller.dart';
 import '../models/codec/source_record.dart';
+import '../models/core_reject_verdict.dart';
 import '../vpn/box_vpn_client.dart';
 import '../services/error_format.dart';
 import '../services/parser/body_decoder.dart' show SourceKind;
@@ -324,12 +325,32 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     _node = node; // §392 — источник probe-ветки диагностики
     final emittedTag =
         TagResolver.displayTag(widget.entry.list.tagPrefix, node.tag);
-    _notifications = warningsForConfigTag(
-      emittedTag,
-      widget.subController.entries,
-      emittedTagMap: widget.subController.lastEmittedTagMap,
-      buildWarningsByTag: widget.subController.lastBuildWarningsByTag,
-    );
+    // Задача 791 ч. 4 — пометки своей записи (член папки / одиночный
+    // сервер), не первого владельца тега: при одном теге у корня и у члена
+    // папки иначе экран показал бы пометки чужой записи.
+    final list = widget.entry.list;
+    final List<StoredWarning>? stored = member != null
+        ? member.warnings
+        : list is UserServer
+            ? list.warnings
+            : null;
+    _notifications = stored == null
+        ? warningsForConfigTag(
+            emittedTag,
+            widget.subController.entries,
+            emittedTagMap: widget.subController.lastEmittedTagMap,
+            buildWarningsByTag: widget.subController.lastBuildWarningsByTag,
+          )
+        : recordNodeWarnings(
+            node,
+            stored,
+            build: buildWarningsOfRecordNode(
+              node,
+              list.tagPrefix,
+              emittedTagMap: widget.subController.lastEmittedTagMap,
+              buildWarningsByTag: widget.subController.lastBuildWarningsByTag,
+            ),
+          );
 
     // §130 — AWG-детект: WireguardSpec с непустыми obfuscation-полями.
     _isAwg = node is WireguardSpec && node.awg != null;
@@ -747,7 +768,9 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         value: Masquerade.fromFields(fields),
         unavailableReason: reason,
         sipBlocked: fields?['i2'] != null,
-        sourceDirty: _sourceCtrl.text != raw,
+        // §788 — запись секции идёт через `_saveSource` и унесла бы с собой
+        // несохранённые поля Tag (§626 `_dirty`), а не только текст Source.
+        sourceDirty: _dirty,
         onSourceDirty: () =>
             _snack(getLocalText.s("Source has unsaved changes.")),
         domainPool: picker?.sniPool ?? const [],
