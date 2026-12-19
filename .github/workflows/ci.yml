@@ -361,8 +361,7 @@ jobs:
     name: Kotlin compile + unit tests
     if: >-
       (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) ||
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_mode == 'checks' && github.event.inputs.test_path == '')
+      github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
