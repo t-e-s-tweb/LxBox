@@ -639,26 +639,20 @@
       "enabled": true,
       "num": 1021,
       "verbatim": true,
-      "body": {
-        "domain_suffix": [
-          ".arr1.example-54.com"
-        ],
-        "outbound": "direct-out"
-      }
-    },
-    {
-      "kind": "inline",
-      "id": "<split-part-id>",
-      "name": "Json array #2",
-      "enabled": true,
-      "num": 1021,
-      "verbatim": true,
-      "body": {
-        "ip_cidr": [
-          "192.0.2.0/24"
-        ],
-        "action": "reject"
-      }
+      "body": [
+        {
+          "domain_suffix": [
+            ".arr1.example-54.com"
+          ],
+          "outbound": "direct-out"
+        },
+        {
+          "ip_cidr": [
+            "192.0.2.0/24"
+          ],
+          "action": "reject"
+        }
+      ]
     },
     {
       "kind": "inline",
@@ -737,7 +731,6 @@
     }
   ],
   "dns": {
-    "strategy": "prefer_ipv4",
     "final": "my-doh",
     "default_domain_resolver": "google_udp",
     "servers": [
@@ -898,18 +891,17 @@
     ]
   },
   "vars": {
-    "log_level": "debug",
-    "tun_mtu": "1400",
-    "tun_stack": "mixed",
-    "dns_final": "my-doh",
-    "dns_strategy": "prefer_ipv4",
     "dns_default_domain_resolver": "google_udp",
-    "resolve_strategy": "prefer_ipv4",
+    "dns_final": "my-doh",
+    "dns_strategy": "",
+    "ipv6_enabled": "true",
+    "log_level": "debug",
     "tls_fragment": "true",
-    "tls_record_fragment": "false",
     "tls_mixed_case_sni": "false",
-    "urltest_interval": "10m",
-    "ipv6_enabled": "true"
+    "tls_record_fragment": "false",
+    "tun_mtu": "1400",
+    "tun_stack": "gvisor",
+    "urltest_interval": "10m"
   },
   "route": {
     "final": "vpn-2"

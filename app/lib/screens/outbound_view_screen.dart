@@ -37,6 +37,7 @@ import 'subscriptions_screen/entry_warnings.dart';
 import '../services/l10n/locale_controller.dart';
 import '../services/group_check_text.dart';
 import '../widgets/focus_safe_tab_bar_view.dart';
+import '../widgets/name_taken_dialog.dart';
 
 /// §258 — экран деталей outbound'а («View details» из меню ноды): вкладки
 /// **Overview** (основные параметры + рантайм-цепочка detour, хопы
@@ -156,13 +157,17 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
       widget.config[widget.tag]?.type == GroupGenus.manual;
 
   /// §565 — выбранный член ручной группы: живой выбор ядра, без туннеля —
-  /// `default` конфига.
+  /// выбор из настроек (`default` следующей сборки: выбор вживую до
+  /// пересборки в конфиг на диске ещё не попал), без него — `default`
+  /// конфига.
   String? get _manualSelected {
     if (!_isManualGroup) return null;
     final picked = _pickedMember;
     if (picked != null) return picked;
     final live = widget.homeController.state.groupOf(widget.tag)?.selected;
     if (live != null && live.isNotEmpty) return live;
+    final stored = widget.subController.storedGroupMember(widget.tag);
+    if (stored != null) return stored;
     final def = widget.config[widget.tag]?.raw['default'];
     return def is String && def.isNotEmpty ? def : null;
   }
@@ -216,9 +221,16 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
   Future<bool> _storeTailscaleFields(Map<String, Object?> fields) async {
     final target = _exitNodeTarget;
     if (target == null) return false;
-    final err =
-        await storeTailscaleFields(widget.subController, target, fields);
-    if (!mounted) return err == null;
+    var cancelled = false;
+    final err = await storeTailscaleFields(
+        widget.subController, target, fields, write: (store) async {
+      if (!mounted) return store(null);
+      final r = await saveWithFreeName(context, store);
+      cancelled = !r.saved && r.error == null;
+      return r.error;
+    });
+    if (!mounted) return err == null && !cancelled;
+    if (cancelled) return false;
     if (err == null) {
       final body = Map<String, dynamic>.of(_networkBody);
       for (final f in fields.entries) {
@@ -273,7 +285,15 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
   /// у своей группы папки/подписки наблюдателем Home; без туннеля — сразу в
   /// состояние, в конфиг он попадёт на следующей сборке.
   Future<void> _selectMember(String member) async {
-    if (member == _manualSelected) return;
+    if (member == _manualSelected) {
+      // Задача 811 — без VPN отмеченный член подтверждается: ядро на старте
+      // могло бы взять другого из `cache.db`, пара отдаст ему этот.
+      if (!widget.homeController.state.tunnelUp) {
+        unawaited(widget.subController
+            .rememberGroupMember(widget.tag, member, live: false));
+      }
+      return;
+    }
     final prev = _pickedMember;
     _setMembersState(() => _pickedMember = member);
     final bool ok;
@@ -606,7 +626,7 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), // bottom-inset: handled — body в SafeArea
       children: [
-        _sectionHeader(context, 'Parameters'),
+        _sectionHeader(context, getLocalText.s("Parameters")),
         ..._paramRows(context, node),
         if (node?.type == 'openconnect')
           OpenConnectStatusSummary(
@@ -615,7 +635,7 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
           ),
         const SizedBox(height: 16),
         for (final o in _detourOverrides) _detourOverrideRow(context, o),
-        _sectionHeader(context, 'Route'),
+        _sectionHeader(context, getLocalText.s("Route")),
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
@@ -693,7 +713,10 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
   /// Основные параметры из `ConfigNode` (§091/§102/§103): без ре-парса JSON.
   List<Widget> _paramRows(BuildContext context, ConfigNode? node) {
     if (node == null) {
-      return [_kvRow(context, 'Type', 'not in current config')];
+      return [
+        _kvRow(context, getLocalText.s("Type"),
+            getLocalText.s("not in current config"))
+      ];
     }
     final raw = node.raw;
     final server = raw['server'];
@@ -716,21 +739,22 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
       if (node.securityLabel case final sec? when sec.isNotEmpty) sec,
     ].join(' · ');
     return [
-      _kvRow(context, 'Type', kindLine),
+      _kvRow(context, getLocalText.s("Type"), kindLine),
       if (server is String && server.isNotEmpty)
-        _kvRow(context, 'Server', port == null ? server : '$server:$port'),
+        _kvRow(context, getLocalText.s("Server"), port == null ? server : '$server:$port'),
       if (_isGroupNode)
         _kvRow(
             context,
-            'Mode',
+            getLocalText.s("Mode"),
             // §773 — режим по телу группы, подписи как в выборе режима.
             _isManualGroup
                 ? getLocalText.s("Manual")
                 : urltestModeLabel(
                     UrltestMode.ofBody(widget.config[widget.tag]?.raw))),
-      if (_isBalancer && pool != null) _kvRow(context, 'Pool', '$pool'),
+      if (_isBalancer && pool != null) _kvRow(context, getLocalText.s("Pool"), '$pool'),
       if (_isBalancer && poolTolerance is int && poolTolerance > 0)
-        _kvRow(context, 'Pool tolerance', '$poolTolerance ms'),
+        _kvRow(context, getLocalText.s("Pool tolerance"),
+            '$poolTolerance ms'),
       // §795 — строки проверки авто-группы (getGroup, тикают раз в секунду).
       if (_statusPoller case final poller?)
         ListenableBuilder(
@@ -764,7 +788,9 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _kvRow(context, getLocalText.s("Last check"), lastCheckText(now, st)),
-        if (next != null) _kvRow(context, getLocalText.s("Next check"), next),
+        if (next != null)
+          _kvRow(context, getLocalText.s("Next check"), next,
+              busy: st.checkRunning),
       ],
     );
   }
@@ -781,7 +807,7 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (value != null) _kvRow(context, 'Endpoint state', value),
+        if (value != null) _kvRow(context, getLocalText.s("Endpoint state"), value),
         if (hs.tunnelUp && st.isNotEmpty)
           SwitchListTile(
             dense: true,
@@ -824,7 +850,7 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
     if (st == CcEndpointState.disabled) return getLocalText.s("off");
     final idle = hs.endpointIdleSince[widget.tag];
     if (st == CcEndpointState.asleep && idle != null && idle > 0) {
-      return '$st · idle for $idle s';
+      return getLocalText.s("%s · idle for %d s", st, idle);
     }
     return st;
   }
@@ -1043,7 +1069,10 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
     );
   }
 
-  Widget _kvRow(BuildContext context, String k, String v, {Color? color}) {
+  /// [busy] — маленький крутящийся кружок после значения (идёт проверка
+  /// авто-группы, «Checking…»).
+  Widget _kvRow(BuildContext context, String k, String v,
+      {Color? color, bool busy = false}) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -1057,9 +1086,27 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
           ),
           // §614 — значение выделяется (скопировать адрес, тип).
           Expanded(
-            child: SelectableText(v,
-                style: TextStyle(
-                    fontSize: 13, fontFamily: 'monospace', color: color)),
+            child: busy
+                ? Row(children: [
+                    Flexible(
+                      child: SelectableText(v,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontFamily: 'monospace',
+                              color: color)),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                          color: color ?? cs.onSurface),
+                    ),
+                  ])
+                : SelectableText(v,
+                    style: TextStyle(
+                        fontSize: 13, fontFamily: 'monospace', color: color)),
           ),
         ],
       ),
@@ -1086,13 +1133,13 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
         : _hops;
     final truncated = !_isBalancer && hops.isNotEmpty && hops.first.isGroup;
     return [
-      _endpointRow(context, Icons.smartphone, 'Phone'),
+      _endpointRow(context, Icons.smartphone, getLocalText.s("Phone")),
       if (truncated) _ellipsisRow(context),
       for (var i = 0; i < hops.length; i++)
         _hopRow(context, hops[i], isSelf: i == hops.length - 1),
       // Пул — ПОСЛЕ группы: пакет идёт Phone → группа → её пул → Internet.
       if (_isBalancer) _poolHopTile(context),
-      _endpointRow(context, Icons.public, 'Internet'),
+      _endpointRow(context, Icons.public, getLocalText.s("Internet")),
     ];
   }
 
@@ -1175,9 +1222,9 @@ class _OutboundViewScreenState extends State<OutboundViewScreen> {
     final ch = hop.direction;
     final title = ch != null ? ch.displayLabel : hop.tag;
     final subtitle = [
-      if (hop.isUnknown) 'not in config' else hop.type,
-      if (hop.viaSelection) 'current pick',
-      if (isSelf) 'this node',
+      if (hop.isUnknown) getLocalText.s("not in config") else hop.type,
+      if (hop.viaSelection) getLocalText.s("current pick"),
+      if (isSelf) getLocalText.s("this node"),
       if (hop.chainPosition case final cp?)
         getLocalText.s("chain %s, position %d", cp.chain, cp.position + 1),
     ].join(' · ');

@@ -396,7 +396,9 @@ of servers. L×Box looks after that list this way:
 - downloads it on its own on a schedule: the Update interval setting, by
   default As subscription — the interval the provider sends with the list,
   24h when it sends none; by hand — the **Update** item in the subscription
-  menu;
+  menu. With the app window closed, Android wakes the app about once an
+  hour to check, see
+  [When subscriptions and rule sets update](#subscriptions-sets-when-subscriptions-download-and-which-client-fetches-them);
 - on a failed update, keeps the old list and goes on working with it;
 - shows the provider's details when the provider sends them: traffic left,
   expiry date, a link to the site or support, the provider's description (up
@@ -426,6 +428,20 @@ You enable, disable and reorder each server in a folder (the settings label
 it member) separately and can give it its own detour (detour section). A
 subscription does not go into a folder: folders hold only servers added by
 hand.
+
+Every server has its own name, in all folders and outside them, even when it
+is off. If you save a server under a taken name, a window shows who has it and
+offers a free one, such as `NL-2`. A server you add or move gets a free name
+by itself, and the rules that use it follow.
+
+To make a second folder like the first one (for example one for Wi-Fi and
+one for mobile data), long-press the folder on the Servers screen and choose
+**Duplicate…**. The copy appears right below, turned off, with the same
+servers, auto nodes and settings; the servers get their own names (`NL-2`).
+Turn the copy on when it is ready. A detour or
+auto node that points at a server of the folder points at the same server of
+the copy. Replace with a group and hop chains are not copied, and a Tailscale
+server of the copy signs in as a new machine.
 
 ### Auto node — one list entry with a pool of servers inside
 
@@ -468,6 +484,7 @@ on such a member in the list opens the same window.
 While the VPN is on, View details of an auto group shows the check under
 Mode: **Last check** (`just now`, `N s ago`, `N min ago`) and **Next check**
 (`in N s`, `Checking…`, or `Overdue` when the check is more than 30 s late).
+While the check runs, a small spinner turns next to `Checking…`.
 A Fastest group whose check came due while the screen was off is checked a
 few seconds after the screen comes on (background mode Always, or Lazy after
 deep sleep); a group without traffic or not on the route in use is left
@@ -606,6 +623,24 @@ otherwise one broken line would cut off every server. So the app switches
 that server off, quotes the core's reply word for word and starts again. If
 several servers are bad, a banner on the main screen says how many, and the
 **Show** button lists them.
+
+This happens when you press **Start** in the app. If the core refuses the
+configuration at another moment, for example when the app restarts VPN after
+a subscription updated itself, or when VPN is turned on from the Quick
+Settings tile or an automation app, VPN turns off rather than staying on with
+no traffic. The notification gives the core's reply; open the app (a tap on
+the notification does it) and the same reason is shown at the top of the main
+screen. Press **Start**: the app switches off the server the core named, as
+described above.
+
+The same happens when the core does not come up in time — on a start, or on a
+restart after a settings or subscription change. The time allowed grows with
+the profile: 15 seconds, or 0.1 s per server if that is more, plus 10 seconds
+per WireGuard / WARP / AmneziaWG server, at most 4 minutes; a start gets 10
+seconds more, a restart 20 seconds more. Past that, VPN turns off with
+"Core start did not finish in N s" or "Core restart did not finish in N s".
+If the core did not close either, the app's VPN process closes itself, so
+the next **Start** begins clean.
 
 You can bring such a server back in two ways. The first is to turn it on
 with its switch: the core checks the server at the next start and, if it
@@ -924,7 +959,11 @@ The Action list can also send traffic to one server. It has three groups:
 System (direct, Reject, Resolve only), Directions and Servers. Servers stays
 collapsed until tapped and offers standalone servers, Tailscale nodes, auto
 groups and hop chains, with the protocol or kind on the right of each row.
-Servers of subscriptions and folders are not offered: their tags change on
+Below Servers each folder that is on has its own collapsed branch with its
+servers. A rule follows its server when you rename it, change the folder's
+prefix or move the server to another folder; deleting it asks where the rule
+should go. A folder server is not offered when another server of yours has the
+same name. Subscription servers are not offered: their tags change on
 refresh. The exit of a preset rule offers the same groups.
 
 The **Conditions / Raw JSON** switch picks how the rule is set: with form
@@ -933,7 +972,7 @@ button adds a condition from a list:
 
 | Condition | What it checks |
 |---|---|
-| Destination / Rule sets | Where the connection goes: domains (exact name, suffix, substring, Domain regex), IP subnets (CIDR), local network addresses (Private addresses), links to `.srs` lists (Rule sets). The app downloads the lists itself and updates them at the interval in Check for updates. |
+| Destination / Rule sets | Where the connection goes: domains (exact name, suffix, substring, Domain regex), IP subnets (CIDR), local network addresses (Private addresses), links to `.srs` lists (Rule sets). The app downloads the lists itself and updates them at the interval in Check for updates, with the app window closed too — see [When subscriptions and rule sets update](#subscriptions-sets-when-subscriptions-download-and-which-client-fetches-them). |
 | Apps | Apps and a package name pattern (Package regex), one per line: `^com\.oplus\.` catches every app of that vendor. |
 | Port | Ports and port ranges. |
 | Source | Where the connection comes from: IP subnets and local network addresses (Private source addresses). |
@@ -1080,7 +1119,7 @@ The other parameters:
 | FakeIP | Block HTTPS records | On | Answers HTTPS and SVCB DNS records with an empty response, and apps fall back to plain A and AAAA. |
 | FakeIP | IPv4 pool | `198.18.0.0/15` | The range substitute IPv4 addresses come from. Change it when the network already uses this range or excludes it from the tunnel. |
 | FakeIP | Fake IPv6 addresses | On | Off: AAAA queries get an answer with no address, and only the IPv4 pool is used. |
-| FakeIP | IPv6 pool | `fc00::/18` | The range substitute IPv6 addresses come from. |
+| FakeIP | IPv6 pool | `2001:2::/48` | The range substitute IPv6 addresses come from. |
 | Tunnel ingress | Incoming from tunnels | `reject` | What happens to connections the server's switches did not let in: `reject` and `drop` close them, an exit forwards them. |
 | Tunnel ingress | Device and local network go to | direct | The exit for peers allowed to reach this device or the local network. |
 | Tunnel ingress | Gateway traffic goes to | `vpn-1` | The exit for peers allowed to use this device as a gateway. |
@@ -1177,7 +1216,7 @@ over UDP, DoT and DoH. Each server has an IP or profile and a direction it
 travels through — the **Outbound (detour)** field. To send DNS queries through
 the tunnel so the resolver sees the server's IP rather than your ISP's,
 set the server's Outbound to your VPN direction. The Outbound field has the
-same System, Directions and Servers groups as a rule's Action, so a DNS
+same System, Directions, Servers and folder groups as a rule's Action, so a DNS
 server can also travel through one server. By default the catalog's plain
 UDP servers go through `vpn-1`, and its DoT and DoH servers go direct.
 
@@ -1204,11 +1243,21 @@ After that the app does not add or return servers by itself.
   Save. In the editor of a template or preset server, a changed Tag turns
   Save into **Save as copy**, and the original stays in the list.
 - **Locked servers**: a server something depends on shows **used by …** with
-  a lock — its switch and Delete are unavailable. It is held by a preset, a
-  routing rule's DNS option, a group in the list, the **DNS Final** or
-  **Default Domain Resolver** choice, or another server's name resolver. With
-  several sources the label names two and adds "+N". Remove the reference
-  (delete the group, pick another DNS Final) and the server is free.
+  a lock — Delete is unavailable, and so is its switch, unless the only
+  thing holding it is a group. It is held by a preset, a routing rule's DNS
+  option, a group in the list, the **DNS Final** or **Default Domain
+  Resolver** choice, or another server's name resolver. With several sources
+  the label names two and adds "+N". Remove the reference (delete the group,
+  pick another DNS Final) and the server is free.
+- **A group member can be turned off.** The group skips a member that is
+  off and uses the rest. If no member of an enabled group is on, the group
+  is left out of the config: DNS Final and Default Domain Resolver that
+  point at it go to the first suitable server of your own DNS list (servers
+  that presets bring are skipped) for as long as
+  that lasts (your choice stays saved), and DNS rules that point at it are
+  left out. The row of such a group shows ⚠ «No enabled servers in this
+  group: it is not written to the config.» Turn a member back on and
+  everything returns to the group.
 
 ### Group and Shield DNS combine several servers under one tag
 
@@ -1341,7 +1390,7 @@ from the settings of whatever you assign the detour to.
 | A whole folder | Folder → **Settings** tab | All folder members |
 | One folder member | Folder → the member | This member only |
 
-The window has five sections:
+The window has these sections:
 
 - **None (direct)** — no detour;
 - **This folder** — members of the same folder; the section appears in the
@@ -1352,7 +1401,17 @@ The window has five sections:
   Replace with a group, in any mode; the section appears when such groups
   exist. The group of the source you are assigning the detour to is not
   shown;
-- **Standalone servers** — standalone servers.
+- **Standalone servers** — standalone servers;
+- one collapsed row per other folder, with the folder name and the number of
+  its servers — tap it to see the servers of that folder. Disabled folders
+  and disabled servers are not listed.
+
+A server whose path would come back to the one you are setting up (for
+example, its folder goes out through that very server) is shown grey with
+"leads back here" and cannot be picked. If you later rename the chosen
+server or move it to another folder, the detour follows it; if you delete
+it, the detour is cleared and the app tells you; if you disable it or its
+folder, the server connects without the detour until you enable it again.
 
 This window and every other window that picks a node from a list have a
 magnifier in the header: a hop chain position, an auto group member, the
@@ -1361,10 +1420,9 @@ and Network Quality tabs of Diagnostics. The search matches the name and the
 line under it (protocol, address, kind, source) and ignores case; sections
 without a match are hidden, and `No matches` shows when nothing is found.
 
-The window does not offer servers of a subscription, members of another
-folder or auto nodes. A subscription's servers change with every
-update, and a member of another folder lives under that folder's settings;
-a detour through a rotating pool gives an unpredictable path. The Directions
+The window does not offer servers of a subscription or auto nodes. A
+subscription's servers change with every update, and a detour through a
+rotating pool gives an unpredictable path. The Directions
 section lists only enabled directions with Use as detour. To go out through
 such a server anyway, add it as a standalone server (Copy URI in its
 long-press menu, then add the link), or select it in a direction with Use as
@@ -1427,11 +1485,13 @@ pinned to one server.
 The checkbox takes no other role away from the direction: it stays a target
 for rules and for Default traffic. Pickers mark it with the ⚙ icon.
 
-`vpn-1` has no Use as detour checkbox. It is the main direction: the
-default exit, and the place where references go when another direction is
-deleted, so it stays a plain exit and never becomes an intermediate server.
-Use `vpn-2` or a direction of your own as the switchable intermediate
-server.
+`vpn-1` has the checkbox too. It stays the main direction: the default
+exit and the place where references go when another direction is deleted.
+A server that goes through `vpn-1` and also belongs to it is left out of
+`vpn-1` in the built config and keeps its detour. A detour on a server,
+folder, subscription or chain position is not saved if every server in
+`vpn-1` would then go through `vpn-1` itself: keep at least one server in
+it that does not use it as detour.
 
 ### The whole detour chain runs inside one tunnel
 
@@ -1441,9 +1501,10 @@ resources on a second tunnel.
 
 ### Statistics shows which servers a connection went through
 
-**Statistics** opens from ≡ or with a long press on the traffic bar under
-the status on the home screen; both work while the VPN is on. A short tap on
-the bar switches it between the session volume (↑/↓) and the current speed;
+**Statistics** opens from ≡, with a tap on the right part of the traffic bar
+under the status on the home screen (the connection counters and the time) or
+with a long press anywhere on the bar; all of them work while the VPN is on. A
+tap on ↑/↓ switches the bar between the session volume and the current speed;
 the choice is remembered.
 
 The **All rules** card on the Stats tab lists every rule that matched since
@@ -1575,7 +1636,7 @@ your server's address there to measure the path to it.
 The result is the largest whole packet that got an answer, for example
 `Path MTU 1340` and `Network drops packets above 1340`. Under it,
 **Recommended tunnel MTU**: set the node's MTU not above the WireGuard / AWG
-number (`Path MTU − 60`) or the MASQUE one (`Path MTU − 51`). `Nothing is
+number (`Path MTU − 60`) or the MASQUE one (`Path MTU − 79`). `Nothing is
 cut on the way` means the network passes full-size packets.
 `Target does not answer ping` means the target ignores ping or the network
 forbids bypassing the VPN — try another target. **Probes** lists every size
@@ -1968,7 +2029,7 @@ turned on here too, but the decision and the order of steps are described in
 | **MTU** | The largest packet size on the tunnel interface; 9000 is the sing-box default and fits any network, since the core re-sends TCP at the real network MTU | `9000` |
 | **Auto route** | The core manages the routing table by itself | On |
 | **Strict route** | The on-screen hint warns: `May break connectivity on some devices` | Off |
-| **Stack** | The tunnel's network stack: `system`, `gvisor` (in user space), `mixed` | `system` |
+| **Stack** | The tunnel's network stack: `go` — the core's own TCP/IP stack, `system` — the stack of Android. `gvisor` and `mixed` chosen in earlier versions now read `go` | `go` |
 
 Turn on Split default route only if the device ignores the VPN's default
 route.
@@ -2295,6 +2356,44 @@ hour. Only a subscription whose Update interval has expired gets updated:
 `Don't auto-update (manual only)` selected in Update interval never updates
 automatically. The ⟳ button on the Servers screen updates subscriptions
 whatever the option's value.
+
+**When subscriptions and rule sets update.** While the app window is open,
+subscriptions are checked:
+
+- when the app window opens;
+- when you return to a minimized app;
+- 2 minutes after the VPN connects;
+- right after the VPN disconnects;
+- once an hour;
+- by the ⟳ button and the **Update** item, at any time.
+
+Rule sets (`.srs` lists in rules and presets) are checked 30 seconds after the
+app window opens and 30 seconds after the VPN connects, while the window is on
+screen. After a check without errors, they are not checked again until the
+window is opened anew; a failed check is retried once after 20 seconds.
+
+With the window closed or minimized, Android wakes the app about once an hour
+when a network is available. If the Update interval of a subscription or the
+Check for updates interval of a rule set has passed, the app downloads it
+without opening the window and without a notification, then rebuilds the
+config. The next VPN start, including from the quick settings tile, uses the
+new config. A running VPN restarts on it only if On update of the subscription
+is Rebuild and reload core or Auto-restart VPN on settings change is on; for
+rule sets, only the second. When you open the app, a blue banner says what
+was updated. If the core does not accept the new config, the VPN stops and its
+notification gives the reason. With Auto-update subscriptions off, the app is
+not woken at all, for subscriptions and rule sets alike.
+
+Limits of the update with the window closed:
+
+- a subscription that failed 5 times in a row is not downloaded until it
+  updates from the window or with ⟳;
+- a rule set that failed to download is tried again after a day;
+- Android postpones the wake-up in battery saving, and the firmware of Xiaomi,
+  Huawei, Oppo and similar phones may delay or skip it; then the update runs
+  when you open the app;
+- after the app itself is updated, the first update runs when you open the
+  app.
 
 If 5 attempts to update a subscription fail in a row, it stops updating
 automatically until the app restarts. A retry for one subscription comes 15
@@ -3518,8 +3617,9 @@ The mode sits below the list:
 
 After import the app shows the summary: `Imported: 2 server lists,
 routing (18 rules), 40 app settings`; after Merge — `Merged: 5 added,
-40 already here`. The app skips keys this version does
-not know and counts them in the same summary: `3 unknown keys skipped`.
+40 already here`. The app skips settings this version does
+not know or whose value it does not know, and counts them in the same summary:
+`3 settings not applied`. Such a setting keeps your current value.
 Language and automation apply at once. Since 2.26.0 the app rereads its
 state right after the import and returns to the home screen: everything
 imported is visible at once, and later changes keep it. The **Restart now**

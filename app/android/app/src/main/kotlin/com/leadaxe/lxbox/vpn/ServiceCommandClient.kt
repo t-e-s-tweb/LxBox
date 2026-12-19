@@ -5,11 +5,14 @@ import android.os.Looper
 import android.util.Log
 import io.nekohasekai.libbox.CommandClient
 import io.nekohasekai.libbox.CommandClientOptions
+import io.nekohasekai.libbox.ConnectionEvents
+import io.nekohasekai.libbox.Connections
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OpenConnectEndpointStatus
 import io.nekohasekai.libbox.OpenConnectStatusHandler
 import io.nekohasekai.libbox.OpenConnectStatusSubscription
 import io.nekohasekai.libbox.OpenConnectStatusUpdate
+import io.nekohasekai.libbox.OutboundGroupIterator
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.TailscaleStatusHandler
 import io.nekohasekai.libbox.TailscaleStatusSubscription
@@ -59,10 +62,17 @@ class ServiceCommandClient(private val host: Host) : OpenConnectControl {
         fun showSignIn(tag: String)
         /// Снять уведомление «Sign-in required» для [tag].
         fun cancelSignIn(tag: String)
+        /// Автогруппа Направления сама сменила узел ([AutoSwitch]): счётчик
+        /// статистики и событие автоматизации. Зовётся на потоке ядра.
+        fun autoSwitched(s: AutoGroupSwitch)
     }
 
     private companion object {
         private const val TAG = CC_LOG_TAG
+        private const val AUTO_SWITCH_RETRY_MIN_MS = 5_000L
+        private const val AUTO_SWITCH_RETRY_MAX_MS = 60_000L
+        private const val SETTLE_POLL_MS = 2_000L
+        private const val SETTLE_POLL_MAX = 150 // 5 мин
     }
 
 
@@ -79,6 +89,137 @@ class ServiceCommandClient(private val host: Host) : OpenConnectControl {
     fun shutdownAll() {
         disconnectClient(unaryClient, "shutdownAll")
         stopOpenConnectStatus() // §654
+        stopAutoSwitchWatch()
+    }
+
+    // ═══════════════════════ автосмена узла (AutoSwitch) ═══════════════════════
+    // Подписка на группы ядра на ОТДЕЛЬНОМ клиенте (только CommandGroup), пока
+    // VPN запущен и в конфиге есть автогруппа Направления ([syncAutoSwitchWatch]
+    // после старта и reload, после новых тегов Направлений от окна). Ядро
+    // шлёт кадр после проверки группы, без таймера. Обрыв — переподключение
+    // с паузой; снимается в [shutdownAll].
+
+    private val autoSwitchClient = AtomicReference<CommandClient?>(null)
+    private val autoSwitchGen = AtomicInteger(0)
+    private val autoSwitchWatch = AutoSwitchWatch(System.currentTimeMillis() / 1000)
+    @Volatile private var autoSwitchTags: Set<String> = emptySet()
+    @Volatile private var autoSwitchRetryMs = AUTO_SWITCH_RETRY_MIN_MS
+
+    /// Поднять подписку, если в конфиге есть автогруппа Направления, иначе
+    /// снять. [directionAutoTags] — теги автогрупп Направлений от окна (`null`
+    /// — окно их ещё не присылало). Живую подписку не переподнимает: кадры
+    /// идут ей и после reload. Блокирующий connect — звать вне main.
+    fun syncAutoSwitchWatch(configJson: String, directionAutoTags: Set<String>?, coreRestarted: Boolean = false) {
+        // Старт или перезапуск ядра — новая сессия: выбор, восстановленный
+        // ядром, и его первая проверка автосменой не считаются.
+        if (coreRestarted) autoSwitchWatch.newSession(System.currentTimeMillis() / 1000)
+        val tags = AutoSwitch.watchedTags(configJson, directionAutoTags)
+        autoSwitchTags = tags
+        if (tags.isEmpty()) {
+            stopAutoSwitchWatch()
+        } else if (autoSwitchClient.get() == null) {
+            autoSwitchRetryMs = AUTO_SWITCH_RETRY_MIN_MS
+            startAutoSwitchWatch()
+        }
+    }
+
+    private fun startAutoSwitchWatch() {
+        val gen = autoSwitchGen.incrementAndGet()
+        // Новая подписка — новая сессия: что ядро меняло, пока потока не
+        // было, не видно, первый кадр — опорный.
+        autoSwitchWatch.newSession(System.currentTimeMillis() / 1000)
+        runCatching {
+            val options = CommandClientOptions().apply { addCommand(Libbox.CommandGroup) }
+            val client = CommandClient(AutoSwitchHandler(gen), options)
+            client.connect()
+            if (gen != autoSwitchGen.get()) { // сняли, пока шёл connect
+                client.runCatching { disconnect() }
+                return
+            }
+            autoSwitchClient.getAndSet(client)?.runCatching { disconnect() }
+            Log.i(TAG, "auto switch watch subscribed (gen=$gen, groups=${autoSwitchTags.size})")
+        }.onFailure {
+            Log.w(TAG, "auto switch watch connect failed (gen=$gen): ${it.message}")
+            retryAutoSwitchWatch(gen)
+        }
+    }
+
+    private fun stopAutoSwitchWatch() {
+        autoSwitchGen.incrementAndGet()
+        disconnectClient(autoSwitchClient, "stopAutoSwitchWatch")
+    }
+
+    /// Поток оборвался (или connect не удался) у живого поколения: снова
+    /// через паузу 5 с → 60 с, пока следить есть за чем.
+    private fun retryAutoSwitchWatch(gen: Int) {
+        val delay = autoSwitchRetryMs
+        autoSwitchRetryMs = (delay * 2).coerceAtMost(AUTO_SWITCH_RETRY_MAX_MS)
+        CommandLane.lane.postDelayed("autoSwitchRetry", delay) {
+            if (gen != autoSwitchGen.get() || autoSwitchTags.isEmpty()) return@postDelayed
+            if (CoreSession.client !== this) return@postDelayed // туннель уже другой или остановлен
+            disconnectClient(autoSwitchClient, "autoSwitchRetry")
+            startAutoSwitchWatch()
+        }
+    }
+
+    /// Теги, для которых уже ждёт опрос [trySettle] (один на группу).
+    private val settlePending = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /// Опора автогруппы [tag] (см. [AutoSwitchWatch]): `getGroup` — конец
+    /// раунда проверки и идёт ли раунд. Раунд идёт — повторить через
+    /// [SETTLE_POLL_MS], пока не кончится (до [SETTLE_POLL_MAX] раз). Раунда в
+    /// этой сессии не было — ждать следующего кадра (он приходит после
+    /// проверки). На полосе клиентов: блокирующий вызов ядра.
+    private fun trySettle(tag: String, gen: Int, attempt: Int) {
+        if (attempt == 0 && !settlePending.add(tag)) return
+        val delay = if (attempt == 0) 0L else SETTLE_POLL_MS
+        CommandLane.lane.postDelayed("autoSwitchSettle", delay) {
+            var again = false
+            try {
+                if (gen != autoSwitchGen.get() || CoreSession.client !== this) return@postDelayed
+                val g = group(tag) ?: return@postDelayed
+                val running = g["checkRunning"] == true
+                val last = (g["lastCheckTime"] as? Number)?.toLong() ?: 0L
+                if (autoSwitchWatch.roundDone(last, running)) {
+                    autoSwitchWatch.settle(tag, g["selected"]?.toString() ?: "")
+                } else if (running && attempt < SETTLE_POLL_MAX) {
+                    again = true
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "auto switch settle failed: ${t.message}")
+            } finally {
+                if (again) trySettle(tag, gen, attempt + 1) else settlePending.remove(tag)
+            }
+        }
+    }
+
+    private inner class AutoSwitchHandler(gen: Int) : CcBaseHandler(gen) {
+        override fun writeGroups(groups: OutboundGroupIterator?) {
+            runCatching {
+                if (gen != autoSwitchGen.get()) return
+                val it = groups ?: return
+                val tags = autoSwitchTags
+                val selected = HashMap<String, String>()
+                while (it.hasNext()) {
+                    val g = it.next() ?: continue
+                    selected[g.tag ?: continue] = g.selected ?: ""
+                }
+                autoSwitchRetryMs = AUTO_SWITCH_RETRY_MIN_MS
+                val now = System.currentTimeMillis() / 1000
+                val switches = autoSwitchWatch.onFrame(selected, tags, now)
+                // Ещё не опорные группы: спросить ядро, закончен ли раунд.
+                for (tag in autoSwitchWatch.unsettled(tags)) trySettle(tag, gen, 0)
+                for (s in switches) {
+                    runCatching { host.autoSwitched(s) }
+                        .onFailure { e -> Log.w(TAG, "autoSwitched failed: ${e.message}") }
+                }
+            }.onFailure { Log.w(TAG, "auto switch frame failed: ${it.message}") }
+        }
+
+        override fun disconnected(message: String) {
+            super.disconnected(message)
+            runCatching { if (gen == autoSwitchGen.get()) retryAutoSwitchWatch(gen) }
+        }
     }
 
     // ═══════════════════════ §707 Taildrop ═══════════════════════
@@ -150,6 +291,47 @@ class ServiceCommandClient(private val host: Host) : OpenConnectControl {
             Log.w(TAG, "tailscaleSnapshot failed: ${t.javaClass.simpleName}")
         } finally {
             sub?.runCatching { close() }
+            client.runCatching { disconnect() }
+        }
+        return out.get()
+    }
+
+    /// Разовый снимок соединений ядра (открытые и закрытые за последние
+    /// минуты — ядро держит закрытые 5 мин): теги из их цепочек (селектор →
+    /// группа → узел). Первое событие подписки на своём клиенте. Блокирует до
+    /// [timeoutMs]; `null` — клиента нет или ядро не ответило.
+    fun connectionChainTags(timeoutMs: Long): Set<String>? {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val out = AtomicReference<Set<String>?>(null)
+        val handler = object : CcBaseHandler(0) {
+            override fun writeConnectionEvents(message: ConnectionEvents?) {
+                runCatching {
+                    if (message == null || latch.count == 0L) return@runCatching
+                    val acc = Connections()
+                    acc.applyEvents(message)
+                    acc.filterState(Libbox.ConnectionStateAll.toInt())
+                    val tags = HashSet<String>()
+                    val it = acc.iterator()
+                    while (it.hasNext()) {
+                        val chain = it.next()?.chain() ?: continue
+                        while (chain.hasNext()) chain.next()?.let { t -> tags.add(t) }
+                    }
+                    out.set(tags)
+                    latch.countDown()
+                }
+            }
+        }
+        val client = runCatching {
+            CommandClient(handler, CommandClientOptions().apply {
+                addCommand(Libbox.CommandConnections)
+            }).also { it.connect() }
+        }.getOrElse { Log.w(TAG, "connectionChainTags connect failed: ${it.message}"); null }
+            ?: return null
+        try {
+            latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (t: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
             client.runCatching { disconnect() }
         }
         return out.get()

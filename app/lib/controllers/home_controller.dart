@@ -20,6 +20,8 @@ import '../services/file_import.dart';
 import '../services/probe/probe_lifecycle.dart';
 import '../services/rule_display_names.dart';
 import '../services/rule_hits.dart' show RuleOriginsStore;
+import '../services/build_records_store.dart' show BuildRecordsStore;
+import '../services/pending_group_picks.dart';
 import '../services/rule_name_resolver.dart';
 import '../services/selector_info.dart';
 import '../services/settings_storage.dart';
@@ -28,8 +30,10 @@ import '../services/workspaces/workspace_controller.dart';
 import '../services/nudges/nudge_service.dart';
 import '../services/template_loader.dart';
 import '../services/haptic_service.dart';
+import '../services/usage_stats/usage_events.dart';
 import '../services/rule_set_auto_updater.dart';
 import '../services/source_update_notice.dart';
+import '../services/core_stop_notice.dart';
 import '../services/subscription/auto_updater.dart';
 import '../services/core_reject/core_reject_state.dart';
 
@@ -311,6 +315,9 @@ class HomeController extends ChangeNotifier
     // через тот же handler — он сам решит что эмитить.
     final pulled = await _vpn.getVpnStatus();
     _handleStatusEvent(TunnelStatusEvent(status: pulled, raw: pulled.name));
+    // Окно открылось при опущенном VPN (в т.ч. тапом по уведомлению об
+    // ошибке): служба могла сохранить причину, по которой ядро не поднялось.
+    if (!_state.tunnelUp) unawaited(CoreStopNotice.I.pull(vpn: _vpn));
     // §654 C — подписку openconnect держит натив; здесь только слушатель и
     // текущий снапшот (висящий челлендж при открытии приложения).
     _openConnectSub ??= _cc.openConnectStatus.listen(_onOpenConnect,
@@ -548,6 +555,13 @@ class HomeController extends ChangeNotifier
   void debugHandleStatusEvent(TunnelStatusEvent event) =>
       _handleStatusEvent(event);
 
+  /// Тестовый мост к приватному [_onCcStatus]: тик status-стрима без
+  /// канала. Подписка `CcChannel` на канал одна на процесс и живёт в зоне
+  /// файла, который её поднял, — в общей сборке тик через канал до теста в
+  /// `fakeAsync` вовремя не доходит.
+  @visibleForTesting
+  void debugCcStatusTick(CcStatus s) => _onCcStatus(s);
+
   /// Задача 772 — снимок групп так, как его отдаёт стрим ядра (с
   /// ограничением частоты применения).
   @visibleForTesting
@@ -698,6 +712,7 @@ class HomeController extends ChangeNotifier
       // 801 — плашка «обновились подписки / наборы правил»: VPN поднят на
       // свежем конфиге, обновление применено.
       SourceUpdateNotice.I.clear();
+      CoreStopNotice.I.hide(); // ядро поднялось — прошлая причина неактуальна
       // AutoUpdater триггер #2: через 2 мин после connected.
       _autoUpdater?.onVpnConnected();
       // §366 — проверка TTL rule-set'ов через 30с после connected.
@@ -769,6 +784,14 @@ class HomeController extends ChangeNotifier
       // этого поля: разбор грамматику §9 находит в нём по вхождению, а не с
       // начала строки.
       _settleStartOutcome(event.coreError ?? event.errorReason ?? '');
+      // VPN остановлен, потому что ядро не поднялось (старт с плитки,
+      // перезапуск после обновления подписки…) — плашка сверху с причиной.
+      // Идущий прогон страховки Start свою ошибку показывает сам: его
+      // сигнальный старт падает штатно.
+      if ((stopReason is StopError || stopReason is StopDnsRuleIpOnly) &&
+          !CoreRejectState.I.guardActive) {
+        CoreStopNotice.I.show(stopReason!.message());
+      }
       // §557 — VPN опущен: выключатели узлов живут только в сеансе (А1).
       _disabledEndpoints.clear();
       _emit(
@@ -969,6 +992,8 @@ class HomeController extends ChangeNotifier
     }
     _transientTimeoutTimer = Timer(timeout, () async {
       if (_state.tunnel != expected) return;
+      // Статистика использования: старт не уложился в срок окна (1020).
+      if (expected == TunnelStatus.connecting) usageEvent(1020, split: true);
       _addDebug(
           DebugSource.app, 'Timeout in ${expected.name}, forcing disconnect');
       // §129 — таймаут transient-фазы = ядро НЕ отдало Stopped само (зависло
@@ -1240,6 +1265,7 @@ class HomeController extends ChangeNotifier
   /// - иначе не стартуем, причину видит пользователь и лог.
   /// `false` — старт отменён, `lastError` уже выставлен.
   Future<bool> _staleConfigGate() async {
+    if (!await _settingsReplacedGate()) return false;
     if (!await _vpn.isConfigFromOtherVersion()) return true;
     if (await SettingsStorage.getConfigLockedForDebug()) {
       final text = await _vpn.getConfig();
@@ -1257,7 +1283,34 @@ class HomeController extends ChangeNotifier
     return false;
   }
 
+  /// Задача 811 — настройки заменены целиком (слот Workspaces, бэкап), а
+  /// конфиг на диске собран из прежних: служба такой конфиг не запускает
+  /// («Settings were replaced…»). Start окна пересобирает грязный конфиг до
+  /// этой проверки, так что сюда он доходит, только если пересборки не было:
+  /// - конфиг закреплён (§037): закреплённый конфиг стартует, как задумано
+  ///   блокировкой; отметка перестаёт его считать устаревшим
+  ///   ([PendingGroupPicks.pinnedConfigStarts]), посев ждёт снятия
+  ///   блокировки;
+  /// - иначе (сборка не удалась — её ошибку уже показали) не стартуем.
+  /// Без отметки — одна проверка файла.
+  Future<bool> _settingsReplacedGate() async {
+    if (!await PendingGroupPicks.configPredatesSettings()) return true;
+    if (await SettingsStorage.getConfigLockedForDebug()) {
+      await PendingGroupPicks.pinnedConfigStarts();
+      AppLog.I.warning('config locked (Debug API): starting the pinned config '
+          'though the settings were replaced, no rebuild');
+      return true;
+    }
+    AppLog.I.error('start refused: the settings were replaced and the config '
+        'on disk was built from the previous ones (see the config build error '
+        'above)');
+    // Причину (ошибку сборки) уже показали; здесь — что VPN не поднят.
+    _emit(_state.copyWith(lastError: const ErrMsg(ErrKey.failedToStartVpn)));
+    return false;
+  }
+
   Future<void> start() async {
+    CoreStopNotice.I.hide(); // новая попытка — прошлая причина не к ней
     _emit(_state.copyWith(busy: true, lastError: null));
     try {
       final ok = await _startInternal();
@@ -1678,6 +1731,7 @@ class HomeController extends ChangeNotifier
               '[cc] running config captured (${raw.length} bytes)');
           _reapplyDisabledEndpoints(); // §557 — новый box стартовал
           unawaited(_reconcileRestartFlag()); // §324 — флаг по снапшоту ядра
+          unawaited(_applyPendingGroupPicks()); // задача 811
           return;
         }
         // null = ядро ещё не STARTED; == staleRaw = box ещё не подменён.
@@ -1696,6 +1750,7 @@ class HomeController extends ChangeNotifier
             '[cc] running config unchanged after reload (${echoedRaw.length} bytes)');
         _reapplyDisabledEndpoints(); // §557 — новый box стартовал
         unawaited(_reconcileRestartFlag()); // §324 — флаг по снапшоту ядра
+        unawaited(_applyPendingGroupPicks()); // задача 811
       } else if (!_disposed) {
         _addDebug(DebugSource.app,
             '[cc] running config unavailable after $_groupsPullMaxAttempts attempts');
@@ -1851,6 +1906,36 @@ class HomeController extends ChangeNotifier
     final idle = Map<String, int>.of(_state.endpointIdleSince);
     if (st != CcEndpointState.asleep) idle.remove(tag);
     _emit(_state.copyWith(endpointStates: next, endpointIdleSince: idle));
+  }
+
+  /// Задача 811 — запасной путь для выбора сервера, который ядро не видит
+  /// (пары [PendingGroupPicks]): служба отдаёт его ядру сама после старта и
+  /// перезагрузки; здесь — на захвате снимка новой сессии, если пары ещё
+  /// ждут. Решает и выбирает та же функция службы в `:bg` под её монитором:
+  /// второй проход видит пару снятой. Проходы окна не накладываются. Ядро
+  /// крутит не тот конфиг, что на диске (сборка сохранена без перезапуска,
+  /// вердикт §324 не `fresh`), — пары ждут перезапуска: теги относятся к
+  /// конфигу на диске.
+  bool _applyingPendingPicks = false;
+
+  Future<void> _applyPendingGroupPicks() async {
+    if (_applyingPendingPicks || _disposed || !_state.tunnelUp) return;
+    _applyingPendingPicks = true;
+    try {
+      if (!await PendingGroupPicks.exists()) return;
+      final saved = await ConfigDirtyCheck.readSavedConfig();
+      if (saved == null || saved.trim().isEmpty) return;
+      if (await _checkStaleness(saved) != StalenessVerdict.fresh) return;
+      if (_disposed || !_state.tunnelUp) return;
+      final applied = await _cc.applyPendingGroupPicks();
+      if (applied <= 0 || _disposed || !_state.tunnelUp) return;
+      final fresh = await _cc.getGroups();
+      if (fresh != null && !_disposed) _applyGroups(fresh);
+    } catch (e) {
+      _addDebug(DebugSource.app, 'pending group picks: $e');
+    } finally {
+      _applyingPendingPicks = false;
+    }
   }
 
   /// §557 — переприменить множество выключенных после старта/reload'а ядра.
@@ -2016,6 +2101,7 @@ class HomeController extends ChangeNotifier
   /// Вызывается из стрима И из `reloadProxies` (pull-refresh / после switchNode).
   @override
   void _applyGroups(List<CcGroup> ccGroups) {
+    _usageGroups(ccGroups);
     // §251 — снапшот «тег группы → её текущий выбор» для fold'а
     // «селектор (выбор)» в routing-строках и пикере detour. Все группы
     // (selector + urltest): detour-ссылка может указывать и на двойник.
@@ -2047,6 +2133,25 @@ class HomeController extends ChangeNotifier
     // §355 — выбор групп сменился → пересчитать граф зависимостей (мёртвая
     // нода могла стать/перестать быть корнем беды через выбор Направления).
     _recomputeDependencyHealth();
+  }
+
+  /// Статистика использования: выбор сервера в показанном Направлении (10) —
+  /// запоминается при смене. Переключения Auto (952) и событие
+  /// `ACTIVE_NODE_CHANGED` с `reason=urltest` считает служба VPN (`:bg`,
+  /// `AutoSwitch.kt`): они нужны и при закрытом окне. Не бросает.
+  int? _usageLastPick;
+  void _usageGroups(List<CcGroup> ccGroups) {
+    try {
+      final prev = _state;
+      if (!prev.tunnelUp) return;
+      final after = {for (final g in ccGroups) g.tag: g.selected};
+      final dir = prev.selectedGroup;
+      final pick = usagePickCode(dir, after[dir]);
+      if (pick != null && pick != _usageLastPick) {
+        _usageLastPick = pick;
+        usageState('pick', pick);
+      }
+    } catch (_) {}
   }
 
   /// Переприменение после switchNode|groupUrltest. §122 — данные текут стримом;

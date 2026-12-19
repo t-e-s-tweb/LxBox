@@ -147,7 +147,7 @@ The fork publishes artifacts in its own GitHub Releases (workflow `lx-release.ym
 | `libbox-legacy-<ver>.aar` (minSdk 21) | ✗ unused — our minSdk is 24, so the modern AAR (minSdk 23) is enough |
 | `SHA256SUMS` | ✓ verification of the downloaded AAR |
 
-The core version is reported by `Libbox.version()` (About/Debug) in the form `1.14.4-lx.N`; the current pin is in `app/android/libbox.version` (`v1.14.8-lx.53` at the time of writing).
+The core version is reported by `Libbox.version()` (About/Debug) in the form `1.14.4-lx.N`; the current pin is in `app/android/libbox.version` (`v1.14.9-lx.54` at the time of writing).
 
 ### How the core reaches the build ([§104](spec/tasks/104-libbox-fork-ci-fetch.md))
 
@@ -165,7 +165,7 @@ implementation(files("libs/libbox.aar"))
 | `ci.yml` → job `android` → step `Fetch sing-box-lx core (libbox.aar)` | ✓ automatically |
 | By hand (fresh clone, `flutter build` without the script): `./scripts/fetch-libbox.sh`; version override: `./scripts/fetch-libbox.sh v1.14.0-lx.N` | ○ |
 
-The `checks` job does not need the AAR (`flutter analyze` / `test` are pure Dart).
+The `checks` job does not need the AAR (`flutter analyze` / `test` are pure Dart); the `kotlin` job fetches it the same way as `android`.
 
 Rejected alternatives for delivering the core to CI:
 
@@ -191,10 +191,10 @@ Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml); the full rel
 
 | Event | What runs |
 |---------|-----------------|
-| push / PR to `main`, `develop` | ✓ `checks` (`flutter analyze`, L10n checks, docs parity, contract lock, `flutter test`) + `public-subs` (job `PublicSubsCorpus`: parse-only run over the public subscription corpus, `continue-on-error`, report in artifacts) — no Java or Gradle |
+| push / PR to `main`, `develop` | ✓ `checks` (`flutter analyze`, L10n checks, docs parity, contract lock, `flutter test`) + `public-subs` (job `PublicSubsCorpus`: parse-only run over the public subscription corpus, `continue-on-error`, report in artifacts) + `kotlin` (job `Kotlin compile + unit tests`: `gradlew :app:testDebugUnitTest`, only when the diff touches `app/android/**`, `app/pubspec.*`, `scripts/fetch-libbox.sh` or `ci.yml`; otherwise it stops after the diff check) |
 | push of a `vX.Y.Z` tag | ✓ `meta` + `checks` + `public-subs` + `android` + `release` + `google-play` + `publish-manifest` (a full release) |
 | push of a `vX.Y.Z-rc.N` tag | ✓ the same jobs, but the GitHub Release is marked pre-release, and `google-play` and `publish-manifest` are skipped (§436: a release candidate never reaches users — `/releases/latest`, `docs/latest.json` and Play do not see it) |
-| `workflow_dispatch`, `run_mode=checks` | ○ `checks` + `public-subs` only |
+| `workflow_dispatch`, `run_mode=checks` | ○ `checks` + `public-subs` + `kotlin` (always) |
 | `workflow_dispatch`, `run_mode=build` | ○ `checks` + `public-subs` + `android` (APK in artifacts, no release) |
 | `workflow_dispatch`, `run_mode=build-fast` | ○ `android` right after `meta`: one APK in artifacts (input `abi`: `arm64-v8a` by default, `armeabi-v7a`, `x86_64`, `universal`), no `checks`, `public-subs`, other ABIs or AAB — for a quick look at a branch; the checks are the push run's job |
 | `workflow_dispatch`, `run_mode=release` | ○ a full release without a tag (emergency re-issues) |
@@ -315,4 +315,4 @@ Before `flutter build apk --release` the workflow recreates temporary `app/andro
 ## Versions
 
 - **Flutter 3.47.1** is pinned in the file `app/android/flutter.version` — CI reads it in the `Flutter version pin` step, so upgrading means editing that file, not the workflow. **JDK 17** is set in `ci.yml` directly; when it changes, update `ci.yml` and this file.
-- The core is **sing-box-lx** (fork branch `lx`), `v1.14.8-lx.53` as of 2026-12-11: pinned in `app/android/libbox.version` (the single source for local builds and CI, read by `scripts/fetch-libbox.sh`); the local `app/android/app/libs/libbox.aar` must match the pin (fetch tracks this through the `.libbox.version` marker). The single source of truth for the core version and its build tags is [KERNEL.md](KERNEL.md) plus the pin file itself. When updating: raise the pin, rebuild locally, run the smoke tests and update this line.
+- The core is **sing-box-lx** (fork branch `lx`), `v1.14.9-lx.54` as of 2026-12-11: pinned in `app/android/libbox.version` (the single source for local builds and CI, read by `scripts/fetch-libbox.sh`); the local `app/android/app/libs/libbox.aar` must match the pin (fetch tracks this through the `.libbox.version` marker). The single source of truth for the core version and its build tags is [KERNEL.md](KERNEL.md) plus the pin file itself. When updating: raise the pin, rebuild locally, run the smoke tests and update this line.

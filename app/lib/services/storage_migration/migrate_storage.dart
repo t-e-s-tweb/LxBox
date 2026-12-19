@@ -10,6 +10,8 @@
 /// называется в [StorageMigrationResult.warnings] с именами записей.
 library;
 
+import 'dart:convert';
+
 import '../../models/codec/auto_group_record.dart';
 import '../../models/codec/chain_record.dart';
 import '../../models/codec/dns_record.dart';
@@ -26,6 +28,7 @@ import '../record_vars.dart';
 import '../parser/body_decoder.dart';
 import '../parser/parse_all.dart';
 import '../settings_storage_keys.dart';
+import 'ip_version_not_forced.dart';
 import 'legacy_autogroup.dart';
 import 'legacy_form_v0.dart';
 import 'migrate_node_links.dart';
@@ -172,6 +175,39 @@ bool storageDocNeedsMigration(Map<String, dynamic> doc) =>
 /// Идемпотентна: результат, поданный снова, не меняется. Не бросает: битая
 /// запись отбрасывается с предупреждением (исходник остаётся в `.v0.bak`).
 StorageMigrationResult migrateStorageDoc(
+  Map<String, dynamic> doc, {
+  Map<String, String> presetIdByDnsServerTag = const {},
+  Map<String, String> subscriptionBodies = const {},
+  RecordVarDecls recordVars = RecordVarDecls.none,
+}) {
+  final base = _migrateStorageDocForm(doc,
+      presetIdByDnsServerTag: presetIdByDnsServerTag,
+      subscriptionBodies: subscriptionBodies,
+      recordVars: recordVars);
+  // Версия IP не навязывается (`storage_version` 3): перевод значений, которые
+  // ставила галка IPv6, — только документу формы до 3 (решается версией
+  // входа: перевод формы 2.23.2 ставит текущую версию сам).
+  final version = base.foundVersion;
+  if (version != null && version >= kIpVersionNotForcedStorageVersion) {
+    return base;
+  }
+  final out = base.migrated
+      ? base.doc
+      : deepCloneJson(base.doc) as Map<String, dynamic>;
+  final info = [...base.info];
+  migrateIpVersionNotForced(out, info);
+  out[kStorageVersionKey] = kIpVersionNotForcedStorageVersion;
+  return StorageMigrationResult(
+    doc: out,
+    migrated: true,
+    foundVersion: version,
+    info: info,
+    warnings: base.warnings,
+    urltestModesRenamed: base.urltestModesRenamed,
+  );
+}
+
+StorageMigrationResult _migrateStorageDocForm(
   Map<String, dynamic> doc, {
   Map<String, String> presetIdByDnsServerTag = const {},
   Map<String, String> subscriptionBodies = const {},
@@ -596,7 +632,6 @@ List<Map<String, dynamic>> _convertRules(
   }
   final out = <Map<String, dynamic>>[];
   var read = 0;
-  final split = <String>[];
   for (var i = 0; i < raw.length; i++) {
     final e = raw[i];
     if (e is! Map) {
@@ -614,9 +649,7 @@ List<Map<String, dynamic>> _convertRules(
     read++;
     try {
       if (rule is CustomRuleJson) {
-        final records = _jsonRuleRecords(rule, warnings);
-        if (records.length > 1) split.add('"${rule.name}" → ${records.length}');
-        out.addAll(records);
+        out.add(_jsonRuleRecord(rule, warnings));
         continue;
       }
       // §757 — модель хранит порты числами (нечисловые отброшены уже при
@@ -637,7 +670,6 @@ List<Map<String, dynamic>> _convertRules(
     }
   }
   info.add('$kRulesKey: $read rules → ${out.length} records');
-  if (split.isNotEmpty) info.add('json rules split: ${split.join(', ')}');
   return out;
 }
 
@@ -646,24 +678,29 @@ bool _isPort(String p) {
   return n != null && n >= 0 && n <= 65535;
 }
 
-/// §439 §2.3 п. 3, В2 — json-правило: объект → одна запись `verbatim` с
-/// телом; массив с объектами → по записи на объект ([splitJsonRuleArrays] —
-/// тот же путь, что у сохранения правил); прочее → маркер `verbatim` без тела.
-List<Map<String, dynamic>> _jsonRuleRecords(
+/// §439 §2.3 п. 3 — json-правило: объект → одна запись `verbatim` с телом;
+/// массив с объектами → тоже одна запись, `body` — массив (правило из
+/// нескольких частей, решение владельца 12.12.2026; раскладки «имя #2» нет),
+/// не-объекты массива отброшены со строкой в [warnings]; прочее → маркер
+/// `verbatim` без тела.
+Map<String, dynamic> _jsonRuleRecord(
   CustomRuleJson rule,
   List<String> warnings,
 ) {
-  final records = [
-    for (final r in splitJsonRuleArrays([rule], notes: warnings))
-      ruleToRecord(r),
-  ];
-  if (records.length == 1 &&
-      !records.single.containsKey('body') &&
-      rule.json.trim().isNotEmpty) {
+  final record = ruleToRecord(rule);
+  final parts = jsonRuleParts(rule.json);
+  if (parts != null && parts.isNotEmpty) {
+    final skipped = (jsonDecode(rule.json) as List).length - parts.length;
+    if (skipped > 0) {
+      warnings.add('rule "${rule.name}": $skipped non-object element(s) of '
+          'the JSON array dropped');
+    }
+  }
+  if (!record.containsKey('body') && rule.json.trim().isNotEmpty) {
     warnings.add('rule "${rule.name}": raw JSON is not an object or an array '
         'of objects, kept without body (the text stays in .v0.bak)');
   }
-  return records;
+  return record;
 }
 
 // ─── dns ────────────────────────────────────────────────────────────────────

@@ -6,6 +6,8 @@ import 'package:lxbox/models/custom_rule.dart';
 import 'package:lxbox/models/dns_ref.dart';
 import 'package:lxbox/models/record_codec.dart';
 
+import '../support/multi_part_rule.dart';
+
 /// §435 — кодек записей ONE_NAMESPACE §1–§2: метаданные + `body` sing-box.
 void main() {
   group('§435 ruleToRecord / ruleFromRecord — inline', () {
@@ -325,23 +327,141 @@ void main() {
       });
     }
 
-    test('json-массив: запись держит один объект — splitJsonRuleArrays до '
-        'кодека, каждая часть проходит круг', () {
-      final split = splitJsonRuleArrays([
-        CustomRuleJson(
-          id: 'arr',
-          name: 'Json array',
-          orderNum: 1021,
-          json: '[{"action":"sniff"},{"domain_suffix":[".y"],"outbound":"direct-out"}]',
-        ),
-      ]);
-      expect(split.map((x) => x.name), ['Json array', 'Json array #2']);
-      for (final part in split) {
-        expect(viaStorage(part), part);
+    // Правило из нескольких частей (решение владельца 12.12.2026, контракт
+    // 1.1.215): массив — одна запись с массивом в `body`, круг без потерь.
+    test('json-массив: одна запись с массивом в body, круг даёт то же '
+        'правило', () {
+      final rule = CustomRuleJson(
+        id: 'arr',
+        name: 'Telegram v6',
+        orderNum: 1021,
+        json: kOwnerTelegramV6,
+      );
+      final rec = ruleToRecord(rule);
+      expect(rec['kind'], 'inline');
+      expect(rec['verbatim'], isTrue);
+      expect(rec['body'], isA<List>());
+      expect(rec['body'], hasLength(7));
+      final back = viaStorage(rule);
+      expect(back, rule);
+      expect(back.id, 'arr');
+      expect(jsonEncode(ruleToRecord(back)), jsonEncode(rec));
+    });
+
+    test('json-массив: из одного объекта — объект; не-объекты отброшены; без '
+        'объектов — маркер без тела', () {
+      expect(
+          ruleToRecord(CustomRuleJson(name: 'one', json: '[{"action":"sniff"}]'))[
+              'body'],
+          {'action': 'sniff'});
+      expect(
+          ruleToRecord(CustomRuleJson(
+              name: 'mix',
+              json: '[{"action":"sniff"},1,{"action":"reject"}]'))['body'],
+          [
+            {'action': 'sniff'},
+            {'action': 'reject'},
+          ]);
+      expect(
+          ruleToRecord(CustomRuleJson(name: 'none', json: '[1, "x"]'))
+              .containsKey('body'),
+          isFalse);
+    });
+
+    // Контракт 1.1.216 — `@outbound` в частях: Направление правила в `vars.out`.
+    test('@outbound: vars.out читается и пишется; без @outbound снимается; '
+        'один объект — выбор прямо в теле', () {
+      final rule = CustomRuleJson(
+          id: 'tg', name: 'Telegram', json: kOwnerTelegramViaOut, out: 'vpn-2');
+      expect(rule.usesOut, isTrue);
+      expect(rule.outbound, 'vpn-2');
+      final rec = ruleToRecord(rule);
+      expect(rec['vars'], {'outbound': 'vpn-2'});
+      expect((rec['body'] as List).last['outbound'], '@outbound');
+      final back = viaStorage(rule) as CustomRuleJson;
+      expect(back.out, 'vpn-2');
+      expect(back, rule);
+
+      // Без выбора — `vars` нет, `@outbound` на месте.
+      final none = CustomRuleJson(name: 'n', json: kOwnerTelegramViaOut);
+      expect(ruleToRecord(none).containsKey('vars'), isFalse);
+      expect((viaStorage(none) as CustomRuleJson).out, '');
+
+      // `vars.out` у правила без `@outbound` в частях снимается молча.
+      final stray = ruleFromRecord({
+        'kind': 'inline',
+        'name': 's',
+        'vars': {'outbound': 'vpn-2'},
+        'body': jsonDecode(kOwnerTelegramV6),
+      }, unknownAsVerbatim: true).value as CustomRuleJson;
+      expect(stray.out, '');
+      expect(ruleToRecord(stray).containsKey('vars'), isFalse);
+
+      // Массив из одного объекта с `@outbound` — объект с выбором на месте `@outbound`.
+      final single = ruleFromRecord({
+        'kind': 'inline',
+        'name': 'one',
+        'vars': {'outbound': 'vpn-2'},
+        'body': [
+          {'domain': ['a.example'], 'outbound': '@outbound'},
+        ],
+      }, unknownAsVerbatim: true).value;
+      expect(single, isA<CustomRuleTree>());
+      expect(single!.outbound, 'vpn-2');
+
+      // reject и drop — не Направление: выбора нет, на место `@outbound` не
+      // встают (контракт 1.1.216, BACKUP.md §2 п. 7).
+      for (final action in ['reject', 'drop']) {
+        final rec = ruleFromRecord({
+          'kind': 'inline',
+          'name': 'a',
+          'vars': {'outbound': action},
+          'body': jsonDecode(kOwnerTelegramViaOut),
+        }, unknownAsVerbatim: true).value as CustomRuleJson;
+        expect(rec.out, '', reason: action);
+        expect(ruleToRecord(rec).containsKey('vars'), isFalse, reason: action);
+        final parts = jsonRuleParts(kOwnerTelegramViaOut)!;
+        substituteRulePartsOut(parts, action);
+        expect(parts.last['outbound'], '@outbound', reason: action);
       }
-      // Без деления массив не пережил бы запись: тела у маркера нет.
-      final unsplit = CustomRuleJson(name: 'raw', json: '[{"action":"sniff"}]');
-      expect(ruleToRecord(unsplit).containsKey('body'), isFalse);
+    });
+
+    test('@outbound: подпись частей — выбранное Направление; смена выбора — '
+        'withOutbound; без @outbound withOutbound ничего не меняет', () {
+      final rule = CustomRuleJson(name: 't', json: kOwnerTelegramViaOut);
+      expect(rule.outbound, '');
+      final chosen = rule.withOutbound('vpn-3');
+      expect(chosen.out, 'vpn-3');
+      expect(jsonRulePartsCaption(jsonRuleParts(chosen.json)!, out: chosen.out),
+          'route-options ×6, route → vpn-3');
+      final plain = CustomRuleJson(name: 'p', json: kOwnerTelegramV6);
+      expect(identical(plain.withOutbound('vpn-3'), plain), isTrue);
+      expect(CustomRuleJson(name: 'p', json: kOwnerTelegramV6, out: 'x').out,
+          '');
+    });
+
+    test('запись с массивом читается и без verbatim; не-объекты, пустой '
+        'массив и srs', () {
+      RecordRead<CustomRule> read(Object body, {String kind = 'inline'}) =>
+          ruleFromRecord({'kind': kind, 'name': 'r', 'body': body},
+              unknownAsVerbatim: true);
+      final two = read([
+        {'action': 'sniff'},
+        'junk',
+        {'domain': ['a'], 'outbound': 'x'},
+      ]).value;
+      expect(two, isA<CustomRuleJson>());
+      expect(jsonDecode((two as CustomRuleJson).json), [
+        {'action': 'sniff'},
+        {'domain': ['a'], 'outbound': 'x'},
+      ]);
+      expect(read(<Object>[]).dropped, isNotNull);
+      expect(read(['junk']).dropped, isNotNull);
+      expect(read([{'action': 'sniff'}, {'action': 'reject'}], kind: 'srs')
+          .dropped, isNotNull);
+      // Один объект в массиве — как объект: типизированное правило.
+      expect(read([{'domain': ['a'], 'outbound': 'x'}]).value,
+          isA<CustomRuleTree>());
     });
   });
 

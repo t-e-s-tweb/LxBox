@@ -18,6 +18,7 @@ import '../models/parser_config.dart';
 import '../services/builder/preset_expand.dart' show PresetNode;
 import '../services/builder/rule_order.dart';
 import '../services/app_log.dart';
+import '../services/pending_group_picks.dart';
 import '../services/builder/direction_pool_preview.dart';
 import '../services/direction_mutations.dart';
 import '../services/error_format.dart';
@@ -764,6 +765,10 @@ class _RoutingScreenState extends State<RoutingScreen>
       // flag-unset — detour-ссылки; счётчики — в SnackBar ниже.
       // §275 — DirectionMutations зеркалит detour-heal в _entries контроллера.
       final healed = await DirectionMutations.update(saved, widget.subController);
+      // Задача 811 — сервер по умолчанию сменился: ядро на старте держит
+      // члена из `cache.db`, новый `default` ждёт старта ядра парой.
+      unawaited(PendingGroupPicks.defaultFilterEdited(
+          saved.tag, direction.defaultFilter, saved.defaultFilter));
       if (!mounted) return;
       await _resyncHealedRefs(healed);
       if (!mounted) return;
@@ -1178,11 +1183,11 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   /// §370 — можно ли двигать правило drag'ом. Несортируемые
   /// (`traffic-processing`) держат позицию: они несут `sniff`, который обязан
-  /// быть первым правилом `route.rules`. Правило, которого нет в шаблоне
+  /// быть первым правилом `route.rules`, — пока пользователь не включил
+  /// «Allow moving this rule» (814). Правило, которого нет в шаблоне
   /// (пользовательское inline/srs/json), сортируемо всегда.
   bool _isSortable(CustomRule rule) {
-    if (rule.kind != CustomRuleKind.preset) return true;
-    return _presetFor(rule.presetId)?.isSortable ?? true;
+    return isRuleSortable(rule, _presetFor(rule.presetId));
   }
 
   Widget _buildCustomRuleTile(int index) {
@@ -1197,11 +1202,19 @@ class _RoutingScreenState extends State<RoutingScreen>
         : null;
     final subtitle = servedTags != null
         ? presetServedNodesLabel(servedTags)
-        : _ruleSubtitle(rule, preset);
+        : RoutingHelpers.ruleSubtitle(rule, preset,
+            targetLabel: (tag) => options
+                .firstWhere((o) => o.tag == tag,
+                    orElse: () => RoutingOutboundOption(label: tag, tag: tag))
+                .label);
     final pickerValue = rule.kind == CustomRuleKind.preset
         ? _presetOut(rule, preset)
         : rule.outbound;
-    final pickerDisabled = rule.kind == CustomRuleKind.preset && preset == null;
+    // Правило из частей с `@outbound` без выбора Направления сборка не выпускает:
+    // вместо пикера, который показал бы первый пункт как цель, — значок
+    // предупреждения, выбор — в окне правила.
+    final pickerDisabled = (rule.kind == CustomRuleKind.preset && preset == null) ||
+        (rule is CustomRuleJson && rule.usesOut && rule.out.isEmpty);
     // json-правило и DNS-only пресет — без пикера (см. хелпер).
     final showOutbound = RoutingHelpers.showsOutboundPicker(rule, preset);
     // §231 — трогает ли правило DNS (для чипа «DNS»). Пресет → touchesDns
@@ -1236,6 +1249,8 @@ class _RoutingScreenState extends State<RoutingScreen>
       pickerValue: pickerValue,
       pickerDisabled: pickerDisabled,
       showOutbound: showOutbound,
+      // Части с `@outbound` ведут в Направление: Reject — не Направление.
+      allowReject: rule is! CustomRuleJson,
       touchesDns: touchesDns,
       locked: preset?.locked ?? false,
       sortable: _isSortable(rule),
@@ -1419,6 +1434,8 @@ class _RoutingScreenState extends State<RoutingScreen>
           ..addAll(sorted);
         _markDirty();
       });
+      // Save в окне правила — запись на диск сразу, не при уходе с экрана.
+      unawaited(flushNow());
     }
   }
 
@@ -1458,6 +1475,7 @@ class _RoutingScreenState extends State<RoutingScreen>
         _customRules.removeAt(index);
         _markDirty();
       });
+      unawaited(flushNow()); // удаление из окна правила — тоже явное действие
     } else if (result.saved != null) {
       final saved = result.saved!;
       // §757 — все ссылки дерева (кэш набора — по ссылке).
@@ -1472,9 +1490,20 @@ class _RoutingScreenState extends State<RoutingScreen>
             ? saved.withEnabled(false)
             : saved;
         _customRules[index] = next;
+        // 814 — «Allow moving this rule» выключили: правило возвращается
+        // наверх сразу, а не при следующем открытии экрана.
+        if (pinRequiredRuleNums(
+            _customRules, _template?.selectableRules ?? const [])) {
+          final sorted = sortRulesByNum(_customRules);
+          _customRules
+            ..clear()
+            ..addAll(sorted);
+        }
         if (urlChanged || kindChanged) _srsCached.remove(current.id);
         _markDirty();
       });
+      // Save в окне правила — запись на диск сразу, не при уходе с экрана.
+      unawaited(flushNow());
       if (urlChanged || kindChanged) {
         // ## 12 — старые файлы всех наборов прежнего правила.
         // §757 — файлы ссылок, которых в новом правиле нет (id кэша — по
@@ -1521,9 +1550,6 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   String _presetOut(CustomRule rule, SelectableRule? preset) =>
       RoutingHelpers.presetOut(rule, preset);
-
-  String _ruleSubtitle(CustomRule rule, SelectableRule? preset) =>
-      RoutingHelpers.ruleSubtitle(rule, preset);
 
   String _uniqueCustomRuleName(String requested, String selfId) =>
       RoutingHelpers.uniqueCustomRuleName(

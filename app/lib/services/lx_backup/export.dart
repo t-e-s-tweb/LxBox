@@ -75,18 +75,25 @@ Future<LxBackupExport> buildLxBackup({
 
   // §643 — `internal` в бэкап не экспортируется (у правил-пресетов ключи
   // снимает normalizePresetRulesVars ниже).
+  // «Не задано» у `dns_strategy` (ключа в хранении нет) едет явной пустой
+  // строкой: иначе приёмник оставил бы своё значение. Имена по алфавиту:
+  // файл не зависит от порядка записи в хранении (круг экспорт → импорт →
+  // экспорт даёт тот же файл).
+  final allVars = {'dns_strategy': '', ...vars}.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
   final portableVars = <String, String>{
-    for (final e in vars.entries)
+    for (final e in allVars)
       if (kLxPortableVars.contains(e.key) &&
           !recordVars.internalGlobals.contains(e.key))
-        e.key: e.value,
+        e.key: e.key == kTunStackVar ? exportTunStack(e.value) : e.value,
   };
 
   final ruleRecords = <Map<String, dynamic>>[];
   for (final r in normalizePresetRulesVars(rules, recordVars)) {
     final stored = ruleToRecord(r);
-    // Правило вида json, чей текст объектом не разбирается: тела у записи
-    // нет, и в 1.0 ей дома нет (массивы хранение уже разложило, §439 В2).
+    // Правило вида json, чей текст ни объектом, ни массивом объектов не
+    // разбирается: тела у записи нет, и в 1.0 ей дома нет. Массив объектов
+    // едет одной записью с массивом в `body` (правило из нескольких частей).
     if (r is CustomRuleJson && stored['body'] == null) {
       _noteLocalOnly(warnings, r.name, const ['json']);
       continue;

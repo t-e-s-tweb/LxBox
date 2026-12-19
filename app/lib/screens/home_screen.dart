@@ -6,7 +6,9 @@ import '../controllers/home_controller.dart';
 import '../controllers/subscription_controller.dart';
 import '../models/home_state.dart';
 import '../models/validation.dart';
+import '../services/background_update/background_update_bridge.dart';
 import '../services/source_update_notice.dart';
+import '../services/core_stop_notice.dart';
 import '../services/chains/chain_trouble_state.dart';
 import '../services/app_log.dart';
 import '../services/core_reject/core_reject_guard.dart';
@@ -41,6 +43,7 @@ import 'home/widgets/node_list.dart';
 import 'home/widgets/status_chip.dart';
 import '../widgets/pool_view_dialog.dart';
 import 'home/home_menus.dart';
+import '../services/usage_stats/usage_sender.dart';
 import 'home/home_dialogs.dart';
 import 'home/node_filter_view_model.dart';
 import 'home/node_list_presenter.dart';
@@ -303,6 +306,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     DebugRegistry.I.home = _controller;
     DebugRegistry.I.sub = _subController;
     DebugRegistry.I.autoUpdater = _autoUpdater;
+    DebugRegistry.I.ruleSetAutoUpdater = _ruleSetAutoUpdater;
     // §168 — profiler берёт connections из CommandClient-стрима напрямую
     // (CcChannel.connections + profilerClient), источник внутренний. bindRuntime
     // удалён: пустой Clash-fetcher §122 давал buffer_count=0 (профайлер слеп).
@@ -540,15 +544,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
         nowReason is! StopPermissionLocation) {
       final msg = nowError;
       _controller.clearError();
+      // Причину остановки ядра уже показывает плашка «Stopped: …» сверху —
+      // всплывашка снизу с тем же текстом была бы дублем.
+      final shownOnTop = CoreStopNotice.I.active &&
+          msg is StopReasonMsg &&
+          CoreStopNotice.I.message == msg.reason.message();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(
-            content: Text(msg.render()),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 5),
-          ));
+        // Прежнюю всплывашку гасим и тогда: после перезапуска, от которого
+        // ядро отказалось, снизу висело бы «…VPN reloaded» рядом с плашкой.
+        final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+        if (shownOnTop) return;
+        messenger.showSnackBar(SnackBar(
+          content: Text(msg.render()),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 5),
+        ));
       });
     }
 
@@ -637,6 +648,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     //      (нужен для решения `configRaw.isEmpty`; раньше — delay 100ms).
     try {
       await Future.wait([_subController.rehydrationDone, _controllerInit]);
+      // Статистика: проверка «пора ли» на событиях окна — после регидрации,
+      // чтобы отчёт видел узлы подписок.
+      UsageSender.I.attach();
       // Задача 772 — точка «готов»: первый кадр с конфигом и узлами подписок.
       WidgetsBinding.instance
           .addPostFrameCallback((_) => StartupTiming.I.readyShown());
@@ -664,6 +678,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
           tunnelUp: tunnelUp,
           dirty: dirty,
         );
+        // Конфиг актуален, сборки не будет: пометки сборки (⚠ у серверов,
+        // бейджи подписок и папок) — из файла рядом с конфигом. Не ждём:
+        // старт не замедляется, свежая сборка, прошедшая раньше, не
+        // затирается.
+        if (action == BootstrapConfigAction.none && hasEntries && !emptyConfig) {
+          unawaited(_subController
+              .restoreLastBuildRecords(_controller.state.configRaw));
+        }
         if (action == BootstrapConfigAction.configLoadError) {
           // §116 case B — конфиг не прочёлся, но туннель жив и несёт рабочий
           // конфиг. НЕ пересобираем (нечего примирять, пересборка+tunnelUp =
@@ -733,6 +755,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
             forceFirstPass: !_subController.stale &&
                 WorkspaceController.I.takePendingSubscriptionRefresh());
       }
+      // 027F — итог обновления при закрытом окне — плашкой. После бутстрапа:
+      // первое «подключено» при открытии окна на работающем VPN гасит
+      // плашку, а обновление этим подключением не применено.
+      if (mounted) BackgroundUpdateBridge.applyPendingNotice();
       StartupTiming.I.bootstrapDone(
           note: rebuildMs == null ? 'no rebuild' : 'rebuild $rebuildMs ms');
     }

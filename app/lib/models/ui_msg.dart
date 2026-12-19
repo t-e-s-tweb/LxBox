@@ -14,6 +14,7 @@
 import 'node_warning.dart';
 import 'stop_reason.dart';
 import 'validation.dart';
+import '../services/server_names.dart';
 import '../services/l10n/count_label.dart';
 import '../services/l10n/get_local_text.dart';
 import '../services/l10n/locale_controller.dart';
@@ -202,19 +203,36 @@ final class ParseInputRejectedMsg extends UiMsg {
   final ErrKey key;
   final List<NodeWarning> dropped;
   final String? sourceLabel;
+
+  /// Контракт 1.1.214 — фраза отказа — тексты кодов отбраковки из реестра
+  /// на языке интерфейса (вставка-документ записей, у кода есть совет, что
+  /// сделать), без повторов, по строке; кода в реестре нет — [key].
+  final bool refusalText;
+
   const ParseInputRejectedMsg(
     this.key, {
     this.dropped = const [],
     this.sourceLabel,
+    this.refusalText = false,
   });
 
   bool get hasDropped => dropped.isNotEmpty;
 
   @override
-  List<Object?> get props => [key, dropped, sourceLabel];
+  List<Object?> get props => [key, dropped, sourceLabel, refusalText];
 
   @override
-  String renderWith(GetLocalText t) => ErrMsg(key).renderWith(t);
+  String renderWith(GetLocalText t) {
+    if (refusalText) {
+      final texts = <String>[];
+      for (final w in dropped.whereType<RegistryWarning>()) {
+        final text = w.detailWith(t).trim();
+        if (text.isNotEmpty && !texts.contains(text)) texts.add(text);
+      }
+      if (texts.isNotEmpty) return texts.join('\n');
+    }
+    return ErrMsg(key).renderWith(t);
+  }
 }
 
 final class ErrMsg extends UiMsg {
@@ -268,6 +286,48 @@ final class ErrMsg extends UiMsg {
         ErrKey.detourSelf => t.s("A server cannot detour through itself"),
         ErrKey.detourLoopInFolder => t.s("This would create a detour loop inside the folder"),
         ErrKey.onlySingleServersCanBeMoved => t.s("Only single servers can be moved"),
+      };
+}
+
+/// Отказ сохранить detour: главное Направление осталось бы без серверов —
+/// каждый отобранный его фильтром сервер шёл бы через него самого.
+/// [direction] — название Направления, как в списке (`displayLabel`).
+final class MainDirectionWithoutServers extends UiMsg {
+  final String direction;
+  const MainDirectionWithoutServers(this.direction);
+
+  @override
+  List<Object?> get props => [direction];
+
+  @override
+  String renderWith(GetLocalText t) => t.s(
+      "This would leave %s without servers: every server in it would go through it. Keep at least one server in %s that does not use it as detour.",
+      direction,
+      direction);
+}
+
+/// Отказ сохранить сервер: его имя уже носит [holder] (NODE_LINK §3).
+/// [suggested] — готовое свободное имя, [holderOf] сверяет любое другое.
+final class ServerNameTaken extends UiMsg {
+  final ServerNameHolder holder;
+  final String suggested;
+  final ServerNameHolder? Function(String raw) holderOf;
+  const ServerNameTaken(this.holder,
+      {required this.suggested, required this.holderOf});
+
+  @override
+  List<Object?> get props => [holder, suggested];
+
+  @override
+  String renderWith(GetLocalText t) => switch (holder.kind) {
+        ServerNameHolderKind.folder => t.s(
+            "“%s” is already in the folder “%s”.", holder.name, holder.folder),
+        ServerNameHolderKind.server => t.s(
+            "“%s” is already the name of a server outside folders.",
+            holder.name),
+        ServerNameHolderKind.root => t.s(
+            "“%s” is already the name of a Direction, chain or group.",
+            holder.name),
       };
 }
 

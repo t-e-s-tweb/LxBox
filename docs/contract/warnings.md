@@ -10,6 +10,9 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 
 ## Contents
 
+- [`adguard_license_invalid`](#adguard_license_invalid) · `warning` — AdGuard VPN license: {status}
+- [`adguard_not_connected`](#adguard_not_connected) · `error` — AdGuard VPN was not connected when the report was taken
+- [`adguard_relay_connected`](#adguard_relay_connected) · `warning` — AdGuard VPN report taken through a relay
 - [`alias_shadowed`](#alias_shadowed) · `info` — Duplicate field removed: {path}
 - [`amnezia_container_choice`](#amnezia_container_choice) · `info` — Profile holds {count} containers, took {chosen}
 - [`anytls_min_idle_invalid`](#anytls_min_idle_invalid) · `warning` — Field removed: invalid min_idle_session
@@ -20,8 +23,7 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`awg3_random_trailers_wide_headers`](#awg3_random_trailers_wide_headers) · `info` — AmneziaWG 3.x: wide headers with random trailers
 - [`awg_header_invalid`](#awg_header_invalid) · `warning` — AmneziaWG: magic header {path} not applied
 - [`awg_headers_overlap`](#awg_headers_overlap) · `error` — AmneziaWG: headers {a} and {b} overlap
-- [`awg_mtu_clamped`](#awg_mtu_clamped) · `warning` — AmneziaWG: MTU lowered to 1280
-- [`awg_mtu_high`](#awg_mtu_high) · `info` — AmneziaWG: MTU above 1280
+- [`awg_mtu_high`](#awg_mtu_high) · `warning` — AmneziaWG: MTU above 1360
 - [`chain_cycle_through_direction`](#chain_cycle_through_direction) · `warning` — Chain {chain} excluded from {direction}
 - [`chain_detour_conflict`](#chain_detour_conflict) · `error` — Chain {chain}: {node} is already used by chain {other}
 - [`chain_detour_ring`](#chain_detour_ring) · `error` — Chain {chain}: {node} is on the entry and inside {group}
@@ -43,7 +45,7 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`detour_with_tls_fragment`](#detour_with_tls_fragment) · `info` — {tag}: TLS fragmentation removed for the hop
 - [`dialer_proxy_unusable`](#dialer_proxy_unusable) · `error` — Preceding proxy {target} is unusable
 - [`direction_filter_matched_nothing`](#direction_filter_matched_nothing) · `warning` — Direction {direction}: filter matched no nodes
-- [`dns_detour_not_root`](#dns_detour_not_root) · `warning` — DNS server {server} dropped: detour {target} is a subscription node
+- [`dns_detour_not_root`](#dns_detour_not_root) · `warning` — DNS server {server} dropped: detour {target} is a subscription node or two of your servers
 - [`duplicates_collapsed`](#duplicates_collapsed) · `info` — Repeats of this server in the subscription: {count}
 - [`ech_ignored`](#ech_ignored) · `info` — ECH from the link removed
 - [`field_conflict`](#field_conflict) · `warning` — Field {path} removed: conflicts with {with}
@@ -68,6 +70,8 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`naive_extra_headers_invalid`](#naive_extra_headers_invalid) · `info` — naive: header {entry} discarded
 - [`naive_padding_ignored`](#naive_padding_ignored) · `info` — naive: padding parameter ignored
 - [`naive_unavailable`](#naive_unavailable) · `error` — naive is unavailable in this build
+- [`node_detour_direction_now_direct`](#node_detour_direction_now_direct) · `warning` — Direction {direction} has no servers: {count} node(s) go directly
+- [`node_detour_through_blocked_direction`](#node_detour_through_blocked_direction) · `warning` — Direction {direction} is blocked: {count} node(s) blocked too
 - [`node_detour_through_group`](#node_detour_through_group) · `warning` — {count} node(s) left out of {group}
 - [`obfs_object_flattened`](#obfs_object_flattened) · `info` — Obfuscation password taken from an object
 - [`obfs_password_missing`](#obfs_password_missing) · `warning` — Obfuscation removed: no password
@@ -95,7 +99,7 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`replace_group_empty`](#replace_group_empty) · `warning` — Swap group {tag} is not built
 - [`replace_tag_conflict`](#replace_tag_conflict) · `error` — Swap group {tag}: the tag is already declared
 - [`rule_target_missing`](#rule_target_missing) · `warning` — Rule {rule} dropped: target {target} not found
-- [`rule_target_not_root`](#rule_target_not_root) · `warning` — Rule {rule} dropped: target {target} is a subscription node
+- [`rule_target_not_root`](#rule_target_not_root) · `warning` — Rule {rule} dropped: target {target} is a subscription node or two of your servers
 - [`scheme_unsupported`](#scheme_unsupported) · `error` — Link: scheme {scheme} is not supported
 - [`service_record_ignored`](#service_record_ignored) · `info` — Subscription: service record {scheme} skipped
 - [`source_detour_cycle`](#source_detour_cycle) · `error` — Node {tag} excluded: hops form a loop
@@ -147,6 +151,56 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`xray_noise_out_of_range`](#xray_noise_out_of_range) · `warning` — WireGuard: Xray noise out of range dropped
 - [`xray_noise_partial`](#xray_noise_partial) · `info` — WireGuard: part of the Xray noise not carried over
 - [`xray_reserved_base64_unsupported`](#xray_reserved_base64_unsupported) · `warning` — WireGuard: reserved bytes written as text not applied
+
+<a id="adguard_license_invalid"></a>
+### adguard_license_invalid
+
+**severity:** `warning` · **params:** `status`
+
+**AdGuard VPN license: {status}**
+
+- **What happened:** The report says the AdGuard VPN license status is {status}, not VALID. The server was made, but the account may be cut off.
+- **Why it happens:** The report carries the account's license status at the time it was taken. Anything other than VALID means the subscription ended, was suspended or was not confirmed.
+- **What you can do:**
+  - Nothing to do if the server connects.
+  - If it answers with 407 or does not connect: check the account in AdGuard VPN, then take the report again and paste it.
+
+**Where it comes from:**
+
+- Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
+
+<a id="adguard_not_connected"></a>
+### adguard_not_connected
+
+**severity:** `error` · **params:** `field`
+
+**AdGuard VPN was not connected when the report was taken**
+
+- **What happened:** AdGuard VPN was not connected when the report was taken. Connect to a location in AdGuard VPN, then copy the report again.
+- **Why it happens:** The report has no {field}: AdGuard VPN fills Connected IPv4 and Domain name only while it is connected to a location, so a report taken without a connection has no server address.
+- **What you can do:**
+  - Connect to a location in AdGuard VPN, then copy the report again and paste it.
+
+**Where it comes from:**
+
+- Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
+
+<a id="adguard_relay_connected"></a>
+### adguard_relay_connected
+
+**severity:** `warning`
+
+**AdGuard VPN report taken through a relay**
+
+- **What happened:** When the report was taken, AdGuard VPN was connected through a relay. The server was made from Connected IPv4 and may not answer directly.
+- **Why it happens:** AdGuard VPN can reach a location through an intermediate relay; the report then names the relay in Active relay address, and the location address in the report is not the one the app actually used.
+- **What you can do:**
+  - Nothing to do if the server connects.
+  - If it does not: in AdGuard VPN connect to the location without a relay, take the report again and paste it.
+
+**Where it comes from:**
+
+- Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
 
 <a id="alias_shadowed"></a>
 ### alias_shadowed
@@ -344,41 +398,23 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 
 - Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
 
-<a id="awg_mtu_clamped"></a>
-### awg_mtu_clamped
-
-**severity:** `warning` · **params:** `value`, `path`
-
-**AmneziaWG: MTU lowered to 1280**
-
-- **What happened:** The MTU at {path} was {value}, above the 1280 ceiling this launcher holds for AmneziaWG. The value was replaced with 1280, because AmneziaWG pads every packet and a higher MTU makes the tunnel connect and then carry no data.
-- **Why it happens:** AmneziaWG wraps every packet in junk and padding, so an obfuscated packet is bigger than the plain WireGuard one the MTU was calculated for. Once it exceeds the path MTU the system refuses to send it at all ("sendmsg: message too long") instead of fragmenting it: the handshake completes, the tunnel looks up, and nothing goes through. Link generators copy the MTU from the plain WireGuard profile (1420) or from the Amnezia export (1376) without accounting for that overhead.
-- **What you can do:**
-  - Nothing to do in most cases: 1280 is the MTU AmneziaWG itself recommends, and the tunnel works at it.
-  - If the node still carries no data, the MTU is not the cause — check the keys and the server.
-
-**Where it comes from:**
-
-- [`wireguard`](protocols/wireguard.md)
-  - [`mtu`](protocols/wireguard.md#body-mtu) — the value is above `1280` when any of `jc`, `jmin`, `jmax` is set (and 25 more) → replaced with `1280`
-
 <a id="awg_mtu_high"></a>
 ### awg_mtu_high
 
-**severity:** `info` · **params:** `value`, `path`
+**severity:** `warning` · **params:** `value`, `path`
 
-**AmneziaWG: MTU above 1280**
+**AmneziaWG: MTU above 1360**
 
-- **What happened:** The MTU at {path} is {value}, above the 1280 this launcher recommends for AmneziaWG. The value was kept as written, because the node was written by hand in the core's own form; be aware that a too-high MTU makes an AmneziaWG tunnel connect and then carry no data.
-- **Why it happens:** AmneziaWG pads every packet, so the obfuscated packet is bigger than the plain WireGuard one the MTU was calculated for; past the path MTU the system refuses to send it ("sendmsg: message too long") instead of fragmenting. The value is kept here because this node was written by hand in the core's own form, and the launcher does not silently rewrite what you wrote yourself.
+- **What happened:** The MTU is {value} and was kept as written. If the tunnel connects but no data goes through, lower it to 1360 or 1280.
+- **Why it happens:** AmneziaWG adds its own bytes to every packet. When the result does not fit the network, the system refuses to send it ("sendmsg: message too long"): the handshake completes, the tunnel looks up, and data does not go through. Links often carry the MTU of a plain WireGuard profile (1420) or of an Amnezia export (1376).
 - **What you can do:**
-  - Nothing to do if the tunnel carries data: your server accepts this MTU.
-  - If the handshake succeeds but nothing goes through, lower the MTU to 1280 in the node body.
+  - Nothing to do if the tunnel carries data.
+  - If no data goes through, set the node's MTU to 1360, and if that does not help, to 1280.
 
 **Where it comes from:**
 
 - [`wireguard`](protocols/wireguard.md)
-  - [`mtu`](protocols/wireguard.md#body-mtu) — the value is above `1280` when any of `jc`, `jmin`, `jmax` is set (and 25 more), but the body came from `singbox` → kept with a notice
+  - [`mtu`](protocols/wireguard.md#body-mtu) — the value is above `1360` when any of `jc`, `jmin`, `jmax` is set (and 25 more) → kept with a notice
 
 <a id="chain_cycle_through_direction"></a>
 ### chain_cycle_through_direction
@@ -743,10 +779,10 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 
 **severity:** `warning` · **params:** `server`, `target`
 
-**DNS server {server} dropped: detour {target} is a subscription node**
+**DNS server {server} dropped: detour {target} is a subscription node or two of your servers**
 
-- **What happened:** DNS server {server} goes through {target}, which in this config is a node of a subscription or folder, not a Direction or a server of your own. Such a tag can move to another node when the subscription updates, so the server was left out of the config; DNS rules that used it now reject their queries. The server stays in your settings.
-- **Why it happens:** A source above your server released a node with the same tag, so your server got a numbered tag; or the detour came from a backup.
+- **What happened:** DNS server {server} goes through {target}. In this config that tag belongs to a subscription node, which can change when the subscription updates, or two of your own servers share it and it is unclear which one you meant. So the server was left out of the config; DNS rules that used it now reject their queries. The server stays in your settings.
+- **Why it happens:** A source above your server released a node with the same tag, so your server got a numbered tag; or two of your servers, alone or in folders, have the same name; or the detour came from a backup.
 - **What you can do:**
   - Rename your server so its tag is unique and pick it as the DNS server's detour again.
   - Or route the DNS server through a Direction.
@@ -1266,6 +1302,40 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 
 - Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
 
+<a id="node_detour_direction_now_direct"></a>
+### node_detour_direction_now_direct
+
+**severity:** `warning` · **params:** `direction`, `count`, `tags`
+
+**Direction {direction} has no servers: {count} node(s) go directly**
+
+- **What happened:** {tags}: now directly — direction "{direction}" has no servers left.
+- **Why it happens:** No server is left in {direction}: its filter selects none, or the servers it selects dial through it by detour and so cannot be its members. {direction} now sends traffic directly: its traffic and the traffic of every node that goes through it connect directly, without VPN.
+- **What you can do:**
+  - Keep at least one server in {direction} that does not use it as detour: add one, or widen the direction's filter.
+  - Or choose another detour for these nodes or their source.
+
+**Where it comes from:**
+
+- Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
+
+<a id="node_detour_through_blocked_direction"></a>
+### node_detour_through_blocked_direction
+
+**severity:** `warning` · **params:** `direction`, `count`, `tags`
+
+**Direction {direction} is blocked: {count} node(s) blocked too**
+
+- **What happened:** {tags}: through direction "{direction}", which is now blocked — the traffic is blocked too.
+- **Why it happens:** No server is left in {direction}: its filter selects none, or the servers it selects dial through it by detour and so cannot be its members. A direction without servers blocks its traffic, and the traffic of every node that goes through it.
+- **What you can do:**
+  - Keep at least one server in {direction} that does not use it as detour: add one, or widen the direction's filter.
+  - Or choose another detour for these nodes or their source.
+
+**Where it comes from:**
+
+- Node or subscription level: no field in the registry points at this code, so it is raised while the entry as a whole is being read.
+
 <a id="node_detour_through_group"></a>
 ### node_detour_through_group
 
@@ -1752,10 +1822,10 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 
 **severity:** `warning` · **params:** `rule`, `target`
 
-**Rule {rule} dropped: target {target} is a subscription node**
+**Rule {rule} dropped: target {target} is a subscription node or two of your servers**
 
-- **What happened:** {rule} goes to {target}, which in this config is a node of a subscription or folder, not a Direction or a server of your own. Such a tag can move to another node when the subscription updates, so the rule was left out of the config; its traffic goes by the remaining rules and the default route. The rule stays in your settings.
-- **Why it happens:** A source above your server released a node with the same tag, so your server got a numbered tag; or the target came from a backup.
+- **What happened:** {rule} goes to {target}. In this config that tag belongs to a subscription node, which can change when the subscription updates, or two of your own servers share it and it is unclear which one you meant. So the rule was left out of the config; its traffic goes by the remaining rules and the default route. The rule stays in your settings.
+- **Why it happens:** A source above your server released a node with the same tag, so your server got a numbered tag; or two of your servers, alone or in folders, have the same name; or the target came from a backup.
 - **What you can do:**
   - Rename your server so its tag is unique and pick it in the rule again.
   - Or point the rule at a Direction.

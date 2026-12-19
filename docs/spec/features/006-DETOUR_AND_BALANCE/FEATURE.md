@@ -155,7 +155,7 @@ are hidden from node selection.
 | Subscription / folder | Detour servers (mode) | Use … own detours · Add detour · Don't use | Use | `detour` of links |
 | ↳ Add detour | Outbound + Replace all / Fill missing | reference · mode | — · Fill missing | `detour` of the tail |
 | ↳ Use / Fill missing | Register detour servers / in auto group | on/off | off/off | links in `selector` / `<tag>-auto` |
-| Direction | Use as detour | on/off (hidden for `vpn-1`) | off | — |
+| Direction | Use as detour | on/off | off | — |
 | Direction | Include auto (urltest): Mode | Fastest · Load balance | Fastest | `urltest.mode` |
 | Auto-select (Direction, node, fold) | Pool size / Pool tolerance / Sticky session by | ≥1 / ms, 0 = the whole live pool / process, domain, source ip, dest ip, dest port | 3 / 0 / process+domain | `balancer{…}` |
 | same | Test URL / Interval / Tolerance / Idle timeout / Interrupt | — | cp.cloudflare.com/generate_204 / 15m / 50 / 30m / off | `url` … `interrupt_exist_connections` |
@@ -231,8 +231,8 @@ core ─► group selections + measurements ─► dependency graph ─► ⚠ /
   439); only the build computes the final tag. Storing references, renaming
   and deleting them — [017-BACKUP_AND_STORAGE](../017-BACKUP_AND_STORAGE/FEATURE.md).
 - The detour picker: free servers — always; members of its own folder —
-  only in the folder context; other folders and subscription nodes — never;
-  groups — never.
+  only in the folder context; members of other enabled folders — always,
+  a branch per folder; subscription nodes — never; groups — never.
 - `detour: direct-out` is not offered: a direct exit is "None".
 - A Direction with the same name as a folder member is hidden in that
   folder's picker: the value is read as the member.

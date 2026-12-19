@@ -1297,8 +1297,8 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen>
   }
 
   Future<void> _showOverrideDetourPicker() async {
-    // §239 — единый пикер; для подписки кандидаты = только «свободные»
-    // одиночки (члены папок живут под политикой своей папки — чужим нельзя).
+    // §239 — единый пикер; для подписки кандидаты — «свободные» одиночки и
+    // члены включённых папок (ветка на папку, ссылка — пара «папка + тег»).
     // §248 — свежие Направления (могли измениться, пока экран открыт).
     await _loadDirections();
     if (!mounted) return;
@@ -1312,6 +1312,20 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen>
       selfSourceId: widget.entry.list.id,
     );
     if (chosen == null || !mounted) return;
+    // Главное Направление не должно остаться без серверов: отказ —
+    // SnackBar'ом, прежнее значение остаётся.
+    final entry = widget.entry;
+    final err = await widget.controller.mainDirectionDetourCheck(
+        entry.withDetourPolicy(entry.detourPolicy.copyWith(
+            overrideDetour: chosen.link,
+            useDetourServers: chosen.link.isNotEmpty ? true : null)),
+        [chosen.link]);
+    if (!mounted) return;
+    if (err != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(err.render())));
+      return;
+    }
     setState(() {
       widget.entry.overrideDetour = chosen.link;
       // §111: leftover useDetourServers=false (mode был None) молча гасит

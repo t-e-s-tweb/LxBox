@@ -184,6 +184,24 @@ void _showFolderContextMenu(
               await subController.renameAt(index, name);
             },
           ),
+          // 806 — копия папки с серверами, выключенная, сразу под оригиналом.
+          ListTile(
+            leading: const Icon(Icons.copy_all_outlined),
+            title: Text(getLocalText.s("Duplicate…")),
+            onTap: () async {
+              Navigator.pop(ctx);
+              if (!context.mounted) return;
+              final name = await showFolderNameDialog(context,
+                  initial: getLocalText.s("%s copy", entry.name),
+                  title: getLocalText.s("Duplicate folder"));
+              if (name == null) return;
+              await subController.duplicateFolderAt(index, name);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(getLocalText.s(
+                      "Copy added below, turned off. Turn it on when it's ready."))));
+            },
+          ),
           ListTile(
             leading: Icon(Icons.delete_outline,
                 color: Theme.of(context).colorScheme.error),
@@ -200,8 +218,15 @@ void _showFolderContextMenu(
                 await confirmAndClearFolder(context, subController, index);
                 return;
               }
-              await subController.deleteFolderAt(index,
-                  keepServers: choice == 'keep');
+              if (!context.mounted) return;
+              final target = choice == 'keep'
+                  ? 'vpn-1'
+                  : await confirmFolderTargets(context, subController, entry);
+              if (target == null) return;
+              final at = subController.entries.indexOf(entry);
+              if (at < 0) return;
+              await subController.deleteFolderAt(at,
+                  keepServers: choice == 'keep', to: target);
             },
           ),
         ],

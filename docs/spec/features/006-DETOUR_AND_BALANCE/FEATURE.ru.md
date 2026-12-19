@@ -147,7 +147,7 @@ sing-box `detour`), Направления как переключаемый ups
 | Подписка / папка | Detour servers (mode) | Use … own detours · Add detour · Don't use | Use | `detour` звеньев |
 | ↳ Add detour | Outbound + Replace all / Fill missing | ссылка · режим | — · Fill missing | `detour` хвоста |
 | ↳ Use / Fill missing | Register detour servers / in auto group | вкл/выкл | выкл/выкл | звенья в `selector` / `<tag>-auto` |
-| Направление | Use as detour | вкл/выкл (скрыто у `vpn-1`) | выкл | — |
+| Направление | Use as detour | вкл/выкл | выкл | — |
 | Направление | Include auto (urltest): Mode | Fastest · Load balance | Fastest | `urltest.mode` |
 | Автовыбор (Направление, узел, свёртка) | Pool size / Pool tolerance / Sticky session by | ≥1 / мс, 0 = весь живой пул / process, domain, source ip, dest ip, dest port | 3 / 0 / process+domain | `balancer{…}` |
 | то же | Test URL / Interval / Tolerance / Idle timeout / Interrupt | — | cp.cloudflare.com/generate_204 / 15m / 50 / 30m / выкл | `url` … `interrupt_exist_connections` |
@@ -222,7 +222,8 @@ fatal «Routing loop»; ⚠ у мёртвых опор и баннер для DN
   финальный тег вычисляет только сборка. Хранение ссылок, их
   переименование и удаление — [017-BACKUP_AND_STORAGE](../017-BACKUP_AND_STORAGE/FEATURE.ru.md).
 - Пикер detour: свободные серверы — всегда; члены своей папки — только
-  в контексте папки; чужие папки и узлы подписок — никогда; группы — никогда.
+  в контексте папки; члены других включённых папок — всегда, веткой на
+  папку; узлы подписок — никогда; группы — никогда.
 - `detour: direct-out` не предлагается: прямой выход — это «None».
 - Направление-тёзка члена папки в пикере этой папки скрыто: значение
   читается как член.
