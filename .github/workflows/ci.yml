@@ -491,7 +491,7 @@ jobs:
           fi
           TMP="$(mktemp -d)"
           gh run download "$CORE_RUN" -R t-e-s-tweb/sing-box-lx -n android-aar-lx -D "$TMP"
-          AAR="$TMP"/libbox.aar"
+          AAR="$TMP/libbox.aar"
           test -n "$AAR"
           mkdir -p app/android/app/libs
           cp "$AAR" app/android/app/libs/libbox.aar
