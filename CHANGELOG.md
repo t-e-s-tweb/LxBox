@@ -10,6 +10,14 @@
 
 ### Added
 
+- **DNS queries in Statistics → Conns
+  ([task 816](docs/spec/tasks/816-conns-rejected-and-dns.md)).** Two buttons
+  above the list, Connections and DNS, choose what it shows. With DNS on, each
+  query has its app, name, answer or failure reason, and server. DNS is off when
+  the tab opens. (RU: Над списком в «Статистика → Соед.» две кнопки,
+  «Соединения» и DNS: они выбирают, что показывать. С включённой DNS у каждого
+  запроса видны приложение, имя, ответ или причина сбоя и сервер. При открытии
+  вкладки DNS выключена.)
 - **Traffic Processing can be moved
   ([task 814](docs/spec/tasks/814-fast-fail-ipv6-refusal.md)).** A new setting
   in the rule, "Allow moving this rule", off by default, for advanced users.
@@ -22,6 +30,13 @@
 
 ### Changed
 
+- **The Routing list names the changed settings of a preset as its window does.**
+  The line under the rule reads "Allow moving this rule: on" instead of
+  "move_enabled: true"; a choice from a list and a Direction show their names.
+  (RU: в списке Routing под готовым правилом изменённые настройки названы так
+  же, как в его окне: «Разрешить перемещение правила: вкл.» вместо
+  «move_enabled: true». Вариант из списка и Направление показаны своими
+  названиями.)
 - **Every server has its own name
   ([task 790](docs/spec/tasks/790-rule-target-servers.md)).** Saving a server
   under a name that another of your servers already has, in any folder and even

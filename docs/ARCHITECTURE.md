@@ -2367,13 +2367,14 @@ The core emits changes and the UI subscribes. The old flow of three pollers is g
 `ScreenCoreSession`, and the window gets its data as frames — see “Process boundary”. The service-role client is `ServiceCommandClient` (openconnect, the
 notification node label, Taildrop from notifications), with a unary client of its own.
 
-Five independent `CommandClient`s decouple the update rates and the lifecycles.
+Six independent `CommandClient`s decouple the update rates and the lifecycles.
 
 | Client | Commands | Lifecycle |
 |---|---|---|
 | `statusClient` | `CommandStatus` (plus `setStatusInterval`) | On while the tunnel lives and a Flutter engine is attached (§745); paused in the background |
 | `screenClient` | `CommandOutbounds` + `CommandGroup` + `CommandConnections` | Raised by `connectScreen`, paused in the background |
 | `profilerClient` | `CommandConnections` + `subscribeDNSQueries` (SPEC 018, §180) | Raised for recording and kept alive in the background |
+| `screenDnsClient` | `CommandDNS` | While the DNS chip on the Conns tab is on; sleeps in the background |
 | `pingClient` | A bare `PingHandler` with no subscriptions — unary RPC only | §175/§209 — lifecycle-independent |
 | `tailscaleClient` | A bare client plus `subscribeTailscaleStatus` (task 579) | Raised by `ccStartTailscaleStatus` while the VPN is on and the config has a NETWORKS node; closed by `ccStopTailscaleStatus` and `shutdownAll` |
 

@@ -6405,6 +6405,12 @@
   "last seen %s ago": {
     "value": "был в сети %s назад"
   },
+  "%s: off": {
+    "value": "%s: выкл."
+  },
+  "%s: on": {
+    "value": "%s: вкл."
+  },
   "%ss": {
     "value": "%s с"
   },
@@ -8512,6 +8518,18 @@
   },
   "No full day counted yet": {
     "value": "Ещё нет ни одного полного дня счёта"
+  },
+  "all": {
+    "value": "все"
+  },
+  "30s": {
+    "value": "30 с"
+  },
+  "No recent DNS queries": {
+    "value": "Свежих DNS-запросов нет"
+  },
+  "failed: %s": {
+    "value": "сбой: %s"
   },
   "“%s” is already in the folder “%s”.": {
     "value": "«%s» уже есть в папке «%s»."

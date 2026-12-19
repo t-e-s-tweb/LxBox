@@ -6108,6 +6108,12 @@
   "last seen %s ago": {
     "value": "%s前在线"
   },
+  "%s: off": {
+    "value": "%s：关"
+  },
+  "%s: on": {
+    "value": "%s：开"
+  },
   "%ss": {
     "value": "%s 秒"
   },
@@ -8167,6 +8173,18 @@
   },
   "No full day counted yet": {
     "value": "尚无完整一天的计数"
+  },
+  "all": {
+    "value": "全部"
+  },
+  "30s": {
+    "value": "30 秒"
+  },
+  "No recent DNS queries": {
+    "value": "近期没有 DNS 查询"
+  },
+  "failed: %s": {
+    "value": "失败：%s"
   },
   "“%s” is already in the folder “%s”.": {
     "value": "“%s”已在文件夹“%s”中。"
