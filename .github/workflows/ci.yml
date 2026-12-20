@@ -490,7 +490,7 @@ jobs:
             echo "::error::core_run is for build-fast only"; exit 1
           fi
           TMP="$(mktemp -d)"
-          gh run download "$CORE_RUN" -R t-e-s-tweb/sing-box-lx -n android-aar-lx-1.15 -D "$TMP"
+          gh run download "$CORE_RUN" -R t-e-s-tweb/sing-box-lx -n android-aar* -D "$TMP"
           AAR="$TMP/libbox.aar"
           test -n "$AAR"
           mkdir -p app/android/app/libs
