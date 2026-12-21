@@ -8,8 +8,39 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Core sing-box-lx `v1.15.0-lx.1-rc.8`
+  ([task 817](docs/spec/tasks/817-strict-core-options.md)).** A site blocked by
+  its domain no longer opens on the browser's second try over QUIC. An app that
+  uses IPv6 through a server without IPv6 gets a refusal at once and goes to
+  IPv4 ([task 814](docs/spec/tasks/814-fast-fail-ipv6-refusal.md)); the switch
+  is in Traffic Processing. WARP no longer stays silent for 15–20 seconds after
+  a return to Wi-Fi. Hysteria 2, TUIC and Hysteria keep the order of incoming UDP
+  packets. A delay check trusts a root certificate set in the config. (RU: Ядро
+  sing-box-lx `v1.15.0-lx.1-rc.8`. Сайт, запрещённый по домену, больше не
+  открывается со второй попытки браузера по QUIC. Приложение, которое идёт по
+  IPv6 через сервер без IPv6, сразу получает отказ и переходит на IPv4;
+  выключатель — в правиле Traffic Processing. WARP больше не молчит 15–20 секунд
+  после возврата на Wi-Fi. Hysteria 2, TUIC и Hysteria не переставляют входящие
+  UDP-пакеты. Проверка задержки доверяет корневому сертификату из конфига.)
+
+- **A node the core refuses no longer blocks a restart of the VPN**
+  ([task 818](docs/spec/tasks/818-check-config-before-reload.md)). When an
+  updated subscription or a changed setting brings a node the core does not
+  accept, Reload, the automatic restart and the button tap switch that node off
+  the same way Start does, while the VPN keeps working, and then apply the new
+  config; the banner names the nodes. (RU: Узел, который не принимает ядро,
+  больше не мешает перезапуску VPN: Reload, автоперезапуск и нажатие кнопки
+  выключают такой узел так же, как Start, пока VPN продолжает работать, и
+  применяют новый конфиг; плашка называет выключенные узлы.)
+
 ### Added
 
+- **ip.wtf in the ready checks of a server and of URL check.** It shows the exit
+  address with its country, city and provider, so the exit can be compared with
+  IP info. (RU: ip.wtf среди готовых проверок сервера и URL check. Показывает
+  адрес выхода, страну, город и провайдера: выход можно сверить с IP info.)
 - **DNS queries in Statistics → Conns
   ([task 816](docs/spec/tasks/816-conns-rejected-and-dns.md)).** Two buttons
   above the list, Connections and DNS, choose what it shows. With DNS on, each
@@ -389,6 +420,54 @@
 
 ### Fixed
 
+- **Importing settings onto a new phone with Merge kept the factory VPN ① and
+  VPN ②.** The filter of VPN ① from the file was lost, a VPN ② removed on the old
+  phone appeared, presets turned off or removed there came back. Routing never
+  changed on this phone is now taken from the file whole, and the import window
+  says `Not changed on this phone: taken from the file` under Routing. (RU:
+  Импорт настроек на новый телефон в режиме Merge оставлял заводские VPN ① и
+  VPN ②: фильтр VPN ① из файла терялся, удалённый на старом телефоне VPN ②
+  появлялся, выключенные и удалённые там пресеты возвращались. Маршрутизация,
+  которую на этом телефоне не меняли, теперь берётся из файла целиком.)
+- **Merge no longer turns back on a preset turned off on this phone.** A preset
+  the phone and the file both have keeps its state on the phone, on or off,
+  with its settings; a preset only the file has comes as in the file. (RU:
+  Merge больше не включает пресет, выключенный на этом телефоне: пресет, который
+  есть и на телефоне, и в файле, остаётся включённым или выключенным, как на
+  телефоне, со своими настройками; пресет, который есть только в файле, приходит
+  как в файле.)
+- **Log: the app's own lines from the VPN service are no longer marked as core
+  lines.** Lines such as `[bg] bg exit vetoed…` and `[vpn] …` are written by the
+  app, not by the core; the log showed them under the core source. (RU: Журнал:
+  строки самого приложения из службы VPN, например `[bg] bg exit vetoed…` и
+  `[vpn] …`, больше не подписаны как строки ядра.)
+- **The running config snapshot no longer stays old after a slow Reload.**
+  When the core took longer than about six seconds to restart, the app kept the
+  previous config as the running one, though the core then ran the new one.
+  `GET /config/running` and the "Config changed" banner went by that old copy.
+  Now the app waits up to about thirty seconds while the answer still differs
+  from the saved config. (RU: Снимок работающего конфига больше не остаётся
+  старым после долгого Reload. Если ядро перезапускалось дольше примерно шести
+  секунд, приложение принимало прежний конфиг за работающий, хотя ядро потом
+  запускало новый; по этой копии отвечали `GET /config/running` и плашка
+  «Config changed». Теперь приложение ждёт до примерно тридцати секунд, пока
+  ответ ядра отличается от сохранённого конфига.)
+- **A config the core refuses no longer turns the VPN off on reload
+  ([task 818](docs/spec/tasks/818-check-config-before-reload.md)).** The core
+  checks changed settings before the VPN restarts. If it refuses them, the VPN
+  keeps working on the previous ones and the app shows the reason. An automatic
+  update with the app closed is not covered. (RU: Настройки, которые ядро не
+  принимает, больше не выключают VPN при перезапуске. Ядро проверяет изменённые
+  настройки заранее: если не примет, VPN продолжает работать на прежних, а
+  приложение показывает причину. Автоматическое обновление при закрытом
+  приложении так не защищено.)
+- **OpenConnect sign-in form: no false note about a saved password
+  ([task 654](docs/spec/tasks/654-openconnect-fortinet-support.md)).** The form
+  said the password saved in the server settings was probably wrong even when no
+  password was saved. Enter in Username now goes to Password; before, it only hid
+  the keyboard. (RU: Форма входа OpenConnect больше не пишет, что сохранённый в
+  настройках сервера пароль, вероятно, неверен, если пароль не сохраняли. Enter
+  в поле Username переводит к паролю, раньше он только прятал клавиатуру.)
 - **Debug API: `POST /backup/import` answers again
   ([spec 031](docs/spec/tasks/031F-debug-api/spec.md#ответ-на-запрос-который-перезапускает-сервер)).**
   A full replace of `storage` was saved, but the connection was cut before the
@@ -594,6 +673,39 @@
   было написано `DISCONNECTED · ERROR · REVOKED`, а события называются
   `VPN_DISCONNECTED`, `VPN_ERROR` и `VPN_REVOKED`; автоматизация,
   настроенная по этой подписи, не срабатывала.)
+
+## [2.26.6] — 2026-12-21
+
+Stable release on core sing-box-lx `v1.14.10-lx.59` (sing-box 1.14.10): the
+work of the 2.27 candidates that does not need core 1.15. Full notes:
+[docs/releases/v2.26.6.md](docs/releases/v2.26.6.md).
+
+### Added
+
+- **Duplicate** for a server, a server in a folder and a subscription node; a
+  taken name gets the next number (`NL` → `NL #2`). (RU: Duplicate для сервера,
+  сервера в папке и узла подписки; занятое имя получает следующий номер.)
+- **Rules move to another device as a link** (`lxbox://rules:…`). (RU: Правила
+  переносятся на другое устройство ссылкой.)
+- Usage statistics, if you agree to share them; vpn-1 as detour; a rule and a
+  DNS server can go to a server in a folder; DNS queries on the Conns tab; Path
+  MTU in Diagnostics. (RU: статистика использования с согласия; vpn-1 как
+  detour; правило и DNS-сервер — на сервер в папке; DNS-запросы во вкладке
+  Conns; Path MTU в Diagnostics.)
+
+### Changed
+
+- **When the core refuses changed settings, the VPN keeps working**: Reload and
+  the automatic restart switch the refused server off, as Start does. (RU: Если
+  ядро не принимает изменённые настройки, VPN продолжает работать: Reload и
+  автоперезапуск выключают отвергнутый сервер, как Start.)
+- **Core `v1.14.10-lx.59`**: WARP answers right after a return to Wi-Fi, an app
+  using IPv6 through a tunnel without IPv6 moves to IPv4 at once, the balancer
+  keeps a whole site on one server, turning the VPN on with many WireGuard or
+  AmneziaWG servers no longer hangs. (RU: ядро `v1.14.10-lx.59`: WARP отвечает
+  сразу после возврата на Wi-Fi, IPv6 через туннель без IPv6 сразу уходит на
+  IPv4, балансировщик держит сайт на одном сервере, включение VPN со многими
+  серверами WireGuard/AmneziaWG не зависает.)
 
 ## [2.26.5] — 2026-12-12
 

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/auto_select.dart';
+import '../models/codec/source_record.dart';
 import '../models/core_reject_verdict.dart';
 import '../models/import_rule.dart';
 import '../models/node_link.dart';
@@ -31,6 +32,7 @@ import '../services/taildrop_tags_sync.dart' show pushTaildropTags;
 import 'subscription_controller/cache_rehydrate.dart';
 import 'subscription_controller/core_reject_ops.dart';
 import 'subscription_controller/refresh_timing.dart';
+import '../services/copy_names.dart';
 import '../services/core_reject/core_reject_guard.dart';
 import '../services/automation/event_emitter.dart';
 import '../services/config_dirty_check.dart';
@@ -66,6 +68,7 @@ import '../services/parser/uri_parsers.dart';
 import '../services/parser/uri_utils.dart';
 import '../services/haptic_service.dart';
 import '../services/rule_target_servers.dart';
+import '../services/builder/node_link_pool.dart' show subscriptionFinalTags;
 import '../services/server_names.dart';
 import '../services/settings_storage.dart';
 import '../services/main_direction_guard.dart';
@@ -3321,7 +3324,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       //
       // Что входит в «состав» — ровно то, что видит билдер: identity-хеши
       // узлов В ПОРЯДКЕ следования (порядок значим — от него зависят
-      // suffixes allocateTag и порядок в пулах) плюс набор disable-отметок
+      // номера дедупа allocateTag и порядок в пулах) плюс набор disable-отметок
       // (§283: снятая/поставленная отметка меняет, что эмитится, при том же
       // списке узлов). Всё прочее в подписке — метаданные, конфиг от них не
       // зависит.
@@ -3427,7 +3430,9 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   Future<void> relinkServerTagPrefix(
       SubscriptionEntry entry, String oldPrefix) async {
     if (entry.list.tagPrefix == oldPrefix) return;
-    final names = entry.list is FolderServers ? await _serverNamesNow() : null;
+    final names = entry.list is FolderServers
+        ? await _serverNamesNow(subscriptions: true)
+        : null;
     // Пока читались корневые имена, запись могла сдвинуться или смениться.
     final index = _entries.indexOf(entry);
     if (index < 0) return;
@@ -3534,7 +3539,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   ///
   /// Что входит:
   /// - контент-хеши узлов с тегом, **в порядке следования** — порядок значим:
-  ///   от него зависят суффиксы `allocateTag` (`X` / `X-1`) и порядок внутри
+  ///   от него зависят номера `allocateTag` (`X` / `X #2`) и порядок внутри
   ///   пулов `urltest`/`selector`. Провайдер переставил узлы — это изменение;
   /// - набор disable-отметок (§283) — при том же списке узлов снятая или
   ///   поставленная отметка меняет, что билдер эмитит. Сортируем: порядок

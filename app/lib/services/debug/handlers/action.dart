@@ -279,6 +279,24 @@ Future<DebugResponse> _urltestAll(DebugContext ctx) async {
 
 Future<DebugResponse> _switchNode(DebugRequest req, DebugContext ctx) async {
   final tag = req.requiredQuery('tag');
+  final group = req.query['group'];
+  // Без group (или group = выбранная) — выбор в группе главного экрана, как у
+  // Intent API. С group — выбор внутри любого селектора, например вложенного
+  // Направления, как на экране узла; группа главного экрана не меняется.
+  if (group != null && group.isNotEmpty) {
+    final home = ctx.requireHome();
+    if (group != home.state.selectedGroup) {
+      if (tag.isEmpty) throw const BadRequest('"tag" empty');
+      if (!home.state.groups.contains(group)) {
+        throw NotFound('group not found: "$group"');
+      }
+      if (!home.state.tunnelUp) throw const Conflict('tunnel not connected');
+      if (!await home.selectInGroup(group, tag)) {
+        throw Conflict('node switch failed: "$tag" in "$group"');
+      }
+      return _ok('switch-node', {'tag': tag, 'group': group});
+    }
+  }
   await automation.actionSwitchNode(tag, ctx);
   return _ok('switch-node', {'tag': tag});
 }
@@ -428,7 +446,7 @@ Future<DebugResponse> _forceStopVpn(DebugContext ctx) async {
 Future<DebugResponse> _reconnect(DebugContext ctx) async {
   final home = ctx.requireHome();
   await home.reconnect();
-  return _ok('reconnect');
+  return _ok('reconnect', {'error': ?home.reloadRefusal});
 }
 
 /// `POST /action/reload-vpn` — in-place reload sing-box runtime БЕЗ убийства
@@ -439,7 +457,12 @@ Future<DebugResponse> _reloadVpn(DebugContext ctx) async {
   final home = ctx.requireHome();
   final canReload = home.canReload;
   if (canReload) await home.reloadVpn();
-  return _ok('reload-vpn', {'applied': canReload});
+  // Задача 818 — ядро не приняло конфиг: reload не выполнен, VPN на прежнем.
+  final refusal = canReload ? home.reloadRefusal : null;
+  return _ok('reload-vpn', {
+    'applied': canReload && refusal == null,
+    'error': ?refusal,
+  });
 }
 
 /// `POST /action/clear-error` — сбросить lastError-баннер программно (после того

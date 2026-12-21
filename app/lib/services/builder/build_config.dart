@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../copy_names.dart';
 import '../../models/direction.dart';
 import '../../models/mixin.dart';
 import '../../models/custom_rule.dart';
@@ -262,7 +262,6 @@ Future<BuildResult> buildConfig({
   required List<ServerList> lists,
   BuildSettings settings = const BuildSettings(),
   WizardTemplate? template,
-  @visibleForTesting String? fastFailMinCore = kFastFailMinCore,
 }) {
   final templateWarnings = TemplateWarnings();
   return collectTemplateWarnings(
@@ -272,7 +271,6 @@ Future<BuildResult> buildConfig({
       settings: settings,
       template: template,
       templateWarnings: templateWarnings,
-      fastFailMinCore: fastFailMinCore,
     ),
   ).then((r) => r!);
 }
@@ -333,7 +331,6 @@ Future<BuildResult?> _buildConfig({
   required WizardTemplate? template,
   required TemplateWarnings templateWarnings,
   List<String>? poolSink,
-  String? fastFailMinCore = kFastFailMinCore,
 }) async {
   template ??= await TemplateLoader.load();
 
@@ -985,7 +982,6 @@ Future<BuildResult?> _buildConfig({
     enabled: trafficPreset == null ||
         trafficRule == null ||
         presetBoolVar(trafficRule, trafficPreset, kFastFailVar) != false,
-    minCore: fastFailMinCore,
   );
 
   // §125 — деградация dangling route_final → vpn-1. Ссылка на удалённое Направление
@@ -1176,6 +1172,20 @@ Future<BuildResult?> _buildConfig({
         'incompatible with query_type/ip_version DNS rules (e.g. FakeIP or '
         'Force IPv4) — kernel would reject the config. Resolution falls back '
         'to the global DNS strategy.');
+  }
+
+  // 817 — строгий разбор правил ядром.
+  emitWarnings.addAll(healCoreStrictRules(
+    config,
+    coreVersion: settings.coreVersion,
+    ruleNames: {for (final r in customRules) r.id: r.name},
+  ));
+  final pairHealed =
+      healTlsFragmentPair(config, coreVersion: settings.coreVersion);
+  if (pairHealed.isNotEmpty) {
+    emitWarnings.add('TLS Fragment and TLS Record Fragment are both on for '
+        '${pairHealed.length} server(s). The core takes only one of them, '
+        'TLS Record Fragment is used.');
   }
 
   // §281 — неизвестный uTLS fingerprint = fatal у ядра при создании outbound
@@ -2014,14 +2024,11 @@ class _BuildCtx implements EmitContext {
       _taken.add(baseTag);
       return baseTag;
     }
-    for (var i = 1; i < 100000; i++) {
-      final c = '$baseTag-$i';
-      if (!_taken.contains(c)) {
-        _taken.add(c);
-        return c;
-      }
-    }
-    return baseTag;
+    // «X #2», «X #4» → «X #5» — одно правило с копиями (решение владельца
+    // 21.12.2026, контракт 1.1.244).
+    final c = nextCopyLabel(baseTag, _taken.contains);
+    _taken.add(c);
+    return c;
   }
 
   @override

@@ -33,6 +33,7 @@ code — about the logic and the order in which to set things up.
   - [Interrupt connections on switch — two checkboxes for two events](#interrupt-connections-on-switch--two-checkboxes-for-two-events)
 - [3. Rules sets exceptions and the default exit](#3-rules-sets-exceptions-and-the-default-exit)
   - [A rule fires when all its conditions match](#a-rule-fires-when-all-its-conditions-match)
+  - [Rules move to another device as a file or a link](#rules-move-to-another-device-as-a-file-or-a-link)
   - [Presets — a catalog of ready-made rules to copy into Rules](#presets--a-catalog-of-ready-made-rules-to-copy-into-rules)
   - [DNS & Resolve decides how a rule's domains resolve](#dns--resolve-decides-how-a-rules-domains-resolve)
   - [Raw JSON and the View tab cover fields the form lacks](ADVANCED_USER_GUIDE.md#raw-json-and-the-view-tab-cover-fields-the-form-lacks)
@@ -431,14 +432,29 @@ hand.
 
 Every server has its own name, in all folders and outside them, even when it
 is off. If you save a server under a taken name, a window shows who has it and
-offers a free one, such as `NL-2`. A server you add or move gets a free name
-by itself, and the rules that use it follow. The same happens when a new
-folder prefix gives a server a name that is already taken.
+offers a free one, such as `NL #2`. A server you add, paste, move or bring in
+from a backup gets a free name by itself, and the rules that use it follow. The
+same happens when a new folder prefix gives a server a name that is already
+taken. A free name is the next number: `NL` becomes `NL #2`, `NL #4` becomes
+`NL #5` (older versions wrote `NL-2`). Repeated names inside one subscription
+get the same numbers on its next update, and the subscription screen shows each
+such node under that name.
+
+To copy one server, long-press it and choose **Duplicate**: on the Servers
+screen for a standalone server, on the folder screen for a server in a folder.
+The copy appears right below the original, turned off, named `NL #2` (`NL #3`
+if that is taken). On the subscription screen the item is **Duplicate to
+servers**: the copy becomes a standalone server right below the subscription,
+made from the node's link; later updates of the subscription do not change it.
+Turn a copy on when it is ready: turned on, it joins every direction and group
+next to the original.
 
 To make a second folder like the first one (for example one for Wi-Fi and
 one for mobile data), long-press the folder on the Servers screen and choose
-**Duplicate…**. The copy appears right below, turned off, with the same
-servers, auto nodes and settings; the servers get their own names (`NL-2`).
+**Duplicate…**. The window asks for the copy's name and **Tag prefix**, both
+filled in by the same rule (`Home` → `Home #2`, `Home #4` → `Home #5`) and both
+editable. The copy appears right below, turned off, with the same servers,
+auto nodes and settings; with its own prefix the servers keep their names.
 Turn the copy on when it is ready. A detour or
 auto node that points at a server of the folder points at the same server of
 the copy. Replace with a group and hop chains are not copied, and a Tailscale
@@ -507,7 +523,15 @@ an auto group replaces it):
 | Pick | Servers you tick by hand |
 
 The Mode field sets the selection mode; in Load balance mode, Sticky session
-by appears below it — session stickiness. The test interval and the
+by appears below it — session stickiness. While the `domain` chip is on, a
+checkbox under the chips reads `+ no domain → by app, no app → by address`:
+ticked (the default), the chip shows `domain+` and a site keeps one server —
+`auth.site.com` and `api.site.com` go together, a connection without a domain
+falls back to the app, and one without an app to the address
+(`base_domain|process|dest_ip`); unticked, the chip shows `domain` and only the
+site counts (`base_domain`). A group saved earlier with the full host name
+(`domain`) shows the chip without the tick and is written by site on its next
+save. The test interval and the
 Interrupt connections on switch checkbox sit in the Advanced section. The
 app has two checkboxes with that name; which one fires when is covered in
 [Directions](#interrupt-connections-on-switch--two-checkboxes-for-two-events).
@@ -768,7 +792,7 @@ one choice in the direction.
 | Manual / Auto / Both | Manual — you pick the server in the group. Auto — the group picks a server by latency. Both — you pick, and the first option `<name>-auto` picks by latency. | Both |
 | Test URL, Interval, Tolerance (ms), Idle timeout | Latency test parameters; visible in Auto and Both modes. Tolerance (ms) is shown only in the Fastest auto-select mode, the only mode that uses it. | `https://cp.cloudflare.com/generate_204`, `15m`, `50`, `30m` |
 | Mode | Auto-selection method: Fastest, Load balance, Hold until failure or Priority failover — as in a direction's auto twin. | Hold until failure |
-| Pool size, Pool tolerance (ms), Sticky session by | Load balance mode parameters. | `3`, `0`, `process` and `domain` |
+| Pool size, Pool tolerance (ms), Sticky session by | Load balance mode parameters. | `3`, `0`, `process` and `domain+` |
 | Interrupt connections on switch | Visible in Auto and Both modes. Drops connections when the auto group switches server. Picking a server in the group by hand always drops connections. | Off |
 
 Section [2. Directions](#2-directions-sets-the-exits)
@@ -861,7 +885,7 @@ options:
 | Mode | How the node is chosen |
 |---|---|
 | **Fastest** | All traffic goes to the single node with the lowest measured latency. |
-| **Load balance** | Connections spread across a pool of several live nodes. A session stays on one node by the keys in Sticky session by, by default by app and domain, so rotation does not break connections. With no keys ticked, nodes alternate freely. Only the pool is health-checked; the other nodes in the list show latencies from Auto-ping after connect or the core's own measurements, marked `~`. **View pool** in the auto node's long-press menu lists the pool's slots with their nodes and latencies. When the pool repairs itself, the same list shows it: `quarantine` on a node taken out of rotation for dropping connections, the slot's connections and confirmed failures, and above the slots — how many sticky keys were moved to another slot, how many addresses were marked as the problem, and a freeze with the seconds left — for 15 s after the device wakes, the network changes or the clock jumps the group draws no conclusions. |
+| **Load balance** | Connections spread across a pool of several live nodes. A session stays on one node by the keys in Sticky session by, by default by app and site, so rotation does not break connections. With no keys ticked, nodes alternate freely. Only the pool is health-checked; the other nodes in the list show latencies from Auto-ping after connect or the core's own measurements, marked `~`. **View pool** in the auto node's long-press menu lists the pool's slots with their nodes and latencies. When the pool repairs itself, the same list shows it: `quarantine` on a node taken out of rotation for dropping connections, the slot's connections and confirmed failures, and above the slots — how many sticky keys were moved to another slot, how many addresses were marked as the problem, and a freeze with the seconds left — for 15 s after the device wakes, the network changes or the clock jumps the group draws no conclusions. |
 | **Hold until failure** | The current node stays while it works; after a failure the choice moves to the fastest live one. Auto-ping after connect does not move it. |
 | **Priority failover** | The first live node in list order is used. When a node higher in the list recovers, the choice returns to it; the last node is the reserve. Under the switch the editor shows the order the nodes will be tried in. |
 
@@ -1043,6 +1067,22 @@ Three more facts decide whether a rule catches the traffic you expect:
 - Domain conditions need the domain. Traffic Processing detects it from the
   first packets; an app that connects by bare IP matches only IP rules.
 
+### Rules move to another device as a file or a link
+
+Routing → Rules → ⋮ → **Export rules...** saves the rules you pick to a file;
+the sheet of ways also has **Copy as link**, which puts them into one
+`lxbox://rules:…` link of up to 4000 characters, short enough for a chat
+message. The DNS servers the rules use go with them. **Import rules...** asks
+**From file** or **From link**; a link field also takes the `https://` address
+of a rules file. A tap on such a link in a browser or a messenger opens L×Box
+with the same check. The launcher reads the same files and links.
+
+Nothing changes before you confirm: the preview lists the rules with
+checkboxes, what does not come in and why, and what is adjusted. A rule whose
+name you already have comes in as `X #2` (`X #3` if that is taken) instead of
+being skipped. A rule whose target does not exist here is sent to `vpn-1` and
+comes turned off. Presets are not transferred.
+
 ### Presets — a catalog of ready-made rules to copy into Rules
 
 The **Presets** tab is a catalog of ready-made rules: ads, BitTorrent,
@@ -1109,13 +1149,13 @@ The other parameters:
 | Traffic Processing | Sniff timeout | `300ms` | How long to wait for the domain in a packet: `100ms`, `300ms`, `500ms`, `1s`, `3s`. |
 | Traffic Processing | Hijack DNS | On | Sends all DNS queries to the L×Box DNS engine. Turning it off disables FakeIP and all DNS rules: apps ask their own DNS directly. |
 | Traffic Processing | Resolve destination IP | On | Resolves the domain to an IP before choosing a route, so that IP and GeoIP rules match. |
-| Traffic Processing | Resolve strategy | `ipv4_only` | Which addresses to take in that resolution; for the link with IPv6, see [IPv6 in the tunnel](#ipv6-in-the-tunnel-is-off-turn-it-on-only-if-your-network-supports-it). |
-| Ru internet segment | DNS | On | The preset's DNS group resolves the preset's domains; without it Force IPv4 does not work. |
+| Traffic Processing | Resolve strategy | Not set | Which addresses to take in that resolution; Not set: both IPv4 and IPv6, IPv4 tried first; for the link with IPv6, see [IPv6 in the tunnel](#ipv6-in-the-tunnel-is-off-turn-it-on-only-if-your-network-supports-it). |
+| Ru internet segment | DNS | On | The preset's DNS group resolves the preset's domains; without it IPv4 only does not work. |
 | Ru internet segment | UDP server IP | `77.88.8.8 · Base` | The address of the Yandex UDP server; the address sets the profile (Base, Safe, Family). Off: plain UDP is not used. |
 | Ru internet segment | DoT server IP, DoH server IP | `77.88.8.88 · Safe` | The same for the encrypted servers. Off: that server is not used. With all three servers Off the preset's DNS works as with the DNS switch off. |
 | Ru internet segment | GeoIP IP-range fallback | On | Also checks the IP against Russian ranges: catches connections where the domain is not detected. Downloads a 150 KB list. |
 | Ru internet segment | Russian apps by package | On | Routes Russian apps (banks, marketplaces, Gosuslugi, Yandex, VK) by package name, whatever domains they open. Downloads a 4 KB list. |
-| Ru internet segment, Russia-only services | Force IPv4 | On | Resolves the preset's domains to IPv4 only: on a network without working IPv6, connections do not hang. The box changes only the address family; Ru internet segment resolves its domains through its Yandex DNS group either way. |
+| Ru internet segment, Russia-only services, VoWiFi (carrier calling), Google push (FCM) | IPv4 only | On | Resolves the preset's domains to IPv4 only: on a network without working IPv6, connections do not hang. Turn it off if your network has working IPv6. The box changes only the address family; Ru internet segment resolves its domains through its Yandex DNS group either way. |
 | FakeIP | DNS | On | Turns on substitute addresses; turning it off removes FakeIP without deleting the preset. |
 | FakeIP | Block HTTPS records | On | Answers HTTPS and SVCB DNS records with an empty response, and apps fall back to plain A and AAAA. |
 | FakeIP | IPv4 pool | `198.18.0.0/15` | The range substitute IPv4 addresses come from. Change it when the network already uses this range or excludes it from the tunnel. |
@@ -1171,10 +1211,11 @@ Fixed IP is the way to point a name at an address: `nas.home` → `192.168.1.10`
 or a site → the address of a server you trust. The DNS tab lists such a rule in
 the From routing rules group; its ✕ returns Answer to Default.
 
-**Force IPv4 (drop AAAA)** answers AAAA queries for the rule's domains
-locally, and traffic goes over IPv4. It needs no dedicated server and helps on
-networks with broken IPv6. With Fixed IP the box is inactive: the addresses
-already set the family.
+**IP version** sets which addresses the rule's domains resolve to: Not set
+(default), IPv4 only, IPv6 only, Prefer IPv4, Prefer IPv6. IPv4 only and IPv6
+only also answer DNS queries for the other version with an empty reply, so
+IPv4 only helps on networks with broken IPv6. It needs no dedicated server and
+a domain condition in the rule.
 
 **Block HTTPS/SVCB records** answers HTTPS and SVCB queries for the rule's
 domains with an empty response. Chrome and other browsers take the ECH key
@@ -1188,8 +1229,8 @@ for every site, add the **Block HTTPS/SVCB records** preset (Routing → Rules �
 Chrome, DoH in Firefox) ask past the tunnel's DNS and are not affected.
 
 **Resolve before routing** looks up the domain's address before the rule
-picks a route, so IP rules and the address family apply. **Strategy** sets
-the family (`ipv4_only` and others); by default it follows the DNS settings.
+picks a route, so IP rules apply; the address family is the rule's **IP
+version**.
 The collapsed **Advanced** block holds the DNS server for this lookup (auto —
 by the route), Disable cache, Disable optimistic cache, Rewrite TTL, Query
 timeout and Client subnet.
@@ -1582,6 +1623,7 @@ this service will see the node's exit IP.
 | Cloudflare trace (hostname) | `https://cloudflare.com/cdn-cgi/trace` — by name |
 | IP & location | `https://api.ip2location.io/` |
 | IP info | `https://ipinfo.io/json` |
+| IP & provider (ip.wtf) | `https://ip.wtf/` — asks for JSON |
 
 The **Run** button starts the request; the app waits 10 seconds for a
 response. The Response section shows the status code and time
@@ -1835,32 +1877,37 @@ running core.
 ## IPv6 in the tunnel is off; turn it on only if your network supports it
 
 The **Enable IPv6** setting gives the tunnel an IPv6 address. It is off by
-default, and the resolve strategies are set to `ipv4_only`. On a network where
+default. It does not decide which addresses a domain resolves to: the IP
+version settings below do that, and by default none of them forces a
+version. On a network where
 global IPv6 half-works, the device gets an address, but connections over it
 hang: sites with an IPv6 address stop opening while the VPN is on. If you are
 not sure IPv6 works on your network, leave the switch off.
+
+Turn it on only if you need IPv6. Even on a network with working IPv6, the
+connection may break because of a proxy protocol on the way: the server, or a
+node between you and it, may not let IPv6 through. The app cannot tell such a
+refusal from an address that is unreachable over the network, so the
+connection drops or a download stops halfway. One such case: WARP over MASQUE
+on HTTP/3 with Enable IPv6 on, where sites hang but open over HTTP/2 or IPv4.
+If sites hang or downloads break with the VPN on, turn **Enable IPv6** off and
+restart the VPN.
 
 IPv6 settings sit on several screens:
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|
-| **Enable IPv6** | VPN Settings → Core → TUN | Off | Gives the tunnel an IPv6 address. The main switch. |
+| **Enable IPv6** | VPN Settings → Core → TUN | Off | Gives the tunnel an IPv6 address. Off: an app may still get an IPv6 answer, but its connection does not go through the tunnel over IPv6. |
 | **IPv6 address** | VPN Settings → Core → TUN | `fdfe:dcba:9876::1/126` | The tunnel's IPv6 address. Applies only when Enable IPv6 is on. |
-| **Strategy** | Routing → DNS | `ipv4_only` | Which addresses to prefer in DNS resolution: `prefer_ipv4`, `prefer_ipv6`, `ipv4_only`, `ipv6_only`. |
-| **Resolve strategy** | Routing → Rules → Traffic Processing → Params | `ipv4_only` | Which addresses to prefer when routing rules resolve domains. You cannot turn the preset off, but you can change the value in it. |
-| **Force IPv4** | Routing → Rules → preset → Params, in presets that resolve domains | On | Resolves the preset's domains to IPv4 only. |
-| **Force IPv4 (drop AAAA)** | Your own rule's editor → Params → DNS section | Off | Answers IPv6 queries for the rule's domains with an empty response, and traffic goes over IPv4. |
+| **Strategy** | Routing → DNS | Not set | IP version of DNS answers for every domain at once. Not set: an app gets the address type it asked for. Values: `prefer_ipv4`, `prefer_ipv6`, `ipv4_only`, `ipv6_only`. |
+| **Resolve strategy** | Routing → Rules → Traffic Processing → Params | Not set | IP version when the core resolves a destination before routing. Not set: both IPv4 and IPv6, IPv4 tried first. You cannot turn the preset off, but you can change the value in it. |
+| **IPv4 only** | Routing → Rules → preset → Params: Ru internet segment, Russia-only services, VoWiFi (carrier calling), Google push (FCM) | On | Resolves the preset's domains to IPv4 only. |
+| **IP version** | Your own rule's editor → DNS tab | Not set | Which addresses the rule's domains resolve to; IPv4 only and IPv6 only answer queries for the other version with an empty reply. |
 
-Enable IPv6 keeps the strategies in sync by itself. Turn it on, and Strategy
-and Resolve strategy switch to `prefer_ipv4`: IPv6 is in use, IPv4 takes
-priority. Turn it off, and both return to `ipv4_only`. VPN Settings has no
-Resolve strategy: you change it by hand in the Traffic Processing preset (which
-cannot be turned off), and Strategy in Routing → DNS. `prefer_ipv6` suits a
-network with full IPv6.
-
-A user rule has its own resolve strategy: rule editor → DNS & Resolve →
-Resolve before routing → Strategy. By default the rule inherits Strategy
-from Routing → DNS.
+Enable IPv6 does not change the other settings: each IP version setting is
+set by hand, on its own screen. To limit one group of sites, use IPv4 only
+in its preset or IP version in your rule, not Strategy (Routing → DNS) or Resolve
+strategy, which apply to every domain at once.
 
 Order of enabling:
 
@@ -1869,9 +1916,10 @@ Order of enabling:
 3. Restart the VPN: Stop, then Start; re-saving is not enough. Android flushes
    its system DNS cache only when the tunnel restarts; otherwise old addresses
    keep coming back for a while.
-4. If sites start hanging, open Routing → Rules → preset → Params: enabled
-   presets with the **Force IPv4** checkbox keep their domains on IPv4. If you
-   need IPv6 for those domains, clear the checkbox; if not, leave it.
+4. If sites start hanging, turn **Enable IPv6** off again. If you need IPv6
+   for the domains of a direct preset (Ru internet segment and others), clear
+   its **IPv4 only** checkbox in Routing → Rules → preset → Params; if not,
+   leave it on.
 
 ---
 
@@ -3613,7 +3661,7 @@ The mode sits below the list:
 
 | Mode | What it does |
 |---|---|
-| **Merge with existing (recommended)** (default) | Adds what you don't have and keeps everything you do. Servers, chains, rules, directions, DNS servers and DNS rules from the file join yours; an entry you already have stays yours. New rules go after your own, so yours keep priority. A preset is on if it is on in either place. Tunnel apps: the app lists are joined, your mode stays unless it is Off. A setting you already have keeps your value; one you don't have comes from the file. Under each category the window shows `new: 3, already here: 12`. |
+| **Merge with existing (recommended)** (default) | Adds what you don't have and keeps everything you do. Servers, chains, rules, directions, DNS servers and DNS rules from the file join yours; an entry you already have stays yours. New rules go after your own, so yours keep priority. A preset is on if it is on in either place. Tunnel apps: the app lists are joined, your mode stays unless it is Off. A setting you already have keeps your value; one you don't have comes from the file. Under each category the window shows `new: 3, already here: 12`. Routing that was never changed on this phone (a new install: directions, rules, presets, DNS servers, Tunnel apps and the default outbound as installed) is taken from the file whole, as with Replace all: VPN ① gets the file's filter, a VPN ② removed in the file does not appear, presets off or removed in the file stay so. The window then shows `Not changed on this phone: taken from the file` under Routing. |
 | **Replace all (destructive)** | The file's contents replace the ticked categories entirely; unticked ones stay untouched. Before applying, the app asks Replace all data?; the replacement cannot be undone. Debug API settings missing from the file stay yours. |
 
 After import the app shows the summary: `Imported: 2 server lists,

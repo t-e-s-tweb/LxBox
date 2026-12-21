@@ -1,145 +1,171 @@
-# L×Box v2.27.0-rc.4
+# L×Box v2.27.0-rc.5
 
-**The fourth release candidate on core 1.15, on top of [v2.26.5](https://github.com/Leadaxe/LxBox/releases/tag/v2.26.5).**
+**The fifth release candidate on core 1.15, on top of [v2.26.6](https://github.com/Leadaxe/LxBox/releases/tag/v2.26.6).**
 
-What is new since [v2.27.0-rc.3](https://github.com/Leadaxe/LxBox/releases/tag/v2.27.0-rc.3):
+What is new since [v2.27.0-rc.4](https://github.com/Leadaxe/LxBox/releases/tag/v2.27.0-rc.4):
 
-- **A server picked in a group while the VPN is off is used when the VPN
-  starts.** In a group with manual choice the core itself remembers the
-  last server. A pick made with the VPN off (on the group screen, in the
-  group editor, or as a Direction's default server) reached only the app
-  settings: the screen showed the new server, and the VPN came up through
-  the old one. Now the app keeps the pick and hands it to the core right
-  after the start. The VPN service does it, so a start from the tile, on
-  boot or by an automation app works too, and so does a start after a
-  Workspaces slot switch or a backup restore.
-- **A server picked in a manual group is remembered after an app
-  restart.** Before, with the VPN off the pick was refused with «Could not
-  select this server», and with the VPN on it was not saved. With the VPN
-  off the group screen shows the server picked in settings, not the old
-  one.
-- **A start from the tile after a Workspaces slot switch no longer brings
-  the VPN up on the old settings.** The same for a start on boot or by an
-  automation app, and after a backup restore. The VPN does not start, and
-  a notification says «Settings were replaced. Open the app once — the VPN
-  starts then». Opening the app rebuilds the config and starts the VPN.
-- **The ⚠ marks of a config build do not disappear after an app
-  restart.**
-- **Usage statistics are checked and sent without the app window.** The
-  summary goes the way the tunnel really runs, not the way saved in
-  settings. A new install introduces itself to the server at once, without
-  waiting for the first whole day.
-- **Warnings on servers that go through a Direction left without
-  servers.** Each such server and the Direction itself say what happens to
-  the traffic: «blocked too» or «now directly». A Direction whose filter
-  selects no servers warns the same way.
-- **A tap on the right part of the traffic bar opens Statistics again.**
-  A tap on the up/down chips still switches volume and speed.
-- **Automation: an auto group's own switch is reported with the window
-  closed.** `ACTIVE_NODE_CHANGED` with `reason=urltest` and the Auto
-  switches counter work with the window closed and the screen off. A VPN
-  start or a core restart no longer sends this event. Tasker gets the auto
-  group's server at once when Auto is picked.
-- **Core sing-box-lx `v1.15.0-lx.1-rc.5`.** Tailscale between two devices
-  on the beta, and with the official Tailscale client 1.106 and newer,
-  brings the tunnel up again: clipboard, files, SSH and exit through a
-  peer failed after 25 seconds with «context deadline exceeded». Core
-  memory no longer grows on connections that one side has finished and the
-  other keeps open: such a connection is closed after 2 minutes without a
-  byte either way. An OpenVPN server whose inline certificate came from a
-  Windows file no longer fails the VPN start.
+- **Duplicate** for a server, a server in a folder and a subscription node
+  (**Duplicate to servers**); a taken server name gets the next number:
+  `NL` → `NL #2`, `NL #4` → `NL #5`.
+- **Rules move to another device as a link** (`lxbox://rules:…`): Export
+  rules... → **Copy as link**, Import rules... → **From link**.
+- **A config the core refuses no longer turns a working VPN off**: Reload
+  and the automatic restart switch the refused server off, as Start does.
+- **Traffic Processing**: **Fast fail for unsupported traffic** (an app moves
+  from IPv6 to IPv4 at once through a tunnel without IPv6) and **Allow moving
+  this rule**.
+- **DNS queries on Statistics → Conns**, **Path MTU in Diagnostics**, **Test
+  enabled only**, a balancer that keeps a whole site on one server, a rule or
+  a DNS server aimed at a server in a folder, ip.wtf among the checks.
+- TUN `Stack`: **`go`** (default) and `system`.
+- AmneziaWG MTU is no longer lowered to 1280; FakeIP IPv6 moved to
+  `2001:2::/48`; Path MTU no longer advises an MTU 8 bytes too high.
+- Merge onto a new phone, XHTTP headers, Profiler after Reload and the Conns
+  list are fixed.
+- **Core sing-box-lx `v1.15.0-lx.1-rc.8`** (rc.4 had rc.5): WARP answers right
+  after a return to Wi-Fi, Hysteria 2 / TUIC / Hysteria keep the order of UDP
+  packets, a site blocked by its domain no longer opens over QUIC.
 
-The lists below cover everything since v2.26.4, the stable v2.26.5 included.
+The lists below cover everything since v2.26.4, the stable v2.26.5 and v2.26.6
+included.
 
 This is a pre-release on GitHub; in Google Play it goes to Open testing. It is
 not offered to users of the stable release. It carries everything from
-v2.26.5 and moves the app to **core `v1.15.0-lx.1-rc.5`** on upstream
-sing-box 1.15: every L×Box core change up to `v1.14.9-lx.54` is carried over,
-the core has its own TCP/IP stack (gVisor is gone from it), and a VPN stop and
-start no longer leaves the previous core in memory. The 1.15 core is itself a
-pre-release. This beta was not run on an emulator or a phone before the
-release; see Known issues.
+v2.26.6 on **core `v1.15.0-lx.1-rc.8`** on upstream sing-box 1.15: every
+L×Box core change of the stable line is carried over, the core has its own
+TCP/IP stack (gVisor is gone from it), and a VPN stop and start no longer
+leaves the previous core in memory. The 1.15 core is itself a pre-release.
+The build was checked on an emulator: core rc.8, copying servers and folders,
+and the naming of copies and taken names.
 
-**Subscriptions and rule sets now update with the app window closed.**
-**When the core refuses a restart, the VPN stops and the main screen says
-why**, instead of staying on with no traffic. Folders get **Find & replace**,
-can be duplicated and can hold hop chains, an **AdGuard VPN diagnostics
-report** pasted whole becomes a server, a detour can go through a server of
-any folder, and an auto group is checked when the screen comes on.
+**Copy a server or a node with Duplicate, and send your rules as a link.**
+**A refused config no longer turns a working VPN off.** On top of that:
+DNS queries in Conns, Path MTU in Diagnostics, a fast refusal of IPv6
+through a tunnel without IPv6, and the 1.15 core up to `rc.8`.
 
-**Четвёртый релиз-кандидат на ядре 1.15 поверх [v2.26.5](https://github.com/Leadaxe/LxBox/releases/tag/v2.26.5).**
+**Пятый релиз-кандидат на ядре 1.15 поверх [v2.26.6](https://github.com/Leadaxe/LxBox/releases/tag/v2.26.6).**
 
-Что нового после [v2.27.0-rc.3](https://github.com/Leadaxe/LxBox/releases/tag/v2.27.0-rc.3):
+Что нового после [v2.27.0-rc.4](https://github.com/Leadaxe/LxBox/releases/tag/v2.27.0-rc.4):
 
-- **Сервер, выбранный в группе при выключенном VPN, применяется при
-  запуске.** У группы с ручным выбором последний сервер помнит само ядро.
-  Выбор при выключенном VPN (на экране группы, в редакторе группы или как
-  сервер по умолчанию у Направления) попадал только в настройки
-  приложения: экран показывал новый сервер, а VPN включался через старый.
-  Теперь приложение запоминает выбор и передаёт его ядру сразу после
-  запуска. Передаёт служба VPN, поэтому это работает и при запуске
-  плиткой, при загрузке телефона и из приложения автоматизации, а также
-  после смены набора настроек Workspaces или восстановления копии.
-- **Сервер, выбранный в ручной группе, запоминается после перезапуска
-  приложения.** Раньше при выключенном VPN выбор отклонялся с «Could not
-  select this server», а при включённом не сохранялся. При выключенном
-  VPN экран группы показывает сервер, выбранный в настройках, а не старый.
-- **Запуск плиткой после смены набора настроек больше не поднимает VPN на
-  старых настройках.** То же при запуске при загрузке телефона и из
-  приложения автоматизации, и после восстановления копии. VPN не
-  включается, уведомление говорит «Настройки заменены. Откройте приложение
-  один раз — после этого VPN запустится». При открытии приложение
-  пересобирает конфиг и включает VPN.
-- **Отметки ⚠ после сборки конфига не пропадают после перезапуска
-  приложения.**
-- **Статистика проверяется и отправляется без открытого окна.** Сводка
-  уходит тем путём, которым на деле работает туннель, а не тем, что
-  сохранён в настройках. Новая установка представляется серверу сразу, не
-  дожидаясь первого полного дня.
-- **Предупреждения у серверов, которые ходят через опустевшее
-  направление.** У каждого такого сервера и у самого Направления сказано,
-  что будет с трафиком: «blocked too» или «now directly». Направление,
-  фильтр которого не выбрал ни одного сервера, предупреждает так же.
-- **Нажатие на правую часть полосы трафика снова открывает статистику.**
-  Нажатие на значки отдачи и загрузки по-прежнему переключает объём и
-  скорость.
-- **Автоматизация: о смене сервера автогруппой сообщается и при закрытом
-  окне.** `ACTIVE_NODE_CHANGED` с `reason=urltest` и счётчик Auto switches
-  работают при закрытом окне и выключенном экране. Включение VPN и
-  перезапуск ядра это событие больше не шлют. Tasker сразу получает сервер
-  автогруппы, когда выбран Auto.
-- **Ядро sing-box-lx `v1.15.0-lx.1-rc.5`.** Tailscale между двумя
-  устройствами на бете и с официальным клиентом Tailscale 1.106 и новее
-  снова поднимает туннель: буфер обмена, файлы, SSH и выход через соседа
-  обрывались через 25 секунд с «context deadline exceeded». Память ядра
-  больше не растёт на соединениях, которые одна сторона закончила, а
-  другая держит открытыми: такое соединение закрывается через 2 минуты
-  без единого байта в обе стороны. Сервер OpenVPN со встроенным
-  сертификатом из файла Windows больше не срывает включение VPN.
+- **Duplicate** для сервера, сервера в папке и узла подписки (**Duplicate to
+  servers**); занятое имя сервера получает следующий номер: `NL` → `NL #2`,
+  `NL #4` → `NL #5`.
+- **Правила переносятся на другое устройство ссылкой** (`lxbox://rules:…`):
+  Export rules... → **Copy as link**, Import rules... → **From link**.
+- **Конфиг, который не принимает ядро, больше не выключает работающий VPN**:
+  Reload и автоперезапуск выключают отвергнутый сервер, как Start.
+- **Traffic Processing**: **Fast fail for unsupported traffic** (приложение
+  сразу переходит с IPv6 на IPv4 через туннель без IPv6) и **Allow moving this
+  rule**.
+- **DNS-запросы в Statistics → Conns**, **Path MTU в Diagnostics**, **Test
+  enabled only**, балансировщик держит весь сайт на одном сервере, правило и
+  DNS-сервер можно вести на сервер в папке, ip.wtf среди проверок.
+- TUN `Stack`: **`go`** (по умолчанию) и `system`.
+- MTU AmneziaWG больше не урезается до 1280; IPv6 у FakeIP переехал в
+  `2001:2::/48`; Path MTU больше не советует MTU на 8 байт выше нужного.
+- Исправлены Merge на новом телефоне, заголовки XHTTP, Profiler после Reload
+  и список Conns.
+- **Ядро sing-box-lx `v1.15.0-lx.1-rc.8`** (было rc.5): WARP отвечает сразу
+  после возврата на Wi-Fi, Hysteria 2 / TUIC / Hysteria не переставляют
+  UDP-пакеты, сайт, запрещённый по домену, больше не открывается по QUIC.
 
-Списки ниже охватывают всё после v2.26.4, включая стабильную v2.26.5.
+Списки ниже — всё после v2.26.4, включая стабильные v2.26.5 и v2.26.6.
 
-На GitHub это pre-release; в Google Play он уходит в открытое тестирование.
-Пользователям стабильной версии не предлагается. В нём всё из v2.26.5
-и переход на **ядро `v1.15.0-lx.1-rc.5`** на апстримном sing-box
-1.15: все доработки ядра L×Box по `v1.14.9-lx.54` перенесены, у ядра
-собственный стек TCP/IP (gVisor из него убран), а остановка и запуск VPN
-больше не оставляют прошлое ядро в памяти. Ядро 1.15 само пока
-пре-релиз. Эта бета перед выпуском не проходила проверку на эмуляторе и
-телефоне; см. «Известные проблемы».
+Это пре-релиз на GitHub; в Google Play он идёт в открытое тестирование и не
+предлагается пользователям стабильной версии. В нём всё из v2.26.6 на **ядре
+`v1.15.0-lx.1-rc.8`** на апстримном sing-box 1.15: все изменения ядра L×Box
+стабильной линии перенесены, у ядра собственный стек TCP/IP (gVisor из него
+убран), а остановка и запуск VPN больше не оставляют прежнее ядро в памяти.
+Ядро 1.15 само пока пре-релиз. Сборка прошла проверку на эмуляторе: ядро
+rc.8, копирование серверов и папок, имена копий и занятые имена.
 
-**Подписки и наборы правил теперь обновляются и при закрытом окне
-приложения.** **Если ядро отказало при перезапуске, VPN останавливается, а
-главный экран говорит почему**, вместо того чтобы оставаться включённым без
-трафика. У папок появились **Find & replace**, копия и цепочки внутри, **отчёт
-диагностики AdGuard VPN**, вставленный целиком, становится сервером, detour
-можно вести через сервер любой папки, а авто-группа проверяется при включении
-экрана.
+**Копируйте сервер или узел через Duplicate и отправляйте правила ссылкой.**
+**Отвергнутый конфиг больше не выключает работающий VPN.** А ещё: DNS-запросы
+в Conns, Path MTU в Diagnostics, быстрый отказ IPv6 через туннель без IPv6 и
+ядро 1.15 до `rc.8`.
 
 <details open>
 <summary><h2>🇬🇧 English</h2></summary>
 
 ## ✨ New
+
+- **Duplicate a server.** Long press on a standalone server on the Servers
+  screen, or on a server on the folder screen, gives **Duplicate**. The copy
+  appears right below the original, turned off, named `NL #2` (`NL #3` if that
+  is taken). On the subscription screen a node's long-press menu has
+  **Duplicate to servers**: the copy becomes a standalone server right below
+  the subscription, made from the node's link, and later updates of the
+  subscription do not change it. Turn a copy on when it is ready: then it joins
+  every Direction and group next to the original.
+
+- **Rules move to another device as a link.** Routing → Rules → ⋮ → **Export
+  rules...** has **Copy as link** next to the file: the rules you pick and the
+  DNS servers they use go into one `lxbox://rules:…` link of up to 4000
+  characters, short enough for a chat message. **Import rules...** asks **From
+  file** or **From link**; the link field also takes the `https://` address of
+  a rules file. A tap on such a link in a browser or a messenger opens L×Box.
+  Nothing changes before you confirm: the preview lists the rules with
+  checkboxes, what does not come in and why, and what is adjusted. A rule whose
+  name you already have comes in as `X #2` instead of being skipped. A rule
+  whose target does not exist here goes to `vpn-1` and comes turned off.
+  Presets are not transferred. The desktop launcher reads the same files and
+  links.
+
+- **A rule and a DNS server can go to a server in a folder.** The target
+  list gets a collapsed branch for every folder that is on, after Servers, as
+  in the Detour server list. The rule follows the server when it is renamed or
+  moved and when the folder prefix changes; deleting the server or the folder
+  asks for another target. A standalone server renamed while it is off no
+  longer loses its rules. Subscription servers are still not offered.
+
+- **DNS queries on Statistics → Conns.** Two buttons above the list,
+  Connections and DNS, choose what it shows. With DNS on, each query has its
+  app, name, answer or failure reason (NXDOMAIN, SERVFAIL and so on) and
+  server. DNS is off when the tab opens.
+
+- **Traffic Processing: Fast fail for unsupported traffic and Allow moving
+  this rule.** **Fast fail for unsupported traffic** (on) refuses a
+  connection at once when the selected tunnel cannot carry it, for example
+  IPv6 through a server without IPv6: the app moves to IPv4 in a fraction of
+  a second instead of hanging on a dead connection. **Allow moving this rule**
+  (off, for advanced users) lets you drag Traffic Processing in the rules
+  list; rules placed above it run before sniffing and DNS hijacking. Turned
+  off again, the rule returns to the top. The line under a preset in the
+  Routing list names its changed settings as its window does: `Allow moving
+  this rule: on`, not `move_enabled: true`.
+
+- **A balancer keeps a whole site on one server.** The domain chip of a
+  balancer group now goes by the site, so `auth.example.com` and
+  `api.example.com` use the same server as `example.com`. The tick
+  **+ no domain → by app, no app → by address** under the chips (on by
+  default) adds the fallbacks. A new group starts with the app and domain
+  chips. A group saved before shows the domain chip without the tick and goes
+  by site after its next save.
+
+- **Test enabled only** in the test menu of a subscription and of a folder.
+  It tests only the servers that are on; the ones that are off get no result.
+  It works without a previous test.
+
+- **A Direction set to another Direction shows what is selected in it.**
+  With the VPN on, the main screen reads like `vpn-3 → Direct`. The chain
+  editor names a Direction by its title, for example `VPN masque · vpn-5`.
+
+- **Path MTU in Diagnostics.** Menu → Diagnostics has a Path MTU tab with the
+  same block as on the `direct` node. The gear in the block header opens
+  **Upper limit**: empty — the search goes up to the interface MTU as before;
+  a number from 576 to 9000 probes sizes up to that value, above the interface
+  MTU too. The setting is not stored. A result that reached the interface MTU
+  says so: `The limit is the interface MTU (1500), it is set by the network,
+  not by L×Box`.
+
+- **ip.wtf among the ready checks** of a server and of URL check. It shows
+  the exit address with its country, city and provider, so the exit can be
+  compared with IP info.
+
+- **A subscription row on the Servers screen shows its quota and expiry** on
+  a second line, in the same words as the subscription screen: `12.30 GB /
+  50.00 GB used`, `18 days left` or `Expired`. With no data from the provider
+  there is no line.
 
 - **Usage statistics, if you agree to share them.** App Settings → General
   → Usage statistics has **Share usage statistics** and **Send only through
@@ -251,36 +277,32 @@ any folder, and an auto group is checked when the screen comes on.
   On the auto group screen a small spinner turns next to **Checking…** in the
   **Next check** row while the check runs.
 
-- **Core sing-box-lx `v1.15.0-lx.1-rc.5`, on upstream sing-box 1.15.**
-  The new upstream line (sing-box `1.15.0-beta.1`) with every L×Box core
-  change up to `v1.14.9-lx.54`. The core's TUN, WireGuard, Tailscale,
-  OpenVPN and OpenConnect run on its own TCP/IP stack; gVisor is gone. A VPN
-  stop and start no longer leaves the previous core in memory: on an
-  emulator five Stop → Start cycles added 13 MB, almost all on the first
-  (v2.26.5: 36 MB, growing on every cycle). Config checks with an
-  OpenConnect node no longer pile up memory either: after the first round
-  the VPN process stays flat. Carried over from `lx.54`:
-  A MASQUE node whose server never answers CONNECT-IP fails after 15 s
-  instead of hanging, so its group can switch. A DNS query over UDP is no
-  longer lost when a neighbour query resets the shared connection — most
-  often the first A + AAAA pair on a fresh transport. The v2ray HTTP/2 and
-  gRPC lite transports no longer leak on a failed dial.
-  Closing a Tailscale node on VPN stop or reload can no longer hang inside
-  the core (it was seen on routers, with many open connections on the node).
-  A WireGuard or AWG node whose path died while traffic kept going through it
-  reconnects from a new port in about 15 seconds; before, it could stay dead
-  until the traffic stopped. UDP sessions that come in from the tailnet close
-  after 5 minutes of silence (or the node's `udp_timeout`) instead of living
-  until the VPN stops.
-  New in `rc.5`:
-  Tailscale between two devices
-  on the beta, and with the official Tailscale client 1.106 and newer,
-  brings the tunnel up again: clipboard, files, SSH and exit through a
-  peer failed after 25 seconds with «context deadline exceeded». Core
-  memory no longer grows on connections that one side has finished and the
-  other keeps open: such a connection is closed after 2 minutes without a
-  byte either way. An OpenVPN server whose inline certificate came from a
-  Windows file no longer fails the VPN start.
+- **Core sing-box-lx `v1.15.0-lx.1-rc.8`, on upstream sing-box 1.15.**
+  The new upstream line (now sing-box `1.15.0-beta.4`) with every L×Box core
+  change of the stable line. The core's TUN, WireGuard, Tailscale, OpenVPN
+  and OpenConnect run on its own TCP/IP stack; gVisor is gone. A VPN stop and
+  start no longer leaves the previous core in memory: on an emulator five
+  Stop → Start cycles added 13 MB, almost all on the first (v2.26.5: 36 MB,
+  growing on every cycle). Config checks with an OpenConnect node no longer
+  pile up memory either. Tailscale between two devices on the beta, and with
+  the official Tailscale client 1.106 and newer, brings the tunnel up again.
+  Connections that one side has finished and the other keeps open are closed
+  after 2 minutes without a byte either way. An OpenVPN server whose inline
+  certificate came from a Windows file no longer fails the VPN start.
+  New in `rc.6`–`rc.8`:
+  WARP over WireGuard answers within a fraction of a second after the phone
+  changes its address, for example on a return to Wi-Fi, instead of staying
+  silent for 15–20 seconds. Hysteria 2, TUIC and Hysteria keep the order of
+  incoming UDP packets. A delay check trusts a root certificate set in the
+  config. A site blocked by a `reject` rule on its domain no longer opens when
+  the browser repeats the attempt over QUIC. A tunnel without IPv6 can refuse
+  an IPv6 connection at once (the Fast fail switch above). The balancer can
+  keep a whole site on one server (the domain chip above). A server on the
+  way can no longer crash the core with a crafted compressed certificate.
+  MASQUE in `auto` mode no longer gets stuck on HTTP/2, and XHTTP headers from
+  the server settings match regardless of letter case. The core reads a few
+  settings more strictly; L×Box repairs them in the config (see «A rule the
+  core would refuse is fixed by the build»).
 
 - **A REALITY node with an ML-DSA-65 key says the extra check is not done.**
   A share link with `pqv` or an Xray config with `mldsa65Verify` now gives the
@@ -298,6 +320,89 @@ any folder, and an auto group is checked when the screen comes on.
 
 ## 🔄 Changed
 
+- **Every server has its own name, and a taken name gets the next number.**
+  Saving a server under a name another of your servers already has, in any
+  folder and even when it is off, opens a window that shows who has it and
+  offers a free one, such as `NL #2`. A server you add, paste, move or bring
+  in from a backup gets a free name by itself, and the rules, links and DNS
+  servers that use it follow; so does a server whose name a new folder prefix
+  makes taken. The next number is counted on: `NL` becomes `NL #2`, `NL #4`
+  becomes `NL #5` (older versions wrote `NL-2`). Repeated names inside one
+  subscription get the same numbers on its next update, and the subscription
+  screen shows and copies each such node under that name (`QX #2`); a copy
+  made later skips it and is `QX #3`. A rule imported under a taken name comes
+  in as `X #2` instead of being skipped.
+
+- **Duplicate… of a folder asks for the copy's name and Tag prefix.** Both
+  are filled in the same way (`Home` → `Home #2`, `Home #4` → `Home #5`) and
+  both can be edited. With its own prefix the copy's servers keep their names.
+
+- **A config the core refuses no longer turns a working VPN off.** Before a
+  restart (Reload, Auto-restart VPN on settings change, a subscription set to
+  reload after its update, a tap on the button after a change) the core
+  checks the new config. If it refuses a server, that server is switched off
+  the way Start does it while the VPN keeps working, and then the new config
+  is applied; the banner names the servers: `The core rejected it, so it was
+  turned off to apply the new settings: …`. A refusal that is not about a
+  server leaves the VPN on the settings it runs and shows `Reload failed: …`.
+  An automatic update with the app window closed is not covered: there the VPN
+  stops with the reason, as before.
+
+- **A rule the core would refuse is fixed by the build.** This core refuses a
+  config where a `reject` or `route-options` rule has a key its action does not
+  take; before, such a key was ignored. Rules written as Raw JSON can have
+  one. The build now removes the key, and the warning names the rule. A rule
+  that loses its only condition this way is left out, so it never catches all
+  traffic. On this core the build also
+  repairs two more things the core refuses: a server or a DNS server with
+  both TLS fragment methods on keeps only `record_fragment`, and the protocol
+  `tailscale` in a rule is written as `tailscale-disco`, its new name.
+
+- **Find & replace in a folder looks and works like subscription Filters.**
+  The tab is now a list of rules, each opened in the same editor as a
+  subscription rule: several conditions joined by AND / OR, Not and
+  Case-sensitive, **Set whole value** or **Substitute part** for Replace.
+  Several rules run in one Apply, top to bottom. A rule with no value acts on
+  every server of the folder. The rules still run once and are not kept. The
+  Path fields of the rule editor, in a folder and in a subscription, suggest
+  the paths of the servers.
+
+- **The MTU of an AmneziaWG server is no longer lowered.** A value from a
+  link, a `.conf`, a `vpn://` profile or a subscription used to be replaced
+  with 1280. Now it is used as written, for saved servers too; above 1360 the
+  server gets a warning. A server without an MTU gets 1360 instead of 1280.
+  Plain WireGuard and the WARP servers the app creates are not affected.
+  **If an AmneziaWG server connects but no data goes through after the
+  update, set its MTU to 1360, and if that does not help, to 1280.**
+
+- **FakeIP hands out IPv6 addresses from `2001:2::/48`** instead of
+  `fc00::/18`. Chrome and Edge treat `fc00::` addresses as a local network and
+  blocked a site's images and scripts when the page came over a fake IPv4
+  address and the rest over a fake IPv6 one. A range typed by hand stays; the
+  core forgets the old fake addresses once.
+
+- **A backup with a value this version does not know is restored without
+  it.** Such a value used to go into the settings and then into the core
+  config. Now the current value stays, or the default if there is none, and
+  the rest of the backup is applied; the same goes for a desktop transfer
+  file. An empty value no longer keeps the VPN from starting. The restore
+  summary says `3 settings not applied` instead of `3 unknown keys skipped`.
+  The summary after importing a desktop transfer file names what was
+  imported, for example `Imported. Servers: 3, folders: 1`, instead of
+  `Imported 0 rules and 4 settings`; importing the same file again says that
+  nothing has changed. A long summary stays on screen for 10 seconds.
+
+- **Debug API checks requests strictly.** A body field that would not be
+  applied, a field of another record kind or of another request, and a value
+  outside a fixed list are answered with 400 that names them, and nothing is
+  written; before, a typo was lost under a success answer and could erase
+  stored groups or order. `PATCH /subs/{id}` takes `raw`, the server's own
+  text, saved as on the Source tab. A server used by a rule, the default route
+  or a DNS server is not deleted without `?target=` (409 with the
+  references). A save under a taken name gets 409 with a `suggested` free
+  name. `POST /backup/import` answers again before the restart.
+  `POST /action/pathmtu` takes `limit=`.
+
 - **A server name you set yourself is kept exactly as written.** The default
   emoji (⚡, 🏠, 🚀 and so on) is added only to a name the app makes up: a
   link with no name after `#`, a JSON node with no `tag`, a `vpn://` key with
@@ -306,9 +411,9 @@ any folder, and an auto group is checked when the screen comes on.
   HTTP, Tailscale and OpenConnect forms open with the default name and its
   emoji already in the Tag field. Servers added before keep their names.
 
-- **The app no longer forces the IP version.** Enable IPv6 is on by
-  default and only gives the tunnel an IPv6 address, so IPv6 traffic can go
-  through WARP even when your own network has no IPv6. The DNS strategy and
+- **The app no longer forces the IP version.** Enable IPv6 stays off by
+  default; turned on, it only gives the tunnel an IPv6 address, so IPv6 traffic
+  can go through WARP even when your own network has no IPv6. The DNS strategy and
   the Resolve strategy of Traffic Processing are «Not set» by default: an app
   gets the address type it asked for. «IPv4 only» moved into the presets
   that send traffic direct (Russian domains & IPs, Russia-only services, VoWiFi, Google push),
@@ -328,9 +433,13 @@ any folder, and an auto group is checked when the screen comes on.
   rule and delete the old ones.
 
 - **Settings that work differently on core 1.15.**
-  TUN `Stack`: `system` works as before, while `gvisor` and `mixed` both run
-  the core's own stack. WireGuard `Datagrams per read` has no effect on this
-  core. `MTU-sized send buffers` is now off by default, as the core's own
+  TUN `Stack`: `go` (default) and `system`. On this core `gvisor` and
+  `mixed` already ran the core's own stack, and its name is `go`. A saved
+  `gvisor` or `mixed` shows as `go`, a saved `system` stays; who never
+  changed Stack moves from `system` to `go`. In a backup and in the desktop
+  transfer file `go` is written as `gvisor`, so L×Box 2.26 and the launcher
+  can still use the file. WireGuard `Datagrams per read` has no effect on
+  this core. `MTU-sized send buffers` is now off by default, as the core's own
   default; On writes it to the config. The hints say so.
 
 - **An automatic update says what it changed.**
@@ -357,6 +466,59 @@ any folder, and an auto group is checked when the screen comes on.
   time the subscription's servers are loaded.
 
 ## 🐛 Fixed
+
+- **Settings imported with Merge onto a new phone no longer keep the factory
+  VPN ① and VPN ②.** The filter of VPN ① from the file was lost, a VPN ②
+  removed on the old phone appeared, presets turned off or removed there came
+  back. Routing never changed on this phone is now taken from the file whole,
+  and the import window says `Not changed on this phone: taken from the file`
+  under Routing. A preset that both the phone and the file have keeps its
+  state on the phone, on or off, with its settings.
+
+- **Closed connections leave the Conns list after 30 seconds.** Without new
+  traffic they used to stay for minutes, and could come back after being
+  removed.
+
+- **Profiler keeps recording after Reload.** After Reload with the VPN on,
+  the recording looked active but got no new events until it was switched
+  off and on; the connection list in Statistics had the same break. The
+  Profiler also no longer records one connection twice: its traffic was
+  counted twice in the domain and IP lists, and Statistics could show a live
+  connection as closed.
+
+- **Path MTU and the MTU it recommends are no longer too high.** The ping
+  packets were 8 bytes smaller than the size shown next to them, so the
+  result and the recommended WireGuard / AWG and MASQUE MTU were 8 bytes too
+  high. The MASQUE recommendation also left out the headers of the outer
+  packet: now it is Path MTU − 79 (− 99 for an IPv6 target) instead of − 51.
+  A tunnel with such an MTU connects and small requests pass, but HTTPS pages
+  can hang. **If you set a server's MTU from this measurement, measure
+  again.**
+
+- **XHTTP headers are no longer lost on import.** The `headers` block of an
+  XHTTP server from Xray JSON or from a link was dropped, and a server or CDN
+  that expects its own header did not answer. Now the headers reach the core
+  and stay in the link when you share the server. A Trojan link reads all
+  XHTTP settings from `extra`, as VLESS and VMess links do; values in `extra`
+  with `+` or `%` are no longer changed.
+
+- **Copy server + detour keeps the chain.** Each copied hop points its
+  detour at the next one; before, the pasted servers lost the chain.
+
+- **OpenConnect sign-in form: no false note about a saved password.** The
+  form said the password saved in the server settings was probably wrong even
+  when no password was saved. Enter in Username now goes to Password.
+
+- **The rule editor fits a narrow screen.** The comparison list no longer
+  runs out of its box, and the Path field keeps the typed path on Done
+  instead of taking the first suggestion.
+
+- **The log no longer marks the app's own lines from the VPN service as core
+  lines**, such as `[vpn] …`.
+
+- **The "Config changed" banner no longer goes by an old config after a slow
+  Reload.** When the core took longer than about six seconds to restart, the
+  app kept the previous config as the running one.
 
 - **A server picked in a group while the VPN is off is used when the VPN
   starts.** In a group with manual choice the core itself remembers the
@@ -554,13 +716,6 @@ any folder, and an auto group is checked when the screen comes on.
 
 ## ⚠️ Known issues
 
-- This beta was not run on an emulator or a phone before the release; the
-  core `v1.15.0-lx.1-rc.5` was checked by tests and on a router stand.
-  Tailscale between devices is left to the beta testers.
-- A connection whose app does not read the data already sent to it for
-  longer than about 77 seconds (a paused download, a sleeping device, a
-  Wi-Fi change) can be dropped or lose the rest of the data. This is a
-  limit of the core's TCP stack on the 1.15 line.
 - A connection that one side has finished and the other keeps open without
   a single byte for 2 minutes is now closed by the core. A request that
   waits for its answer longer than that after closing its own side breaks.
@@ -583,6 +738,84 @@ any folder, and an auto group is checked when the screen comes on.
 <summary><h2>🇷🇺 Русский</h2></summary>
 
 ## ✨ Новое
+
+- **Копия сервера.** Долгое нажатие на одиночный сервер на экране Servers
+  или на сервер на экране папки — **Duplicate**. Копия появляется сразу под
+  оригиналом, выключенной, с именем `NL #2` (`NL #3`, если оно занято). На
+  экране подписки в меню долгого нажатия на узел — **Duplicate to servers**:
+  копия становится одиночным сервером сразу под подпиской, собранным из
+  ссылки узла, и следующие обновления подписки её не меняют. Включите копию,
+  когда она готова: тогда она войдёт во все Направления и группы рядом с
+  оригиналом.
+
+- **Правила переносятся на другое устройство ссылкой.** Routing → Rules → ⋮
+  → **Export rules...**: рядом с файлом — **Copy as link**, выбранные
+  правила и DNS-серверы, которыми они пользуются, укладываются в одну ссылку
+  `lxbox://rules:…` до 4000 знаков — её можно отправить в чат. **Import
+  rules...** спрашивает **From file** или **From link**; поле ссылки
+  принимает и адрес `https://` файла правил. Нажатие на такую ссылку в
+  браузере или мессенджере открывает L×Box. До подтверждения ничего не
+  меняется: предпросмотр показывает правила с галочками, что не войдёт и
+  почему, что будет поправлено. Правило, имя которого у вас уже есть,
+  приходит как `X #2`, а не пропускается. Правило, цели которого здесь нет,
+  ведёт в `vpn-1` и приходит выключенным. Пресеты не переносятся. Десктопный
+  лаунчер читает те же файлы и ссылки.
+
+- **Правило и DNS-сервер можно направить на сервер в папке.** В списке цели
+  после Servers у каждой включённой папки своя свёрнутая ветка, как в выборе
+  Detour server. Правило идёт за сервером при переименовании, переносе и
+  смене префикса папки; удаление сервера или папки спрашивает другую цель.
+  Одиночный сервер, переименованный выключенным, больше не теряет свои
+  правила. Серверов подписок в списке по-прежнему нет.
+
+- **DNS-запросы в Statistics → Conns.** Две кнопки над списком,
+  Connections и DNS, выбирают, что показывать. С включённой DNS у каждого
+  запроса видны приложение, имя, ответ или причина сбоя (NXDOMAIN, SERVFAIL
+  и т. п.) и сервер. При открытии вкладки DNS выключена.
+
+- **Traffic Processing: Fast fail for unsupported traffic и Allow moving
+  this rule.** **Fast fail for unsupported traffic** (вкл.) сразу отказывает
+  соединению, которое выбранный туннель не может провести, например IPv6
+  через сервер без IPv6: приложение за доли секунды переходит на IPv4, а не
+  висит на мёртвом соединении. **Allow moving this rule** (выкл., для
+  опытных пользователей) позволяет перетаскивать Traffic Processing в списке
+  правил; правила выше него выполняются до анализа трафика и перехвата DNS.
+  Если настройку выключить, правило возвращается наверх. Строка под пресетом
+  в списке Routing называет изменённые настройки так же, как его окно:
+  `Allow moving this rule: on`, а не `move_enabled: true`.
+
+- **Балансировщик держит весь сайт на одном сервере.** Чип домена у группы
+  с балансировкой теперь работает по сайту: `auth.example.com` и
+  `api.example.com` идут через тот же сервер, что `example.com`. Галочка
+  **+ no domain → by app, no app → by address** под чипами (по умолчанию
+  включена) добавляет запасные варианты. Новая группа начинается с чипов
+  приложения и домена. Группа, сохранённая раньше, показывает чип домена без
+  галочки и переходит на сайт при следующем сохранении.
+
+- **Test enabled only** в меню проверки подписки и папки. Проверяет только
+  включённые серверы, у выключенных результата нет. Работает и без прошлой
+  проверки.
+
+- **Направление, выбранное в другом Направлении, показывает свой выбор.**
+  При включённом VPN главный экран пишет, например, `vpn-3 → Direct`.
+  Редактор цепочки называет Направление его названием, например
+  `VPN masque · vpn-5`.
+
+- **Path MTU в Diagnostics.** В меню → Diagnostics появилась вкладка Path
+  MTU с тем же блоком, что у узла `direct`. Шестерёнка в заголовке блока
+  открывает **Upper limit**: пусто — поиск идёт до MTU интерфейса, как
+  раньше; число от 576 до 9000 — пробуются размеры до него, в том числе
+  выше MTU интерфейса. Настройка не сохраняется. Итог, дошедший до MTU
+  интерфейса, говорит об этом: `The limit is the interface MTU (1500), it
+  is set by the network, not by L×Box`.
+
+- **ip.wtf среди готовых проверок** сервера и URL check. Показывает адрес
+  выхода, страну, город и провайдера — выход можно сверить с IP info.
+
+- **Строка подписки на экране Servers показывает трафик и срок** второй
+  строкой, теми же словами, что экран подписки: `12.30 GB / 50.00 GB used`,
+  `18 days left` или `Expired`. Если провайдер этих данных не даёт, строки
+  нет.
 
 - **Статистика использования, если вы согласны ею делиться.** App Settings
   → General → Usage statistics: **Share usage statistics** и **Send only
@@ -693,36 +926,32 @@ any folder, and an auto group is checked when the screen comes on.
   На экране авто-группы рядом с **Checking…** в строке **Next check**
   крутится маленький кружок, пока идёт проверка.
 
-- **Ядро sing-box-lx `v1.15.0-lx.1-rc.5` на апстримном sing-box 1.15.**
-  Новая линия апстрима (sing-box `1.15.0-beta.1`) со всеми доработками
-  ядра L×Box по `v1.14.9-lx.54`. TUN, WireGuard, Tailscale, OpenVPN и
-  OpenConnect в ядре работают на его собственном стеке TCP/IP, gVisor убран.
-  Остановка и запуск VPN больше не оставляют прошлое ядро в памяти: на
+- **Ядро sing-box-lx `v1.15.0-lx.1-rc.8` на апстримном sing-box 1.15.**
+  Новая линия апстрима (теперь sing-box `1.15.0-beta.4`) со всеми
+  изменениями ядра L×Box стабильной линии. TUN, WireGuard, Tailscale, OpenVPN
+  и OpenConnect работают на собственном стеке TCP/IP ядра; gVisor убран.
+  Остановка и запуск VPN больше не оставляют прежнее ядро в памяти: на
   эмуляторе пять циклов Stop → Start добавили 13 МБ, почти всё на первом
-  (v2.26.5: 36 МБ, рост на каждом цикле). Проверки конфига с узлом
-  OpenConnect тоже больше не копят память: после первой серии процесс VPN
-  держится ровно. Перенесено из `lx.54`:
-  Узел MASQUE, чей сервер не отвечает на CONNECT-IP, через 15 с выдаёт
-  ошибку, а не виснет, и группа может переключиться. DNS-запрос по UDP
-  больше не теряется, когда соседний запрос сбрасывает общее соединение, —
-  чаще всего первая пара A + AAAA на свежем транспорте. Транспорты v2ray
-  HTTP/2 и gRPC lite больше не текут при неудачном соединении.
-  Закрытие узла Tailscale при остановке и перезапуске VPN больше не может
-  зависнуть в ядре (это видели на роутерах, при многих открытых соединениях
-  на узле). Узел WireGuard или AWG, у которого умер путь, пока через него шёл
-  трафик, переподключается с нового порта примерно за 15 секунд; раньше мог
-  оставаться мёртвым, пока трафик не прекратится. UDP-сессии, пришедшие из
-  tailnet, закрываются после 5 минут тишины (или `udp_timeout` узла), а не
-  живут до остановки VPN.
-  Новое в `rc.5`:
-  Tailscale между двумя
-  устройствами на бете и с официальным клиентом Tailscale 1.106 и новее
-  снова поднимает туннель: буфер обмена, файлы, SSH и выход через соседа
-  обрывались через 25 секунд с «context deadline exceeded». Память ядра
-  больше не растёт на соединениях, которые одна сторона закончила, а
-  другая держит открытыми: такое соединение закрывается через 2 минуты
-  без единого байта в обе стороны. Сервер OpenVPN со встроенным
-  сертификатом из файла Windows больше не срывает включение VPN.
+  (v2.26.5: 36 МБ и рост на каждом цикле). Проверки конфига с узлом
+  OpenConnect тоже больше не копят память. Tailscale между двумя устройствами
+  на бете, а также с официальным клиентом Tailscale 1.106 и новее снова
+  поднимает туннель. Соединения, которые одна сторона закончила, а другая
+  держит открытыми, закрываются через 2 минуты без единого байта в обе
+  стороны. Сервер OpenVPN со встроенным сертификатом из файла Windows больше
+  не срывает включение VPN.
+  Новое в `rc.6`–`rc.8`:
+  WARP через WireGuard отвечает за доли секунды после смены адреса телефона,
+  например при возврате на Wi-Fi, а не молчит 15–20 секунд. Hysteria 2, TUIC
+  и Hysteria не переставляют входящие UDP-пакеты. Проверка задержки доверяет
+  корневому сертификату из конфига. Сайт, запрещённый правилом `reject` по
+  домену, больше не открывается, когда браузер повторяет попытку по QUIC.
+  Туннель без IPv6 может сразу отказать IPv6-соединению (выключатель Fast fail
+  выше). Балансировщик может держать весь сайт на одном сервере (чип домена
+  выше). Узел на пути больше не может уронить ядро специально сжатым
+  сертификатом. MASQUE в режиме `auto` больше не застревает на HTTP/2, а
+  заголовки XHTTP из настроек сервера подходят без учёта регистра. Несколько
+  настроек ядро читает строже; L×Box поправляет их в конфиге (см. «Правило,
+  которое ядро отвергло бы, сборка поправляет сама»).
 
 - **Узел REALITY с ключом ML-DSA-65 предупреждает, что дополнительная проверка не идёт.**
   У ссылки с `pqv` и у Xray-конфига с `mldsa65Verify` появляется
@@ -739,6 +968,91 @@ any folder, and an auto group is checked when the screen comes on.
 
 ## 🔄 Изменено
 
+- **У каждого сервера своё имя, а занятое получает следующий номер.** Если
+  сохранить сервер под именем, которое уже носит другой ваш сервер, в любой
+  папке и даже выключенный, откроется окно: кто носит это имя, и свободное,
+  например `NL #2`. Добавленный, вставленный, перенесённый или пришедший из
+  бэкапа сервер сам получает свободное имя, и правила, ссылки и DNS-серверы
+  на него идут за ним; так же — сервер, чьё имя оказалось занято после смены
+  префикса папки. Номер считается дальше: `NL` становится `NL #2`, `NL #4` —
+  `NL #5` (старые версии писали `NL-2`). Повторы имён внутри одной подписки
+  получают такие же номера при её следующем обновлении, и экран подписки
+  показывает и копирует такой узел под этим именем (`QX #2`); копия,
+  сделанная позже, его обходит и получает `QX #3`. Правило, импортированное
+  под занятым именем, приходит как `X #2`, а не пропускается.
+
+- **Duplicate… у папки спрашивает имя копии и Tag prefix.** Оба заполнены
+  по одному правилу (`Home` → `Home #2`, `Home #4` → `Home #5`), оба можно
+  поправить. Со своим префиксом серверы копии сохраняют имена.
+
+- **Конфиг, который не принимает ядро, больше не выключает работающий VPN.**
+  Перед перезапуском (Reload, Auto-restart VPN on settings change, подписка с
+  перезапуском после обновления, нажатие кнопки после изменения) ядро
+  проверяет новый конфиг. Если оно отвергает сервер, этот сервер
+  выключается так же, как при Start, VPN всё это время работает, а потом
+  применяется новый конфиг; плашка называет серверы: `The core rejected it,
+  so it was turned off to apply the new settings: …`. Отказ не из-за
+  сервера оставляет VPN на прежних настройках и показывает `Reload failed:
+  …`. Автоматическое обновление при закрытом окне приложения так не
+  защищено: там VPN, как и раньше, останавливается с причиной.
+
+- **Правило, которое ядро отвергло бы, сборка поправляет сама.** Это ядро
+  не принимает конфиг, где в правиле `reject` или `route-options` есть ключ,
+  которого это действие не знает; раньше такой ключ пропускался. Он может
+  оказаться в правиле, написанном как Raw JSON. Теперь сборка убирает ключ,
+  а предупреждение называет правило. Правило, которое так осталось без
+  единственного условия, в конфиг не идёт, чтобы не поймать весь трафик. На этом ядре сборка
+  поправляет ещё два случая, которые ядро не принимает: у сервера или
+  DNS-сервера с обоими методами фрагментации TLS остаётся только
+  `record_fragment`, а протокол `tailscale` в правиле пишется как
+  `tailscale-disco`, его новое имя.
+
+- **Find & replace в папке выглядит и работает как Filters подписки.**
+  Вкладка стала списком правил, каждое открывается в том же редакторе, что
+  правило подписки: несколько условий через AND / OR, Not и Case-sensitive,
+  для Replace — **Set whole value** или **Substitute part**. Несколько правил
+  выполняются за один Apply, сверху вниз. Правило без значения действует на
+  каждый сервер папки. Правила по-прежнему разовые и не сохраняются. Поля
+  Path в редакторе правила, в папке и в подписке, подсказывают пути
+  серверов.
+
+- **MTU сервера AmneziaWG больше не урезается.** Раньше значение из ссылки,
+  `.conf`, профиля `vpn://` или подписки заменялось на 1280, теперь оно
+  остаётся как написано, в том числе у сохранённых серверов; выше 1360
+  сервер получает предупреждение. Сервер без MTU получает 1360 вместо 1280.
+  Обычный WireGuard и серверы WARP, созданные приложением, не меняются.
+  **Если после обновления сервер AmneziaWG подключается, а данные не идут,
+  поставьте ему MTU 1360, а если не поможет — 1280.**
+
+- **FakeIP раздаёт IPv6-адреса из `2001:2::/48`** вместо `fc00::/18`.
+  Chrome и Edge считают адреса `fc00::` локальной сетью и блокировали
+  картинки и скрипты сайта, когда страница пришла по подменному IPv4, а
+  остальное — по подменному IPv6. Свой диапазон остаётся; ядро один раз
+  забывает старые подменные адреса.
+
+- **Бэкап со значением, которого эта версия не знает, восстанавливается без
+  него.** Раньше такое значение попадало в настройки, а оттуда в конфиг
+  ядра. Теперь остаётся действующее значение, а если его нет — умолчание,
+  остальное из бэкапа применяется; так же читается файл переноса с
+  компьютера. Пустое значение больше не мешает VPN запуститься. Итог
+  восстановления пишет «Не применено настроек: 3» вместо «3 неизвестных
+  ключа пропущено». Итог импорта файла с компьютера называет, что
+  импортировано, например «Импортировано. Серверов: 3, папок: 1», вместо
+  «Импортировано правил: 0, настроек: 4»; повторный импорт того же файла
+  говорит, что ничего не изменилось. Длинный итог держится на экране 10
+  секунд.
+
+- **Debug API строже проверяет запросы.** Поле тела, которое не будет
+  применено, поле другого вида записи или другого запроса и значение не из
+  фиксированного списка получают 400 с их названием, и ничего не
+  записывается; раньше опечатка терялась при ответе об успехе и могла стереть
+  сохранённые группы или порядок. `PATCH /subs/{id}` принимает `raw` — текст
+  самого сервера, запись как на вкладке Source. Сервер, которым пользуется
+  правило, маршрут по умолчанию или DNS-сервер, без `?target=` не удаляется
+  (409 со списком ссылок). Сохранение под занятым именем получает 409 со
+  свободным именем в `suggested`. `POST /backup/import` снова отвечает до
+  перезапуска. `POST /action/pathmtu` принимает `limit=`.
+
 - **Имя сервера, которое вы задали сами, сохраняется как написано.** Значок
   по умолчанию (⚡, 🏠, 🚀 и др.) ставится только имени, которое придумывает
   приложение: ссылке без имени после `#`, JSON-узлу без `tag`, ключу
@@ -748,9 +1062,9 @@ any folder, and an auto group is checked when the screen comes on.
   по умолчанию и значком уже в поле Tag. Уже добавленные серверы сохраняют
   свои имена.
 
-- **Приложение больше не навязывает версию IP.** Enable IPv6 включён по
-  умолчанию и только даёт туннелю IPv6-адрес, поэтому IPv6-трафик может идти
-  через WARP, даже если у вашей сети IPv6 нет. Стратегия DNS и Resolve
+- **Приложение больше не навязывает версию IP.** Enable IPv6 по-прежнему
+  выключен по умолчанию; включённый, он только даёт туннелю IPv6-адрес, поэтому
+  IPv6-трафик может идти через WARP, даже если у вашей сети IPv6 нет. Стратегия DNS и Resolve
   strategy у Traffic Processing по умолчанию «Not set»: приложение получает
   тот тип адреса, который запросило. «IPv4 only» переехал в пресеты, которые
   ведут трафик напрямую (Russian domains & IPs, Russia-only services, VoWiFi, Google push),
@@ -771,10 +1085,14 @@ any folder, and an auto group is checked when the screen comes on.
   старые.
 
 - **Настройки, которые на ядре 1.15 работают иначе.**
-  TUN `Stack`: `system` работает как раньше, а `gvisor` и `mixed` оба
-  работают на собственном стеке ядра. `Datagrams per read` у WireGuard на
-  этом ядре не действует. `MTU-sized send buffers` теперь по умолчанию
-  выключен, как и в самом ядре; включённый пишется в конфиг. Подсказки
+  TUN `Stack`: `go` (по умолчанию) и `system`. На этом ядре `gvisor` и
+  `mixed` и так запускали собственный стек ядра, его имя — `go`. Сохранённые
+  `gvisor` и `mixed` показываются как `go`, сохранённый `system` остаётся;
+  кто Stack не менял, переходит с `system` на `go`. В бэкапе и в файле
+  переноса на компьютер `go` записан как `gvisor`, поэтому файл
+  по-прежнему подходит L×Box 2.26 и лаунчеру. WireGuard `Datagrams per read`
+  на этом ядре ни на что не влияет. `MTU-sized send buffers` теперь по
+  умолчанию выключен, как и у самого ядра; On пишет его в конфиг. Подсказки
   говорят об этом.
 
 - **Автоматическое обновление говорит, что изменилось.**
@@ -802,6 +1120,59 @@ any folder, and an auto group is checked when the screen comes on.
   серверов подписки.
 
 ## 🐛 Исправлено
+
+- **Импорт настроек на новый телефон в режиме Merge больше не оставляет
+  заводские VPN ① и VPN ②.** Фильтр VPN ① из файла терялся, удалённый на
+  старом телефоне VPN ② появлялся, выключенные и удалённые там пресеты
+  возвращались. Маршрутизация, которую на этом телефоне не меняли, теперь
+  берётся из файла целиком, и окно импорта пишет под Routing `Not changed on
+  this phone: taken from the file`. Пресет, который есть и на телефоне, и в
+  файле, остаётся включённым или выключенным, как на телефоне, со своими
+  настройками.
+
+- **Закрытые соединения уходят из списка Conns через 30 секунд.** Раньше
+  без нового трафика они висели минутами и могли вернуться после удаления.
+
+- **Запись в Profiler продолжается после Reload.** После Reload при
+  включённом VPN запись выглядела включённой, но новых событий не получала,
+  пока её не выключить и не включить; тот же обрыв был у списка соединений в
+  Statistics. И Profiler больше не записывает одно соединение дважды: его
+  трафик в списках доменов и IP считался дважды, а Statistics могла
+  показать живое соединение закрытым.
+
+- **Path MTU и советы по MTU больше не завышены.** Ping-пакеты были на 8
+  байт меньше показанного размера, поэтому итог и рекомендация MTU для
+  WireGuard / AWG и MASQUE были завышены на 8 байт. Совет для MASQUE к тому
+  же не учитывал заголовки внешнего пакета: теперь это Path MTU − 79 (− 99
+  для цели IPv6) вместо − 51. Туннель с таким MTU подключается, мелкие
+  запросы проходят, а страницы HTTPS могут зависать. **Если вы ставили MTU
+  сервера по этому замеру, измерьте заново.**
+
+- **Заголовки XHTTP больше не теряются при импорте.** Блок `headers` у
+  сервера XHTTP из Xray JSON и из ссылки отбрасывался, и сервер или CDN,
+  который ждёт свой заголовок, не отвечал. Теперь заголовки доходят до ядра
+  и остаются в ссылке, когда вы делитесь сервером. Ссылка Trojan читает все
+  настройки XHTTP из `extra`, как ссылки VLESS и VMess; значения в `extra` со
+  знаками `+` и `%` больше не меняются.
+
+- **Copy server + detour сохраняет цепочку.** Каждое скопированное звено
+  указывает detour на следующее; раньше вставленные серверы теряли цепочку.
+
+- **Форма входа OpenConnect больше не пишет ложного про сохранённый
+  пароль.** Она говорила, что сохранённый в настройках сервера пароль,
+  вероятно, неверен, даже если пароль не сохраняли. Enter в поле Username
+  теперь переводит к паролю.
+
+- **Редактор правила помещается на узком экране.** Список сравнений больше
+  не вылезает за рамку, а поле Path по Done оставляет набранный путь, а не
+  берёт первую подсказку.
+
+- **Журнал больше не подписывает строки самого приложения из службы VPN как
+  строки ядра**, например `[vpn] …`.
+
+- **Плашка «Config changed» больше не сверяется со старым конфигом после
+  долгого Reload.** Если ядро перезапускалось дольше примерно шести секунд,
+  приложение принимало прежний конфиг за работающий.
 
 - **Сервер, выбранный в группе при выключенном VPN, применяется при
   запуске.** У группы с ручным выбором последний сервер помнит само ядро.
@@ -998,13 +1369,6 @@ any folder, and an auto group is checked when the screen comes on.
 
 ## ⚠️ Известные проблемы
 
-- Эта бета перед выпуском не проходила проверку на эмуляторе и телефоне;
-  ядро `v1.15.0-lx.1-rc.5` проверено тестами и на стенде с роутером.
-  Tailscale между устройствами проверяют тестеры беты.
-- Соединение, по которому приложение дольше примерно 77 секунд не читает
-  уже отправленные ему данные (загрузка на паузе, устройство уснуло,
-  сменился Wi-Fi), может оборваться или не отдать остаток. Это предел
-  стека TCP ядра на линии 1.15.
 - Соединение, которое одна сторона закончила, а другая держит открытым
   без единого байта 2 минуты, ядро теперь закрывает. Запрос, который
   после закрытия своей стороны ждёт ответ дольше, обрывается.
@@ -1028,7 +1392,7 @@ any folder, and an auto group is checked when the screen comes on.
 ## Install / Установка
 
 ```bash
-adb install -r LxBox-v2.27.0-rc.4-arm64-v8a.apk
+adb install -r LxBox-v2.27.0-rc.5-arm64-v8a.apk
 ```
 
 Без uninstall! Поверх существующей установки. Настройки и подписки сохранятся.
@@ -1038,4 +1402,4 @@ are preserved.
 
 ---
 
-Previous release / Предыдущий релиз: [v2.26.5](docs/releases/v2.26.5.md).
+Previous release / Предыдущий релиз: [v2.27.0-rc.4](docs/releases/v2.27.0-rc.4.md).

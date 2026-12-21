@@ -1,4 +1,64 @@
 {
+  "No target — set to %s, rule disabled": {
+    "value": "无目标 — 已设为 %s，规则已停用"
+  },
+  "Copy as link": {
+    "value": "复制为链接"
+  },
+  "Opens L×Box with these rules to review": {
+    "value": "在 L×Box 中打开这些规则以供查看"
+  },
+  "Too long for a link (%1$d of %2$d characters) — save a file instead": {
+    "value": "链接过长（%1$d / %2$d 个字符）— 请改为保存文件"
+  },
+  "Link copied": {
+    "value": "链接已复制"
+  },
+  "From file": {
+    "value": "从文件"
+  },
+  "Pick a rules file on this device": {
+    "value": "选择本设备上的规则文件"
+  },
+  "From link": {
+    "value": "从链接"
+  },
+  "A rules link or an https address of a rules file": {
+    "value": "规则链接或规则文件的 https 地址"
+  },
+  "Import from link": {
+    "value": "从链接导入"
+  },
+  "Downloading rules…": {
+    "value": "正在下载规则…"
+  },
+  "%d KB": {
+    "value": "%d KB"
+  },
+  "Opened from a link. Check the rules before importing.": {
+    "value": "通过链接打开。导入前请检查规则。"
+  },
+  "Downloaded from %s": {
+    "value": "下载自 %s"
+  },
+  "Could not download rules: %s": {
+    "value": "无法下载规则：%s"
+  },
+  "This link has no rules or is damaged": {
+    "value": "此链接不含规则或已损坏"
+  },
+  "Only https addresses are allowed": {
+    "value": "仅允许 https 地址"
+  },
+  "This link is not supported by this app version": {
+    "value": "此应用版本不支持该链接"
+  },
+  "The file is too large": {
+    "value": "文件过大"
+  },
+  "timed out": {
+    "value": "超时"
+  },
   "%1$d +%2$d⚙ nodes": {
     "value": {
       "other": "%1$d 个节点 +%2$d⚙"
@@ -3373,6 +3433,9 @@
   "Name": {
     "value": "名称"
   },
+  "Name in use — will be added as \"%s\"": {
+    "value": "名称已被占用——将添加为「%s」"
+  },
   "Name in use — renamed to \"%s\"": {
     "value": "名称已被占用——已重命名为「%s」"
   },
@@ -3414,6 +3477,9 @@
   },
   "Never updated": {
     "value": "从未更新"
+  },
+  "Not changed on this phone: taken from the file": {
+    "value": "此手机上未更改：从文件中获取"
   },
   "new: %1$d, already here: %2$d": {
     "value": "新增：%1$d，已有：%2$d"
@@ -4317,9 +4383,6 @@
   "Duplicate folder": {
     "value": "复制文件夹"
   },
-  "%s copy": {
-    "value": "%s 副本"
-  },
   "Copy added below, turned off. Turn it on when it's ready.": {
     "value": "副本已添加在下方，处于关闭状态。准备好后再将其打开。"
   },
@@ -5108,6 +5171,9 @@
   "Test actions": {
     "value": "测试动作"
   },
+  "Test enabled only": {
+    "value": "仅测试已启用"
+  },
   "Test servers list unavailable": {
     "value": "测试服务器列表不可用"
   },
@@ -5146,11 +5212,17 @@
   "The core rejected it, so it was turned off to let the VPN start: %s": {
     "value": "内核未接受该服务器，已将其关闭以便 VPN 能够启动：%s"
   },
+  "The core rejected it, so it was turned off to apply the new settings: %s": {
+    "value": "内核未接受该服务器，已将其关闭以便应用新设置：%s"
+  },
   "The core rejected the node: %s": {
     "value": "内核拒绝了该节点：%s"
   },
   "The core rejected them, so they were turned off to let the VPN start: %s": {
     "value": "内核未接受这些服务器，已将它们关闭以便 VPN 能够启动：%s"
+  },
+  "The core rejected them, so they were turned off to apply the new settings: %s": {
+    "value": "内核未接受这些服务器，已将它们关闭以便应用新设置：%s"
   },
   "The country you use the app in. Drives region-specific defaults: today the WARP SNI pool, later routing rule presets. Auto = country of the mobile network, then of the device locale.": {
     "value": "你使用本应用所在的国家。决定区域相关的默认值：目前是 WARP SNI 池，之后会用于路由规则预设。Auto = 优先取移动网络的国家，其次取设备语言区域。"
@@ -8203,5 +8275,14 @@
   },
   "Name already taken": {
     "value": "名称已被占用"
+  },
+  "+ no domain → by app, no app → by address": {
+    "value": "+ 无域名 → 按应用，无应用 → 按地址"
+  },
+  "Duplicate to servers": {
+    "value": "复制为单独服务器"
+  },
+  "Copy added below the subscription, turned off: %s": {
+    "value": "副本已添加到订阅下方，处于关闭状态：%s"
   }
 }

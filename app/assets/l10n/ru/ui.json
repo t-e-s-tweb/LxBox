@@ -1,4 +1,64 @@
 {
+  "No target — set to %s, rule disabled": {
+    "value": "Нет цели — задано %s, правило выключено"
+  },
+  "Copy as link": {
+    "value": "Скопировать как ссылку"
+  },
+  "Opens L×Box with these rules to review": {
+    "value": "Откроет L×Box с этими правилами для просмотра"
+  },
+  "Too long for a link (%1$d of %2$d characters) — save a file instead": {
+    "value": "Слишком длинно для ссылки (%1$d из %2$d знаков) — сохраните файл"
+  },
+  "Link copied": {
+    "value": "Ссылка скопирована"
+  },
+  "From file": {
+    "value": "Из файла"
+  },
+  "Pick a rules file on this device": {
+    "value": "Выбрать файл правил на устройстве"
+  },
+  "From link": {
+    "value": "По ссылке"
+  },
+  "A rules link or an https address of a rules file": {
+    "value": "Ссылка с правилами или https-адрес файла правил"
+  },
+  "Import from link": {
+    "value": "Импорт по ссылке"
+  },
+  "Downloading rules…": {
+    "value": "Скачивание правил…"
+  },
+  "%d KB": {
+    "value": "%d КБ"
+  },
+  "Opened from a link. Check the rules before importing.": {
+    "value": "Открыто по ссылке. Проверьте правила перед импортом."
+  },
+  "Downloaded from %s": {
+    "value": "Скачано с %s"
+  },
+  "Could not download rules: %s": {
+    "value": "Не удалось скачать правила: %s"
+  },
+  "This link has no rules or is damaged": {
+    "value": "В ссылке нет правил, или она повреждена"
+  },
+  "Only https addresses are allowed": {
+    "value": "Допускаются только адреса https"
+  },
+  "This link is not supported by this app version": {
+    "value": "Эта версия приложения не поддерживает такую ссылку"
+  },
+  "The file is too large": {
+    "value": "Файл слишком большой"
+  },
+  "timed out": {
+    "value": "истекло время ожидания"
+  },
   "%1$d +%2$d⚙ nodes": {
     "value": {
       "one": "%1$d узел +%2$d⚙",
@@ -3634,6 +3694,9 @@
   "Name": {
     "value": "Имя"
   },
+  "Name in use — will be added as \"%s\"": {
+    "value": "Имя занято — будет добавлено как «%s»"
+  },
   "Name in use — renamed to \"%s\"": {
     "value": "Имя занято — переименовано в «%s»"
   },
@@ -3675,6 +3738,9 @@
   },
   "Never updated": {
     "value": "Ещё не обновлялась"
+  },
+  "Not changed on this phone: taken from the file": {
+    "value": "На этом телефоне не менялось: взято из файла"
   },
   "new: %1$d, already here: %2$d": {
     "value": "новое: %1$d, уже есть: %2$d"
@@ -4596,9 +4662,6 @@
   "Duplicate folder": {
     "value": "Дублировать папку"
   },
-  "%s copy": {
-    "value": "%s (копия)"
-  },
   "Copy added below, turned off. Turn it on when it's ready.": {
     "value": "Копия добавлена ниже и выключена. Включите её, когда будет готова."
   },
@@ -5393,6 +5456,9 @@
   "Test actions": {
     "value": "Действия теста"
   },
+  "Test enabled only": {
+    "value": "Проверить только включённые"
+  },
   "Test servers list unavailable": {
     "value": "Список тестовых серверов недоступен"
   },
@@ -5434,11 +5500,17 @@
   "The core rejected it, so it was turned off to let the VPN start: %s": {
     "value": "Ядро его не приняло — он выключен, чтобы VPN смог запуститься: %s"
   },
+  "The core rejected it, so it was turned off to apply the new settings: %s": {
+    "value": "Ядро его не приняло — он выключен, чтобы применить новые настройки: %s"
+  },
   "The core rejected the node: %s": {
     "value": "Ядро отвергло узел: %s"
   },
   "The core rejected them, so they were turned off to let the VPN start: %s": {
     "value": "Ядро их не приняло — они выключены, чтобы VPN смог запуститься: %s"
+  },
+  "The core rejected them, so they were turned off to apply the new settings: %s": {
+    "value": "Ядро их не приняло — они выключены, чтобы применить новые настройки: %s"
   },
   "The country you use the app in. Drives region-specific defaults: today the WARP SNI pool, later routing rule presets. Auto = country of the mobile network, then of the device locale.": {
     "value": "Страна, в которой вы пользуетесь приложением. Определяет региональные дефолты: сегодня SNI-пул WARP, дальше пресеты правил маршрутизации. Auto = страна мобильной сети, затем локали устройства."
@@ -8548,5 +8620,14 @@
   },
   "Name already taken": {
     "value": "Имя уже занято"
+  },
+  "+ no domain → by app, no app → by address": {
+    "value": "+ нет домена → по программе, нет программы → по адресу"
+  },
+  "Duplicate to servers": {
+    "value": "Дублировать в серверы"
+  },
+  "Copy added below the subscription, turned off: %s": {
+    "value": "Копия добавлена под подпиской, выключена: %s"
   }
 }
