@@ -4190,6 +4190,9 @@
   "Open DNS settings": {
     "value": "Открыть настройки DNS"
   },
+  "Open direction": {
+    "value": "Открыть направление"
+  },
   "Open Settings": {
     "value": "Открыть настройки"
   },
@@ -8572,6 +8575,12 @@
   },
   "Send only through the VPN or proxy": {
     "value": "Отправлять только через VPN или прокси"
+  },
+  "Don't send while roaming": {
+    "value": "Не отправлять в роуминге"
+  },
+  "Wait for a network that is not roaming.": {
+    "value": "Ждать сеть не в роуминге."
   },
   "See what is sent": {
     "value": "Посмотреть, что отправляется"

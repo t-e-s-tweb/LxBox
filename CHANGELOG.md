@@ -10,6 +10,36 @@
 
 ### Changed
 
+- **A subscription update with the app closed no longer turns the VPN off
+  because of one server the core refuses.** Before restarting the VPN on the
+  updated subscription, the app asks the core first. Servers it refuses are
+  turned off with the core's reason and the VPN restarts without them; on
+  opening the app the "N disabled" banner lists them. If the core refuses the
+  config for another reason, the VPN stays on the previous config and the app
+  shows the reason when opened
+  ([task 818](docs/spec/tasks/818-check-config-before-reload.md)). (RU:
+  Обновление подписки при закрытом приложении больше не выключает VPN из-за
+  одного сервера, который ядро не принимает. Перед перезапуском VPN приложение
+  спрашивает ядро; отвергнутые серверы выключаются с причиной ядра, VPN
+  перезапускается без них, при открытии приложения плашка «N disabled»
+  перечисляет их. Если ядро отказало по другой причине, VPN остаётся на прежнем
+  конфиге, причину приложение покажет при открытии.)
+
+- **An XHTTP node whose session id settings the core rejects is dropped with a
+  warning.** A subscription node with, for example, `Base62` and length 4 used
+  to reach the core, which refused the whole config, so autostart stopped. Now
+  only that node is dropped; the other nodes work
+  ([task 726](docs/spec/tasks/726-xhttp-session-id-table-length.md), contract
+  1.1.248). (RU: XHTTP-узел с настройками идентификатора сессии, которые ядро
+  отвергает, отбрасывается с предупреждением. Узел подписки, например с
+  `Base62` и длиной 4, доходил до ядра, ядро отвергало весь конфиг, и
+  автозапуск вставал. Теперь уходит только этот узел, остальные работают.)
+
+- **WARP MASQUE: a new node gets MTU 1300 instead of 1280.** At 1280 QUIC over
+  IPv6 through WARP did not come up. Nodes you already have keep their MTU.
+  (RU: WARP MASQUE: mtu 1300 по умолчанию для новых узлов вместо 1280 — при 1280
+  QUIC по IPv6 через WARP не поднимался. Уже добавленные узлы сохраняют свой mtu.)
+
 - **Core sing-box-lx `v1.15.0-lx.1-rc.8`
   ([task 817](docs/spec/tasks/817-strict-core-options.md)).** A site blocked by
   its domain no longer opens on the browser's second try over QUIC. An app that
@@ -37,6 +67,16 @@
 
 ### Added
 
+- **Open direction in the menu of a nested Direction on Home
+  ([#263](https://github.com/Leadaxe/LxBox/issues/263)).** A long press on a row
+  that is itself a Direction offers Open direction: the list at the top switches
+  to it and shows its nodes. A tap still only highlights the row. Such a row no
+  longer offers Copy URI, which only said there was no link. (RU: Open
+  direction в меню вложенного Направления на главном. Долгое нажатие на строку,
+  которая сама является Направлением, предлагает Open direction: список сверху
+  переключается на него и показывает его узлы. Тап по-прежнему только
+  подсвечивает строку. У такой строки больше нет Copy URI, который только
+  сообщал, что ссылки нет.)
 - **ip.wtf in the ready checks of a server and of URL check.** It shows the exit
   address with its country, city and provider, so the exit can be compared with
   IP info. (RU: ip.wtf среди готовых проверок сервера и URL check. Показывает
