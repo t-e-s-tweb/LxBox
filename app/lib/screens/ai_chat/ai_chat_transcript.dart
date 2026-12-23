@@ -37,6 +37,12 @@ String aiChatTranscript(AiChatController chat, {DateTime? at}) {
                 '· ${getLocalText.s("Cancelled")}',
             ].join(' '),
         ].join('\n'));
+      case AiAsksFirstEntry():
+        out.add('✓ ${aiAsksFirstText()}');
+      case AiSavedEntry():
+        out.add('✓ ${aiSavedText(e)}');
+      case AiUndoneEntry():
+        out.add('↩ ${aiUndoneText(e)}');
       case AiLaterEntry():
         out.add('${getLocalText.s("Assistant")} '
             '(${getLocalText.s("asked later")}, '
@@ -46,7 +52,7 @@ String aiChatTranscript(AiChatController chat, {DateTime? at}) {
         break;
     }
   }
-  return '${out.join('\n\n')}\n';
+  return chat.withoutOwnKey('${out.join('\n\n')}\n');
 }
 
 /// Файлом: длинный разговор мессенджер разбил бы на части.

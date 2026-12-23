@@ -82,6 +82,7 @@ auth), а не факт, что за границей всё открыто.
   - [`reveal` и `warnings` у одной записи](#reveal-и-warnings-у-одной-записи)
 - [Nodes — `/nodes/*`](#nodes--nodes)
 - [Directions CRUD — `/directions/*`](#directions-crud--directions)
+- [Снапшоты — `/snapshots/*`](#снапшоты--snapshots)
 - [Workspaces — `/workspaces/*`](#workspaces--workspaces)
 - [Mixins CRUD — `/mixins/*`](#mixins-crud--mixins)
 - [Chains CRUD — `/chains/*`](#chains-crud--chains)
@@ -265,12 +266,12 @@ curl -X POST -H "$HDR" "$BASE/logs/clear?source=core"
 | `POST /action/urltest-all` | — | групповой URLTest ядра (как `urltest?group=`) для **каждой** urltest-группы текущего состояния, последовательно; fire-and-forget. Не mass-ping узлов (`urltest?all=true`), селекторы Направлений не трогает. Общий обработчик с Intent `URLTEST_ALL` и командой плагина `urltest-all`. 409 если tunnel down; нет urltest-групп — не ошибка (`groups:0`). → `{ok, action:"urltest-all", groups:N}` |
 | `POST /action/switch-node` | `tag=<tag>`, опц. `group=<selector>` | selector switch на node в группе главного экрана. 409 если не выбрана группа. С `group` — выбор внутри этого селектора (например, вложенного Направления), группа главного экрана не меняется; 404 — нет такой группы, 409 — туннель не поднят или ядро отвергло выбор |
 | `POST /action/set-group` | `group=<tag>` | смена активной группы |
-| `POST /action/start-vpn` | — | `runCoreRejectGuard(guard=false)` → прежний `home.start()` через Activity (может показать consent-диалог), **без** цикла страховки. Публичный Intent API этот путь не зовёт — native `LxBoxIntentReceiver` идёт в `BoxVpnService.start` напрямую |
-| `POST /action/start-vpn-headless` | `guard=true` | старт VPN **без** Activity/consent, прямо через `BoxVpnService.start()`. Работает только если VPN-разрешение уже выдано (`VpnService.prepare()==null`). Для self-test/automation. → `{"ok":true,"action":"start-vpn-headless","started":<bool>,"needs_consent":<bool>}`. `guard=true` — старт **через страховку** асинхронно: тот же автомат, что на кнопке Start, но реальные старты — headless (`startVpnHeadless`, не Activity) → `{guard:true, started:true, async:true}` сразу; фазу/исход читать через `GET /core_reject` (409 если прогон уже идёт). Диалога предела на экране нет — `POST /core_reject/prompt?answer=keep` можно заранее или пока висит вопрос. Без флага — как старт с плитки: отказ ядра чинит служба VPN и повторяет старт один раз |
+| `POST /action/start-vpn` | `wait` | `runCoreRejectGuard(guard=false)` → прежний `home.start()` через Activity (может показать consent-диалог), **без** цикла страховки. Публичный Intent API этот путь не зовёт — native `LxBoxIntentReceiver` идёт в `BoxVpnService.start` напрямую. При поднятом VPN ничего не делает и изменённый конфиг не применяет: для этого `reload-vpn` или `reconnect` |
+| `POST /action/start-vpn-headless` | `guard=true`, `wait` | старт VPN **без** Activity/consent, прямо через `BoxVpnService.start()`. Работает только если VPN-разрешение уже выдано (`VpnService.prepare()==null`). Для self-test/automation. → `{"ok":true,"action":"start-vpn-headless","started":<bool>,"needs_consent":<bool>}`. `guard=true` — старт **через страховку** асинхронно: тот же автомат, что на кнопке Start, но реальные старты — headless (`startVpnHeadless`, не Activity) → `{guard:true, started:true, async:true}` сразу; фазу/исход читать через `GET /core_reject` (409 если прогон уже идёт). Диалога предела на экране нет — `POST /core_reject/prompt?answer=keep` можно заранее или пока висит вопрос. Без флага — как старт с плитки: отказ ядра чинит служба VPN и повторяет старт один раз |
 | `POST /action/check-config` | `timeout_ms=<N>` | `Libbox.checkConfig`: с телом запроса проверяет **этот** JSON; без тела — **текущий собранный** конфиг на диске (не пересобранный на лету). Та же проверка, которой страховка крутит тихий цикл, но одним выстрелом и без туннеля. → `{config_ok:<bool>, error, ms, bytes}`, где `error` — **сырой** текст ядра (его и разбирает PARSING_PRINCIPLES §9). Сервер однопоточный, поэтому ждём с потолком: `timeout_ms` по умолчанию 10000, не больше таймаута запроса; не успели — 409 |
 | `POST /action/stop-vpn` | — | `BoxVpnService.stop()` (кооперативный, ждёт Stopped от ядра). Идущий прогон страховки гасится, как `POST /core_reject/cancel`: исход `stopped_by_user`, финального старта нет. Так же действуют кнопка Stop, плитка QS, Intent API и Locale |
-| `POST /action/reconnect` | — | Stop→Start одной командой под общим busy-wrap. Если туннель down — делегирует в `start()`. Изменённый конфиг сначала проверяет ядро: если не приняло, VPN не останавливается, причина — в `error`. → `{"ok":true,"action":"reconnect","error"?:<текст ядра>}` |
-| `POST /action/reload-vpn` | — | in-place reload sing-box runtime **без** убийства Android-сервиса (cooldown-gated через `canReload`; туннель дропается ~3с). Изменённый конфиг сначала проверяет ядро. `applied:false` — reload не выполнен: недоступен (не connected / в cooldown) или ядро не приняло конфиг (VPN остаётся на прежнем, причина — в `error`). → `{"ok":true,"action":"reload-vpn","applied":<bool>,"error"?:<текст ядра>}` |
+| `POST /action/reconnect` | `wait` | Stop→Start одной командой под общим busy-wrap. Если туннель down — делегирует в `start()`. Изменённый конфиг сначала проверяет ядро: если не приняло, VPN не останавливается, причина — в `error`. → `{"ok":true,"action":"reconnect","error"?:<текст ядра>}` |
+| `POST /action/reload-vpn` | `wait` | in-place reload sing-box runtime **без** убийства Android-сервиса (cooldown-gated через `canReload`; туннель дропается ~3с). Изменённый конфиг сначала проверяет ядро. `applied:false` — reload не выполнен: недоступен (не connected / в cooldown) или ядро не приняло конфиг (VPN остаётся на прежнем, причина — в `error`). → `{"ok":true,"action":"reload-vpn","applied":<bool>,"error"?:<текст ядра>}` |
 | `POST /action/clear-error` | — | сброс `lastError`-баннера программно (после того как automation обработала/спровоцировала ошибку). → `{"ok":true,"action":"clear-error"}` |
 | `POST /action/force-stop-vpn` | — | жёсткий teardown → `stopSelf` (не кооперативный). Освобождает порт CommandServer при зависшем `stop-vpn`. → `{"ok":true,"action":"force-stop-vpn","native_ok":<bool>}` |
 | `POST /action/set-transient-timeout` | `connecting=<ms>` \| `stopping=<ms>` | override порогов transient-timeout (connecting/stopping). Оба параметра опциональны, но минимум один обязателен; значения — положительные ms. → `{"ok":true,"action":"set-transient-timeout","connecting_ms":N,"stopping_ms":N}` |
@@ -285,6 +286,15 @@ curl -X POST -H "$HDR" "$BASE/logs/clear?source=core"
 | `POST /action/preview-empty-state` | `on=true\|false` | UI-only override: HomeScreen рендерит empty-state как при чистой инсталляции, реальные данные не трогаются. Полезно для скриншотов / regression UX. |
 | `POST /action/pathmtu` | `target=<host\|ip>` (по умолчанию `8.8.8.8`), `limit=<576..9000>` (свой потолок поиска; без него — MTU интерфейса) | замер Path MTU мимо туннеля (ICMP-эхо с DF на физической сети, бинарный поиск до MTU интерфейса; с `limit` размеры пробуются до него, в том числе выше MTU интерфейса), без ядра, при любом состоянии VPN. Синхронно, до ~25 с. → `{ok, action, target, ip, iface, transport, iface_mtu, vpn_running, path_mtu, status: ok\|unreachable\|no_network\|below_floor\|cancelled\|error, recommend: {wireguard, masque}\|null, probes: [{size, status: ok\|timeout\|too_big\|error, rtt_ms}]}`. `path_mtu` — размер IP-пакета целиком; `recommend` только при `status: ok`: WireGuard/AWG = `path_mtu − 60` (IPv4-цель) / `− 80` (IPv6), MASQUE = `path_mtu − 79 (IPv6-цель − 99)`. |
 | `POST /action/quic-knobs` | `gso=on\|off` и/или `ecn=on\|off` (минимум один) | env-ручки quic-go для полевой A/B-диагностики offload-гипотез (hysteria2/tuic/masque-h3 мертвы на вендорском ядре). `off` = принудительно выключить (env `QUIC_GO_DISABLE_GSO/ECN=true`), `on` = вернуть авто-детект (env снят; именно unset, не `false` — честнее в `/state`-археологии). Действует только на **НОВЫЕ** QUIC-сокеты — после переключения нужен `reload-vpn`/`reset-network`. Работает и без поднятого туннеля (static `Libbox.setQuic*Disabled`, Go-side `os.Setenv`). `native_ok:false` по ручке = AAR без этих ручек (нет экспорта). → `{ok, action:"quic-knobs", gso?:{disabled,native_ok}, ecn?:{disabled,native_ok}}` |
+
+**`wait=<1..60>`** (секунды) у `start-vpn`, `start-vpn-headless`, `reconnect` и `reload-vpn`: ответ приходит, когда VPN подключился.
+Без `wait` ответ прежний — сразу, до подключения.
+
+- Подключился — обычный ответ и `"connected":true,"waited_ms":<N>`. У `reconnect` и `reload-vpn` прежнее соединение не считается: нужен
+  новый подъём или законченный перезапуск ядра. У `start-vpn` годится уже поднятый VPN.
+- Не подключился — 504 `{"error":{"code":"not_connected","message":"…"},"state":"<состояние>","reason"?:"<причина>","waited_ms":<N>}`.
+  Ошибка старта, отказ ядра принять конфиг и нет разрешения VPN — сразу, без ожидания срока.
+- Не целое число от 1 до 60 — 400, команда не выполняется. Предел времени запроса растёт на `wait`.
 
 ```bash
 # Типичный flow диагностики
@@ -510,7 +520,7 @@ curl -s -X PATCH -H "$HDR" "$BASE/folders/$FID/members/0?rebuild=true" \
 | `/subs` | GET | `?reveal=true` — clear URLs |
 | `/subs` | POST | `{"input":"<url\|URI\|WG-ini\|JSON-outbound>"}` → 201 `{id, kind, tags}` (одна запись) или `{ids, count, tags}`; `tags` — итоговые теги узлов в конфиге (с эмодзи и префиксом); `impair` сохраняет тег как передан |
 | `/subs/{id}` | GET | `?reveal=true`, `?warnings=true` — см. ниже |
-| `/subs/{id}` | PATCH | subset: `raw` (только одиночный сервер, см. [ниже](#тело-одиночного-сервера--raw))/name/enabled/tag_prefix/update_interval_hours/override_detour/register_detour_{servers,in_auto}/use_detour_servers/replace_detour_chain/url + on_update_action/import_rules_enabled/identity + `tls` (частичная правка, `null` — наследовать). `override_detour` — ссылка на узел `{folder_id?, tag}`, `null` снимает |
+| `/subs/{id}` | PATCH | subset: `raw` (только одиночный сервер, см. [ниже](#тело-одиночного-сервера--raw))/name/enabled/tag_prefix/update_interval_hours/override_detour/register_detour_{servers,in_auto}/use_detour_servers/replace_detour_chain/detour_only_missing/url + on_update_action/import_rules_enabled/identity + `tls` (частичная правка, `null` — наследовать). `override_detour` — ссылка на узел `{folder_id?, tag}`, `null` снимает |
 | `/subs/{id}` | DELETE | `?target=T` — у одиночного сервера: куда перейдут правила, `route_final` и DNS-серверы на его узлах: `direct-out`, включённые Направления, `vpn-1` (иное — 400); `healed {target, tags}` в ответе. На сервер ссылаются, а `target` нет — 409, ничего не удалено; ссылки — в `conflicts` (`{kind: rule \| route_final \| dns_server, name}`) |
 | `/subs/{id}/refresh` | POST | trigger fetch. 409 для UserServer |
 | `/subs/reorder` | POST | `{"order":[source_key,...]}` — ключи ЛЮБОГО рода (`id:<uuid>` / `chain:<tag>`), состав обязан совпасть с текущим списком. Голый uuid тоже принимается (прежняя форма). Одна запись на диск |
@@ -788,6 +798,7 @@ Shape правила = `ImportRule.toJson()` (тот же, что в storage/bac
 `conditions[]` (`path`, `op`: `contains|equals|matches`, `pattern`, `negate`,
 `case_sensitive`), `match`: `all|any`, `action`: `replace|disable|enable`,
 `target_path`, `replacement`, `replace_mode`: `set|substitute`, `substitute`,
+`create_missing` (default `true`; `false`: `set` leaves nodes without the field unchanged),
 `enabled`. Enum'ы и имена полей проверяются строго → 400.
 
 ```bash
@@ -825,7 +836,7 @@ curl -X POST -H "$HDR" -H "Content-Type: application/json" \
 **Quirks:**
 - `url`, `update_interval_hours`, `on_update_action`, `import_rules_enabled`, `identity` есть только у подписки: для сервера и папки → 400.
 - Без `reveal` ответ несёт маску `url`. Присланная обратно, она адрес не меняет.
-- `replace_detour_chain` — bool detour-флаг, ранее пропущенный в PATCH-маппинге (асимметрия с соседними `register_detour_*`); теперь маппится. Config-significant → `?rebuild=true` чтобы применить.
+- `replace_detour_chain` и `detour_only_missing` — bool, вместе один режим: как `override_detour` сочетается с detour, который у узла уже есть. `replace_detour_chain: true` — заменяет его; `detour_only_missing: true` — такой узел идёт своим путём, без `override_detour`; оба `false` (умолчание) — телефон → `override_detour` → имеющийся detour → узел. Включённый флаг снимает другой, оба `true` — 400. Личный detour члена папки уступает только замене. В ответах `/subs` и `/folders` оба лежат в `detour_policy`. Config-significant → `?rebuild=true`, чтобы применить.
 - `POST /subs/{id}/refresh` на UserServer → 409 `conflict` (нечего фетчить).
 - `POST /subs` с `?rebuild=true` **не ждёт fetch'а** — fetch асинхронный, rebuild'ит с текущими nodes (которых ещё нет → config без этих outbound'ов). Делай последовательно: `POST /subs` → `POST /subs/{id}/refresh` → wait → `POST /action/rebuild-config`.
 
@@ -1000,6 +1011,28 @@ curl -X PATCH -H "$HDR" -H "Content-Type: application/json" \
   regex в `node_filter`) → 400, Направление не создано.
 
 ---
+
+## Снапшоты — `/snapshots/*`
+
+Всё состояние приложения под именем и возврат к нему без перезапуска
+приложения: настройки, источники, правила, наборы правил, кэш подписок,
+собранный конфиг, выбранные серверы, VPN включён или выключен.
+
+| Путь | Метод | Тело / ответ |
+|---|---|---|
+| `/snapshots` | GET | — → `{snapshots:[{name, saved_at, workspace, vpn_up, size_bytes}]}` |
+| `/snapshots` | POST | `{"name":"..."}` → 201; имя занято → 409 |
+| `/snapshots/{name}/restore` | POST | — → `{ok, restored, vpn_up, vpn_error?}` |
+| `/snapshots/{name}` | DELETE | — → список |
+
+- Возврат стирает всё, что изменили после снапшота. Открытые экраны, кроме
+  AI-чата, закрываются; работающий VPN один раз перезапускает ядро. Ответ
+  приходит, когда VPN снова в прежнем состоянии, до 60 с.
+- `vpn_error` — настройки вернулись, а VPN нет, с причиной.
+- Не возвращаются: отправленное наружу, сохранённые файлы, очищенный журнал.
+- `ai_step` и `ai_start` ведёт AI-чат: их видно и можно вернуть, создать и
+  удалить нельзя (409).
+- Снапшоты лежат вне настроек: в Workspaces и в бэкап не попадают.
 
 ## Workspaces — `/workspaces/*`
 

@@ -5,7 +5,7 @@ and what comes back. It describes protocol version 1.
 
 ## In one paragraph
 
-The AI chat is an optional screen. It works only after the person enters an access code. The person writes a request;
+The AI chat is an optional screen. It works only after the person enters a promo code or connects their own model. The person writes a request;
 a language model on the L×Box chat server answers in text, asks for data it needs, or proposes actions. Every piece of
 data goes out as a visible line or card in the chat. What the assistant may do without asking is set in the chat
 settings: by default it reads and changes the settings by itself, and it always asks before deleting data or sending
@@ -17,9 +17,11 @@ text and a list of calls, and the app decides what to do with them.
 
 | Moment | What is sent | To whom |
 |---|---|---|
-| The chat is never opened, or no code is entered | Nothing. The chat makes no request, in the foreground or in the background | — |
+| The chat is never opened, or it is not turned on | Nothing. The chat makes no request, in the foreground or in the background | — |
 | The person opens the chat screen | One request to GitHub for the current address of the chat server. No identifier is sent | GitHub |
-| The person presses **Activate** | The access code, a random token the app has just created, the app version | Chat server |
+| The person presses **Activate** | The promo code, a random token the app has just created, the app version | Chat server |
+| The person presses **Check model** or **Connect** on the *Own model* screen | A random token the app has just created, the app version, the name of the model. **Not the key** | Chat server |
+| The same **Check model**, and every step of a conversation with an own model | The request the chat server has prepared: the conversation with labels instead of secrets | The provider the person has chosen, with their key, directly from the phone |
 | The person sends a message | The text of the message, with secrets replaced by labels, the chosen level and permissions | Chat server, then the AI service |
 | The assistant asks for data and the kind is allowed in the chat settings, or the person presses **Send** on the data card | Only the kinds of data named in the chat | Chat server, then the AI service |
 | The person presses **Decline** | Nothing | — |
@@ -90,6 +92,9 @@ POST /v1/activate
 One code works on one device. The same code with the same token succeeds again (a retry after a lost answer); with
 another token it is refused.
 
+Without a promo code, for an own model: `{"v":1, "own_model":true, "token":"…", "app":{…}}`. Such a token works only with
+`own_model` in the steps; a promo code entered later with the same token opens the regular mode and keeps the conversations.
+
 ### A step of the conversation
 
 ```
@@ -105,6 +110,8 @@ Authorization: Bearer <token>
   "several_asks": true,
   "progress_steps": true,
   "follow_ups": true,
+  "delete_choice": true,
+  "snapshots": true,
   "recent": ["c_71hd02kq"],
   "level": "high",
   "permissions": {"all": true, "logs": true, "config": true, "change": true, "api": true},
@@ -116,7 +123,10 @@ Authorization: Bearer <token>
 returns the earlier answer and does not call the model again. `delimiter` is the marker of secret labels in this
 conversation. `several_asks` says that the app takes several `request` and `run` items in one answer; without it the
 server gives them one by one. `progress_steps` says that the app takes a long step in parts, see `status` below. `follow_ups` says that the app can
-ask a question later, see `later`. `recent` — up to five past
+ask a question later, see `later`. `delete_choice` says that on a card with one deletion the person
+may choose to disable the thing instead, see `results`. `snapshots` says that the app puts its
+settings back when a batch of changes cuts it off from the server, takes `no_rollback` in a batch (see `run`), `wait` in the calls that
+bring the VPN up, and has `/snapshots`. `recent` — up to five past
 conversations of this phone, the newest first: the server gives the assistant its short notes about these and no others. `level` (`low`, `medium`, `high`) and `permissions` are the chat settings; they come with every step and only
 tell the server what to expect, the app decides by itself.
 
@@ -128,12 +138,17 @@ tell the server what to expect, the app decides by itself.
 | `message` | `text` | the person wrote a message |
 | `data` | one field per kind: `config`, `logs`, `apps`, `device`, `network` | the kinds are allowed in the settings, or the person pressed **Send** |
 | `data_declined` | `what[]` | the person pressed **Decline** |
-| `results` | `run`, `results[]` — one `{status, body}` per call, in order; `{status:0, skipped:true}` for calls not run | a batch was run |
+| `results` | `run`, `results[]` — one `{status, body}` per call, in order; `{status:0, skipped:true}` for calls not run; `{status:0, skipped:true, user_choice:"disable", deleted:false, disable:{status, body}}` in place of a deletion when the person chose **Disable**. After changes also `rolled_back` (`true`, `false`), `rollback_reason` (`no_connection` — the server stopped answering; `was_offline` — it did not answer before the batch either, nothing was put back), `rollback_error` | a batch was run |
+| `undone_all` | `runs[]`, `error` | the person pressed **Undo all**: the settings are as before the first change of the conversation. With `reason: "no_connection"` — the app itself put back only the listed runs, later than their `results` were sent. Goes with the next step, before the messages |
 | `run_cancelled` | `run` | the person pressed **Cancel** on a card |
 | `rating` | `value` (`good`, `bad`), `note` | the person rated the conversation; the app asks once, after 30 minutes of silence |
 | `continue` | — | the last item of the previous answer was `status` |
 | `report` | `seq` of the answer | the person reported an answer |
 | `help` | `routes[]` — the app's own API description with a class for every route | only when the server asks for it (`need_help`) |
+
+One step carries at most 20 events. The person may write while the phone is still working: the answers of the phone
+(`results`, `data`, `run_cancelled`) then go first and one or more `message` events after them, in the same step. The
+server closes the requests left without an answer.
 
 **Answer**
 
@@ -156,7 +171,7 @@ tell the server what to expect, the app decides by itself.
 |---|---|---|
 | `text` | `text` | shows the message |
 | `request` | `what[]`, `why` | sends the allowed kinds and says so in a line; otherwise shows a data card with **Send** and **Decline** |
-| `run` | `id`, `calls[]`: `label`, `method`, `api`, `body`; `lost` | runs what the chat settings allow and shows every call with its status; the rest waits on a card. `lost` — what a deletion loses, in words |
+| `run` | `id`, `calls[]`: `label`, `method`, `api`, `body`; `lost`; `no_rollback` | runs what the chat settings allow and shows every call with its status; the rest waits on a card. `lost` — what a deletion loses, in words. `no_rollback: true` — do not put the settings back if the connection is lost after this batch; such a batch always waits on a card |
 | `status` | `text` | shows what the assistant is doing now, in place of the previous such line, and sends `continue` at once; the line is not a part of the conversation. A message of the person goes instead of `continue` and stops the work |
 | `later` | `after_s` (60–7200), `text` | shows the question in the chat after this time, with an orange dot on the menu; dropped if the person writes earlier. No request to the server, no notification |
 | `open` | `label`, `link` | shows a button that opens a screen of the app |
@@ -166,7 +181,34 @@ rest until the person answers. The replies to all of them leave together in one 
 writes a message instead, the asks not yet done are dropped.
 
 `done: false` means the server waits for the phone (`results`, `data` or `data_declined`). `limit.used_percent` is how
-much of the access code's spending limit is used; the app shows it in the chat.
+much of the promo code's spending limit is used; the app shows it in the chat.
+
+### Own model
+
+The person may use their own key of a provider (now Google). The server still keeps the conversation and prepares the
+requests, but the phone sends them to the provider by itself. The server receives the name of the model and the answers,
+never the key.
+
+1. Every step carries `"own_model": {"model": "gemini-3.5-flash-lite"}`.
+2. Instead of an answer the server may return
+   `{"items":[], "done":false, "model_requests":[{"id":"m1_ab12cd34", "path":"chat/completions", "timeout_ms":120000, "body":{…}}]}`.
+3. The phone sends all of them at once: `POST <address of the provider>/<path>`, `Authorization: Bearer <key>`, `body` as it is.
+   The address is built into the app. A path with `..`, a scheme, a host or a query is not executed, a redirect is not
+   followed.
+4. The answers go back with the same `seq` and `own_model`: `"events":[], "model_results":[{"id", "status", "body"}]`.
+   No answer is `status: 0`. The key is cut out of every body, and the body of a 401 or 403 is not sent at all.
+5. Steps 2–4 repeat until a usual answer; its `model` is the name shown under the message.
+
+| `code` | HTTP | Meaning |
+|---|---|---|
+| `own_model_key` | 424 | the provider rejected the key |
+| `own_model_limit` | 424 | the limit of the key is used up; `retry_after_s` if the provider named it |
+| `own_model_missing` | 424 | the provider does not know the model |
+| `own_model_failed` | 424 | the model did not answer; `model_status`, `detail` — the provider's words |
+| `model_lost` | 409 | the server has dropped the step; the app sends it again without `model_results` |
+
+**Check model** is a separate one-time conversation with the event `check_model`; the answer is
+`"check":{"ok":true, "tools":true}`. `tools: false` means that the model cannot call functions, so it cannot act.
 
 ### Who decides what a call may do
 
@@ -187,7 +229,7 @@ is about to run.
 An error is the same envelope with `error` instead of `items`:
 
 ```
-{"v":1, "conversation":"c_9f2k41ab", "error":{"code":"code_limit", "message":"This access code has used up its limit. Ask the developer to raise it."}}
+{"v":1, "conversation":"c_9f2k41ab", "error":{"code":"code_limit", "message":"This promo code has used up its limit. Ask the developer to raise it."}}
 ```
 
 | `code` | HTTP | Meaning |
@@ -218,10 +260,10 @@ An error is the same envelope with `error` instead of `items`:
   by the phone. The notes are kept with their conversations, for 30 days. A new or reinstalled phone does not know the past
   conversations, so the assistant does not remember them. Turning the AI chat off does not delete them earlier.
 - Reported answers (the answer and the question): 30 days.
-- For each access code: when it was activated, when it was last used, how many messages and how much money it spent.
+- For each promo code: when it was activated, when it was last used, how many messages and how much money it spent.
   The token is stored as a hash.
 - The AI service keeps requests and answers for up to 30 days under its own rules.
 
-The access code ties the conversations of one device together and tells the developer whom the code was given to. The
-anonymous usage-statistics ID is never sent to the chat server, and the access code is never sent to the statistics
+The promo code ties the conversations of one device together and tells the developer whom the code was given to. The
+anonymous usage-statistics ID is never sent to the chat server, and the promo code is never sent to the statistics
 server.

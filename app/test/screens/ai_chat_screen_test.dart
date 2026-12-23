@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lxbox/controllers/home_controller.dart';
 import 'package:lxbox/controllers/subscription_controller.dart';
+import 'package:lxbox/models/tunnel_status.dart';
 import 'package:lxbox/screens/ai_chat/ai_chat_screen.dart';
 import 'package:lxbox/screens/ai_chat/ai_chat_icons.dart';
 import 'package:lxbox/screens/ai_chat/ai_chat_text.dart';
@@ -19,6 +20,7 @@ import 'package:lxbox/services/ai_chat/chat_client.dart';
 import 'package:lxbox/services/ai_chat/chat_controller.dart';
 import 'package:lxbox/services/ai_chat/chat_store.dart';
 import 'package:lxbox/services/ai_chat/secret_labels.dart';
+import 'package:lxbox/services/ai_chat/step_guard.dart';
 import 'package:lxbox/services/debug/debug_registry.dart';
 import 'package:lxbox/services/debug/transport/response.dart';
 import 'package:lxbox/services/debug/transport/router.dart';
@@ -26,10 +28,34 @@ import 'package:lxbox/services/debug/transport/router.dart';
 import '../contract_paths.dart';
 import '../services/assistant/assistant_fixtures.dart';
 
+class _NoSnapshots extends AiStepSystem {
+  @override
+  Future<void> take(String name) async {}
+  @override
+  Future<String?> restore(String name) async => null;
+  @override
+  Future<void> delete(String name) async {}
+  @override
+  Future<AiVpnMark> vpnMark() async =>
+      (reloadsSent: 0, reloadsDone: 0, status: TunnelStatus.disconnected);
+  @override
+  Future<bool> applied({bool wait = true}) async => true;
+  @override
+  Future<bool> vpnSettled(AiVpnMark mark, {bool starting = false}) async =>
+      false;
+  @override
+  Future<T> watched<T>(
+          Future<T> Function() body, void Function() onEdit) =>
+      body();
+  @override
+  Future<String> fingerprint() async => '';
+}
+
 void main() {
   late List<Map<String, Object?>> replies;
   late AiChatController chat;
   late Directory dir;
+  var subs = <String, Object?>{};
 
   setUpAll(loadTestRegistry);
 
@@ -50,20 +76,23 @@ void main() {
       DebugRegistry.I.sub = SubscriptionController();
       chat = AiChatController(
         client: AiChatClient(
-          client: () => MockClient((req) async => req.method == 'GET'
+          client: () => MockClient((req) async => req.url.path == '/health'
+              ? http.Response('{"ok":true}', 200)
+              : req.method == 'GET'
               ? http.Response('', 404)
               : http.Response.bytes(
                   utf8.encode(jsonEncode({'v': 1, ...replies.removeAt(0)})),
                   200)),
         ),
         store: () async => store,
+        system: _NoSnapshots(),
         turnStatisticsOn: () async {},
         runner: (labels, collect) => AiBatchRunner(
           labels: labels,
           collectSecrets: collect,
           router: Router()
             ..mount('/state', (_, _) async => const JsonResponse({}))
-            ..mount('/subs', (_, _) async => const JsonResponse({}))
+            ..mount('/subs', (_, _) async => JsonResponse(subs))
             ..mount('/rules', (_, _) async => const JsonResponse({})),
         ),
       );
@@ -96,7 +125,9 @@ void main() {
   testWidgets('код: ошибка под полем, успех — приветствие и 0 %',
       (tester) async {
     await start(tester);
-    expect(find.text('Access code'), findsOneWidget);
+    await tester.tap(find.text('Enter promo code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Promo code'), findsWidgets);
     await tester.enterText(find.byType(TextField), 'LX7K-90QP-MMA2');
     await tester.pump();
     replies = [
@@ -114,8 +145,113 @@ void main() {
     await act(tester, () async => tester.tap(find.text('Activate')));
     await act(tester,
         () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Hello you', findRichText: true), findsWidgets);
     expect(find.text('Limit used: 0%'), findsOneWidget);
+  });
+
+  testWidgets('своя модель: подключение, список моделей, отказ, промокод',
+      (tester) async {
+    await start(tester);
+    Future<void> settle() async {
+      // Запись на диск идёт по-настоящему, анимация — по часам теста.
+      for (var i = 0; i < 6; i++) {
+        await act(tester,
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    FilledButton connect() =>
+        tester.widget(find.widgetWithText(FilledButton, 'Connect'));
+    await tester.tap(find.text('Connect your own model'));
+    await tester.pumpAndSettle();
+    expect(find.text('How to get a Google key'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(connect().onPressed, isNull);
+    expect(find.text('Enter the key to connect the model.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' AIza-1234\n5678 ');
+    await tester.pump();
+    replies = [
+      {'ok': true},
+      {'check': {'ok': true, 'tools': false}},
+      {'ok': true},
+      {'check': {'ok': true, 'tools': true}},
+      {'ok': true},
+      {'items': [{'type': 'text', 'text': 'Hello'}], 'done': true},
+    ];
+    Future<void> tap(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.pumpAndSettle();
+      await act(tester, () => tester.tap(find.text(text)));
+      await settle();
+    }
+
+    await tap('Check model');
+    expect(find.textContaining('cannot perform actions'), findsOneWidget);
+    await tap('Check model');
+    expect(find.text('The model answers. Tap “Connect”.'), findsOneWidget);
+    await tap('Connect');
+    expect([chat.active, chat.hasPromo, chat.ownModel!.key],
+        [true, false, 'AIza-12345678']);
+
+    // Вместо фигуры — буква со списком моделей; строки лимита нет.
+    expect(find.byType(AiLevelIcon), findsNothing);
+    expect(find.textContaining('Limit used'), findsNothing);
+    await tester.tap(find.byType(AiOwnModelIcon));
+    await tester.pumpAndSettle();
+    await tap('gemini-3.1-flash-lite');
+    expect(chat.ownModel!.model, 'gemini-3.1-flash-lite');
+
+    replies = [
+      {
+        'error': {
+          'code': 'own_model_limit',
+          'message': 'Limit',
+          'detail': 'Quota',
+          'retry_after_s': 53,
+        },
+      },
+    ];
+    await act(tester, () => chat.send('hi'));
+    expect(find.text('Limit\nQuota'), findsOneWidget);
+    expect(find.textContaining('You can try again in 5'), findsOneWidget);
+    expect(find.text('Your limits at Google'), findsOneWidget);
+    expect(find.text('Use the promo code'), findsNothing);
+    // Выбрал другую — вопрос уходит ей.
+    replies = [
+      {'error': {'code': 'own_model_key', 'message': 'Key'}},
+    ];
+    await tap('Choose another model');
+    await tap('gemini-3.5-flash-lite');
+    expect(find.text('Key'), findsOneWidget);
+    expect(find.text('Choose another model'), findsNothing);
+    // Промокод: обычный режим и тот же вопрос.
+    await tap('Enter promo code');
+    expect(find.text('Share anonymous usage statistics'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'AB2C-3D4E-5FGH');
+    await tester.pump();
+    replies = [
+      {'ok': true},
+      {
+        'items': [{'type': 'text', 'text': 'Regular'}],
+        'done': true,
+      },
+    ];
+    await tap('Activate');
+    expect(find.textContaining('Regular', findRichText: true), findsWidgets);
+    expect([chat.ownOn, chat.hasPromo], [false, true]);
+
+    // В настройках оба способа, выбор — переключателем.
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Google, gemini-3.5-flash-lite'), findsOneWidget);
+    await tap('Own model');
+    expect(chat.ownOn, isTrue);
+    await tap('Promo code');
+    expect(chat.ownOn, isFalse);
   });
 
   testWidgets('таблица ответа — строками без разметки', (tester) async {
@@ -164,6 +300,97 @@ void main() {
         () => chat.approveRun(chat.entries.whereType<AiRunEntry>().last));
     expect(find.text('DELETE /subs/old · 200'), findsOneWidget);
     expect(find.text('Delete'), findsNothing);
+
+    // «Откатить всё»: подтверждение, серый знак, строка в переписке.
+    expect(find.byIcon(Icons.undo), findsOneWidget);
+    await tester.tap(find.text('Undo all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo all changes?'), findsOneWidget);
+    expect(find.textContaining('What you changed yourself after that'),
+        findsOneWidget);
+    await act(tester, () async => tester.tap(find.text('Undo all').last));
+    await act(tester,
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(find.text('All changes were undone.'), findsOneWidget);
+    expect(find.text('Undo all'), findsNothing);
+    // Знак у вызова и у строки.
+    expect(find.byIcon(Icons.undo), findsNWidgets(2));
+    expect(aiChatTranscript(chat), contains('All changes were undone.'));
+  });
+
+  testWidgets('карточка удаления с «Выключить» на узком экране',
+      (tester) async {
+    subs = {'enabled': true, 'kind': 'SubscriptionServers'};
+    addTearDown(() => subs = {});
+    await start(tester, permissions: const AiPermissions());
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    replies = [
+      {
+        'items': [
+          {'type': 'run', 'id': 'b1', 'lost': 'x', 'calls': [
+            {'label': 'Delete it', 'method': 'DELETE', 'api': '/subs/s'},
+            {'label': 'Add', 'method': 'POST', 'api': '/rules'},
+          ]},
+        ],
+        'done': false,
+      },
+      {'items': [{'type': 'text', 'text': 'Done'}], 'done': true},
+    ];
+    await act(tester, () => chat.send('x'));
+    expect(
+        find.text('You can disable it instead and enable it again later. '
+            'The other changes will be applied.'),
+        findsOneWidget);
+    await act(tester, () async => tester.tap(find.text('Disable')));
+    await act(tester,
+        () => Future<void>.delayed(const Duration(milliseconds: 150)));
+    expect(find.text('Disabled · PATCH /subs/s · 200'), findsOneWidget);
+    expect(find.text('Changes that delete data'), findsNothing);
+    expect(find.text('What will be lost'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    chat.entered(); // снять таймер ухода с экрана
+  });
+
+  testWidgets('защита снята: предупреждение на карточке; плашки отката',
+      (tester) async {
+    await start(tester, permissions: const AiPermissions());
+    replies = [
+      {
+        'items': [
+          {'type': 'run', 'id': 'b1', 'no_rollback': true, 'calls': [
+            {'label': 'Turn off', 'method': 'POST', 'api': '/rules'},
+          ]},
+        ],
+        'done': false,
+      },
+    ];
+    await act(tester, () => chat.send('x'));
+    expect(find.textContaining('will not be undone automatically'),
+        findsOneWidget);
+    chat.entries
+      ..add(AiUndoneEntry(all: false, note: 'VPN: no permission'))
+      ..add(AiNoticeEntry(AiNoticeKind.undoAsk))
+      ..add(AiNoticeEntry(AiNoticeKind.undoFailed))
+      ..add(AiNoticeEntry(AiNoticeKind.stillOffline));
+    await act(tester, () => chat.setLevel(AiLevel.low)); // перерисовать
+    await tester.pump();
+    expect(find.textContaining('the changes were undone. VPN: no permission'),
+        findsOneWidget);
+    expect(find.text('Undo changes'), findsOneWidget);
+    expect(find.textContaining('undoing will remove those edits'),
+        findsOneWidget);
+    chat.entries
+      ..removeWhere((e) => e is AiNoticeEntry && e.kind == AiNoticeKind.undoAsk)
+      ..add(AiNoticeEntry(AiNoticeKind.undoAskPlain));
+    await act(tester, () => chat.setLevel(AiLevel.high));
+    await tester.pump();
+    expect(find.text('There is no connection to the assistant after its changes.'),
+        findsOneWidget);
+    expect(find.text('Undo changes'), findsOneWidget);
+    expect(find.textContaining('could not be undone'), findsOneWidget);
+    expect(find.textContaining('there is still no connection'), findsOneWidget);
   });
 
   testWidgets('вышли из чата: текст цел, ответ отмечен до возвращения',
@@ -275,16 +502,16 @@ void main() {
     copied.clear();
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
+    expect(find.text('AB2C-3D4E-5FGH'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.copy_outlined).first);
+    await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView).last, const Offset(0, -900));
     await tester.pumpAndSettle();
-    expect(find.text('AB2C-3D4E-5FGH'), findsOneWidget);
     expect(chat.supportId, matches(RegExp(r'^LX-[0-9A-F]{4}-[0-9A-F]{4}$')));
     expect(find.text(chat.supportId!), findsOneWidget);
-    for (final i in [0, 1]) {
-      await tester.tap(find.byIcon(Icons.copy_outlined).at(i));
-      await tester.pumpAndSettle();
-    }
-    expect(copied, [chat.supportId!, 'AB2C-3D4E-5FGH']);
+    await tester.tap(find.byIcon(Icons.copy_outlined).last);
+    await tester.pumpAndSettle();
+    expect(copied, ['AB2C-3D4E-5FGH', chat.supportId!]);
 
     final text = aiChatTranscript(chat);
     expect(text, contains('You:\none'));
@@ -310,8 +537,14 @@ void main() {
     expect(aiChatTranscript(chat), contains('(asked later, 14:07):\nDid it open?'));
     await tester.tap(find.text('Bad'));
     await tester.pumpAndSettle();
+    expect(find.text('What went wrong? (optional)'), findsOneWidget);
+    // У хорошей оценки тоже есть поле для слов.
+    await tester.tap(find.text('Good'));
+    await tester.pumpAndSettle();
+    expect(find.text('What went wrong? (optional)'), findsNothing);
     await tester.enterText(
-        find.widgetWithText(TextField, 'What went wrong? (optional)'), 'slow');
+        find.widgetWithText(TextField, 'What did you like? (optional)'),
+        'quick');
     replies = [{'items': <Object?>[], 'done': true}];
     await act(tester, () async {
       await tester.tap(find.text('Send'));
@@ -319,6 +552,7 @@ void main() {
     });
     await tester.pump();
     expect(find.text('Thank you, the rating is sent'), findsOneWidget);
+    expect(find.byIcon(Icons.thumb_up), findsOneWidget);
   });
 
   testWidgets('чтение без согласия — не красная строка', (tester) async {

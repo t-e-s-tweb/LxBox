@@ -1,0 +1,1079 @@
+// 802 — «Своя модель»: запросы к модели шлёт телефон ключом человека. Сервер
+// подставной и ведёт себя как настоящий: просит модель кругами, теряет шаг.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:lxbox/controllers/home_controller.dart';
+import 'package:lxbox/controllers/subscription_controller.dart';
+import 'package:lxbox/models/tunnel_status.dart';
+import 'package:lxbox/screens/ai_chat/ai_chat_transcript.dart';
+import 'package:lxbox/services/ai_chat/batch_runner.dart';
+import 'package:lxbox/services/ai_chat/chat_client.dart';
+import 'package:lxbox/services/ai_chat/chat_controller.dart';
+import 'package:lxbox/services/ai_chat/chat_store.dart';
+import 'package:lxbox/services/ai_chat/own_model.dart';
+import 'package:lxbox/services/ai_chat/step_guard.dart';
+import 'package:lxbox/services/app_log.dart';
+import 'package:lxbox/services/debug/debug_registry.dart';
+import 'package:lxbox/services/debug/transport/response.dart';
+import 'package:lxbox/services/debug/transport/router.dart';
+import 'package:lxbox/services/workspaces/workspace_store.dart';
+
+import '../../contract_paths.dart';
+import '../assistant/assistant_fixtures.dart';
+
+const _key = 'AIzaSyTEST-abcdefghijklmnop_1234567890';
+final _google = kAiProviders.first;
+
+Map<String, Object?> _says(String t, {String? model}) => {
+      'items': [
+        {'type': 'text', 'text': t},
+      ],
+      'done': true,
+      'model': ?model,
+    };
+
+/// Сервер чата: шаг со своей моделью проходит [rounds] кругов по столько
+/// запросов и кончается [finals].
+/// Приложение под откатом.
+class _System extends AiStepSystem {
+  final log = <String>[];
+  void Function()? onRestore;
+  @override
+  Future<void> take(String name) async => log.add('take $name');
+  @override
+  Future<String?> restore(String name) async {
+    log.add('restore $name');
+    onRestore?.call();
+    return null;
+  }
+
+  @override
+  Future<void> delete(String name) async {}
+  @override
+  Future<AiVpnMark> vpnMark() async =>
+      (reloadsSent: 0, reloadsDone: 0, status: TunnelStatus.connected);
+  @override
+  Future<bool> vpnSettled(AiVpnMark mark, {bool starting = false}) async =>
+      false;
+  @override
+  Future<T> watched<T>(Future<T> Function() body, void Function() onEdit) =>
+      body();
+  @override
+  Future<bool> hasNetwork() async => true;
+  @override
+  Future<String> fingerprint() async => 'p';
+
+  /// Заработали ли сохранённые изменения.
+  bool inForce = true;
+  @override
+  Future<bool> applied({bool wait = true}) async => inForce;
+}
+
+class _Server {
+  List<int> rounds = [1];
+  List<Map<String, Object?>> finals = [];
+  List<Map<String, Object?>> regular = [];
+  Map<String, Object?>? check;
+
+  final got = <Map<String, dynamic>>[];
+  final raw = <String>[];
+
+  /// Ответы модели, пережившие потерю шага.
+  final kept = <String>{};
+  ({int seq, int round, Set<String> waiting})? run;
+  ({int seq, Map<String, Object?> reply})? last;
+
+  /// Потерять шаг перед запросом с этим номером.
+  bool Function(int n, Map<String, dynamic> body) evict = (_, _) => false;
+
+  Iterable<Map<String, dynamic>> get steps =>
+      got.where((b) => b['path'] == '/v1/chat');
+
+  Map<String, Object?> _error(String code, [Map<String, Object?> x = const {}]) =>
+      {
+        'error': {'code': code, 'message': 'msg-$code', ...x},
+      };
+
+  Map<String, Object?> _ask() {
+    final r = run!;
+    return {
+      'seq': r.seq,
+      'items': <Object?>[],
+      'done': false,
+      'model_requests': [
+        for (final id in r.waiting)
+          {
+            'id': id,
+            'path': 'chat/completions',
+            'timeout_ms': 120000,
+            'body': {'model': 'x', 'q': id, 'temperature': 1.0},
+          },
+      ],
+    };
+  }
+
+  Map<String, Object?> _advance(int seq, int from) {
+    for (var i = from; i < rounds.length; i++) {
+      final ids = {
+        for (var k = 0; k < rounds[i]; k++) 'm${k}_$seq-$i-$k',
+      }.difference(kept);
+      if (ids.isNotEmpty) {
+        run = (seq: seq, round: i, waiting: ids);
+        return _ask();
+      }
+    }
+    run = null;
+    final reply = check == null ? finals.removeAt(0) : {'check': check};
+    last = (seq: seq, reply: reply);
+    return reply;
+  }
+
+  Map<String, Object?> handle(String path, Map<String, dynamic> body) {
+    got.add({'path': path, ...body});
+    if (path != '/v1/chat') return {'ok': true};
+    if (evict(steps.length, body)) run = null;
+    final seq = body['seq'] as int;
+    if (last?.seq == seq) return last!.reply;
+    if (body['own_model'] == null) {
+      run = null;
+      final r = regular.removeAt(0);
+      if (!r.containsKey('error')) last = (seq: seq, reply: r);
+      return r;
+    }
+    final results = body['model_results'] as List?;
+    if (results == null) {
+      return run?.seq == seq ? _ask() : _advance(seq, 0);
+    }
+    for (final r in results.cast<Map>()) {
+      if (r['status'] == 200) kept.add('${r['id']}');
+    }
+    final r = run;
+    if (r == null || r.seq != seq) return _error('model_lost');
+    for (final x in results.cast<Map>()) {
+      if (x['status'] != 200) {
+        run = null;
+        return switch (x['status']) {
+          401 => _error('own_model_key', {'model_status': 401}),
+          429 => _error('own_model_limit',
+              {'model_status': 429, 'detail': 'quota', 'retry_after_s': 53}),
+          404 => _error('own_model_missing', {'model_status': 404}),
+          _ => _error('own_model_failed', {'model_status': x['status']}),
+        };
+      }
+    }
+    return _advance(seq, r.round);
+  }
+}
+
+void main() {
+  late AiChatStore store;
+  late _Server server;
+  late AiChatController chat;
+
+  /// Что шлют поставщику: адрес, ключ, тело.
+  late List<({Uri url, String? auth, String body})> asked;
+  late FutureOr<http.Response> Function(int n, http.Request r) provider;
+  late int statistics;
+  late _System system;
+  late List<String> calls;
+  void Function()? onRestart;
+
+  /// Проверки связи с поставщиком: их заголовки и ответит ли он.
+  late List<Map<String, String>> pings;
+  late bool Function(int n) google;
+
+  /// Обрывы запросов серверу: номер → до него или после.
+  late Map<int, bool> cuts;
+  late int chatCalls;
+
+  AiChatController create() => AiChatController(
+        client: AiChatClient(
+          client: () => MockClient((req) async {
+            if (req.url.path == '/health') return http.Response('{"ok":true}', 200);
+            if (req.method == 'GET') return http.Response('no', 404);
+            server.raw.add(req.body);
+            if (req.url.host == 'script.google.com') {
+              return http.Response('{"status":0,"error":"x"}', 200);
+            }
+            final chatStep = req.url.path == '/v1/chat';
+            final cut = chatStep ? cuts.remove(++chatCalls) : null;
+            if (cut == true) throw const SocketException('cut');
+            final r = server.handle(
+                req.url.path, jsonDecode(req.body) as Map<String, dynamic>);
+            if (cut == false) throw const SocketException('cut');
+            return http.Response.bytes(
+                utf8.encode(jsonEncode({'v': 1, ...r})), 200);
+          }),
+        ),
+        models: () => AiModelCaller(
+          retryDelays: const [Duration.zero, Duration.zero],
+          client: () => MockClient((r) async {
+            if (r.method == 'GET') {
+              pings.add(r.headers);
+              if (google(pings.length)) return http.Response('', 404);
+              throw const SocketException('cut');
+            }
+            asked.add(
+                (url: r.url, auth: r.headers['authorization'], body: r.body));
+            return provider(asked.length, r);
+          }),
+        ),
+        store: () async => store,
+        turnStatisticsOn: () async => statistics++,
+        system: system,
+        times: const AiGuardTimes(
+          pingEvery: Duration(milliseconds: 2),
+          pingFor: Duration(milliseconds: 10),
+          vpnGrace: Duration(milliseconds: 2),
+          lateEvery: Duration(milliseconds: 5),
+        ),
+        retryDelays: const [Duration.zero, Duration.zero],
+        runner: (labels, collect) => AiBatchRunner(
+          labels: labels,
+          collectSecrets: collect,
+          router: Router()
+            ..mount('/state', (_, _) async => const JsonResponse({'ok': true}))
+            ..mount('/logs', (_, _) async => const JsonResponse({'ok': true}))
+            ..mount('/subs', (_, _) async => const JsonResponse({'ok': true}))
+            ..mount('/action', (r, _) async {
+              onRestart?.call();
+              return const JsonResponse({'ok': true});
+            })
+            ..mount('/dns', (r, _) async {
+              calls.add('${r.method} ${r.path}');
+              return const JsonResponse({'ok': true});
+            })
+            ..mount('/rules', (_, _) async => const JsonResponse({'ok': true})),
+        ),
+      );
+
+  setUpAll(loadTestRegistry);
+  setUp(() async {
+    await setUpTempStorage();
+    final dir = await Directory.systemTemp.createTemp('ai_own_');
+    addTearDown(() async {
+      // Чат мог ещё договаривать с сервером и писать разговор: ждём тишины.
+      for (var i = 0; i < 400 && (chat.busy || chat.phase != AiGuardPhase.idle);
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await chat.saved;
+      for (var i = 0;; i++) {
+        try {
+          return await dir.delete(recursive: true);
+        } on FileSystemException {
+          if (i == 20) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+    });
+    store = AiChatStore(dir);
+    server = _Server();
+    asked = [];
+    cuts = {};
+    chatCalls = 0;
+    statistics = 0;
+    system = _System();
+    calls = [];
+    onRestart = null;
+    pings = [];
+    google = (_) => true;
+    provider = (n, r) => http.Response('{"choices":[],"n":$n}', 200);
+    DebugRegistry.I.home = HomeController();
+    DebugRegistry.I.sub = SubscriptionController();
+    chat = create();
+  });
+  tearDown(() {
+    chat.dispose();
+    DebugRegistry.I.home?.dispose();
+    DebugRegistry.I.sub?.dispose();
+    DebugRegistry.I.home = null;
+    DebugRegistry.I.sub = null;
+  });
+
+  AiOwnModel own({bool on = true, String key = _key}) => AiOwnModel(
+      provider: _google, key: key, model: _google.models.first, on: on);
+
+  Future<void> activated({bool promo = true, bool on = true}) async {
+    await store.write(AiChatDeviceState(
+        token: 't' * 43,
+        active: true,
+        ownOnly: !promo,
+        code: promo ? 'AB2C-3D4E-5FGH' : null,
+        own: own(on: on)));
+    await chat.open();
+  }
+
+  Future<void> idle() async {
+    for (var i = 0; i < 400 && chat.busy; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(chat.busy, isFalse);
+  }
+
+  AiNoticeEntry notice() => chat.entries.last as AiNoticeEntry;
+  String answer() => (chat.entries.last as AiAnswerEntry).text;
+
+  test('несколько кругов и два запроса разом: байты, адрес, ключ, seq, подпись',
+      () async {
+    await activated();
+    server
+      ..rounds = [1, 2, 1]
+      ..finals = [_says('done', model: 'gemini-3.5-flash-lite')];
+    // Второй круг отвечает, только когда пришли оба его запроса.
+    final both = Completer<void>();
+    provider = (n, r) async {
+      if (n == 3) both.complete();
+      if (n == 2 || n == 3) await both.future;
+      return http.Response('{"n":$n}', 200);
+    };
+    await chat.send('hi');
+    expect(answer(), 'done');
+    expect((chat.entries.last as AiAnswerEntry).model, 'gemini-3.5-flash-lite');
+    expect(asked, hasLength(4));
+    for (final a in asked) {
+      expect('${a.url}',
+          'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+      expect(a.auth, 'Bearer $_key');
+      expect(jsonDecode(a.body), containsPair('temperature', 1.0));
+    }
+    final steps = server.steps.toList();
+    expect(steps, hasLength(4));
+    for (final s in steps) {
+      expect([s['seq'], s['own_model']], [
+        1,
+        {'model': 'gemini-3.5-flash-lite'},
+      ]);
+    }
+    expect([for (final s in steps.skip(1)) (s['model_results'] as List).length],
+        [1, 2, 1]);
+    expect(steps[1]['events'], isEmpty);
+    // Имя модели переживает перезапуск.
+    await chat.saved;
+    chat.dispose();
+    chat = create();
+    await chat.open();
+    expect((chat.entries.last as AiAnswerEntry).model, 'gemini-3.5-flash-lite');
+  });
+
+  test('обрыв связи с сервером в каждой точке: ответ есть, модель о том же '
+      'второй раз не спрашивается', () async {
+    for (final before in [true, false]) {
+      for (var at = 1; at <= 3; at++) {
+        server = _Server()
+          ..rounds = [2, 1]
+          ..finals = [_says('done')];
+        asked = [];
+        chatCalls = 0;
+        cuts = {at: before};
+        await activated();
+        chat.newConversation();
+        await chat.send('hi');
+        if (at == 1) {
+          // Обычный шаг: повторяет человек.
+          expect(notice().kind, AiNoticeKind.offline);
+          await chat.retry();
+        }
+        expect(answer(), 'done', reason: 'обрыв $at, до сервера: $before');
+        expect({for (final a in asked) a.body}, hasLength(3));
+        expect(asked, hasLength(3), reason: 'обрыв $at, до сервера: $before');
+      }
+    }
+  });
+
+  test('связь с сервером пропала надолго: ответ модели цел до «Повторить»',
+      () async {
+    await activated();
+    server.finals = [_says('done')];
+    cuts = {2: true, 3: true, 4: true};
+    await chat.send('hi');
+    expect(notice().kind, AiNoticeKind.offline);
+    await chat.retry();
+    expect([answer(), asked.length], ['done', 1]);
+  });
+
+  test('обрыв запроса к модели — те же байты; насовсем — отказ', () async {
+    await activated();
+    server.finals = [_says('done'), _says('again')];
+    provider = (n, r) =>
+        n < 3 ? throw const SocketException('cut') : http.Response('{}', 200);
+    await chat.send('hi');
+    expect(answer(), 'done');
+    expect([asked.length, {for (final a in asked) a.body}.length], [3, 1]);
+
+    provider = (n, r) => throw const SocketException('cut');
+    await chat.send('more');
+    expect(notice().kind, AiNoticeKind.ownModel);
+    expect(asked, hasLength(6));
+    final failed = server.steps.last['model_results'] as List;
+    expect(failed.single, {'id': isNotNull, 'status': 0, 'body': null});
+    // Тот же вопрос с тем же номером.
+    provider = (n, r) => http.Response('{}', 200);
+    await chat.retry();
+    expect([answer(), server.steps.last['seq']], ['again', 2]);
+  });
+
+  test('медленный ответ модели ждут до срока: ни обрыва, ни повтора', () async {
+    var hits = 0;
+    final caller = AiModelCaller(
+        retryDelays: const [Duration(milliseconds: 1), Duration(milliseconds: 1)],
+        client: () => MockClient((_) async {
+              hits++;
+              await Future<void>.delayed(const Duration(milliseconds: 900));
+              return http.Response('{"slow":true}', 200);
+            }));
+    final r = await caller.ask(own(), {
+      'id': 'm',
+      'path': 'chat/completions',
+      'timeout_ms': 5000,
+      'body': {},
+    });
+    expect([r['status'], r['body'], hits], [200, {'slow': true}, 1]);
+  });
+
+  test('модель молчит дольше срока — без повтора', () async {
+    final caller = AiModelCaller(
+        client: () => MockClient((_) => Completer<http.Response>().future));
+    final r = await caller.ask(own(),
+        {'id': 'm', 'path': 'chat/completions', 'timeout_ms': 1000, 'body': {}});
+    expect(r['status'], 0);
+  });
+
+  test('сервер потерял шаг: исходный шаг заново, человек не видит', () async {
+    await activated();
+    server
+      ..rounds = [1, 1]
+      ..finals = [_says('done')]
+      ..evict = (n, b) => b['model_results'] != null;
+    await chat.send('hi');
+    expect(chat.entries, hasLength(2));
+    expect([answer(), asked.length], ['done', 2]);
+    final steps = server.steps.toList();
+    expect([for (final s in steps) s.containsKey('model_results')],
+        [false, true, false, true, false]);
+    expect(steps[2]['events'], steps[0]['events']);
+  });
+
+  test('модель недоступна, а сервер не дождался: отказ виден сразу, заново '
+      'модель не ждут', () async {
+    await activated();
+    var once = true;
+    server.evict = (n, b) {
+      final lose = once && b['model_results'] != null;
+      if (lose) once = false;
+      return lose;
+    };
+    provider = (n, r) => throw const SocketException('cut');
+    await chat.send('hi');
+    expect(notice().kind, AiNoticeKind.ownModel);
+    expect(asked, hasLength(3)); // запрос и два повтора, а не шесть
+  });
+
+  test('шаг теряется каждый раз: повторы кончаются', () async {
+    await activated();
+    server.evict = (n, b) {
+      server.kept.clear();
+      return b['model_results'] != null;
+    };
+    // Сервер забыл и ответы: иначе он закончил бы сам.
+    final lost = _Forgetful()..finals = [_says('never')];
+    server = lost;
+    await chat.send('hi');
+    expect(notice().kind, AiNoticeKind.upstream);
+    expect(asked, hasLength(1), reason: 'ответ уже на телефоне');
+    expect(server.steps.length, lessThan(20));
+  });
+
+  test('каждый отказ поставщика: слова, срок, шаг цел', () async {
+    await activated();
+    for (final (status, message, limit) in [
+      (401, 'msg-own_model_key', false),
+      (429, 'msg-own_model_limit', true),
+      (404, 'msg-own_model_missing', false),
+      (500, 'msg-own_model_failed', false),
+    ]) {
+      provider = (n, r) => http.Response('{"error":{"message":"e"}}', status);
+      if (chat.entries.isEmpty) {
+        await chat.send('hi');
+      } else {
+        await chat.retry();
+      }
+      final n = notice();
+      expect([n.kind, n.message, n.modelLimit],
+          [AiNoticeKind.ownModel, message, limit]);
+      if (limit) {
+        expect(n.detail, 'quota');
+        expect(n.retryAt!.difference(DateTime.now()).inSeconds,
+            inInclusiveRange(50, 53));
+      }
+      expect([chat.ownOn, chat.entries.length], [true, 2]);
+    }
+    // Другая модель: тот же вопрос, новое имя.
+    provider = (n, r) => http.Response('{}', 200);
+    server.finals = [_says('ok')];
+    await chat.setOwnModelName(_google.models[1]);
+    await chat.retry();
+    expect(answer(), 'ok');
+    expect(server.steps.last['own_model'], {'model': _google.models[1]});
+    expect(server.steps.last['seq'], 1);
+  });
+
+  test('возврат к обычному режиму: тот же вопрос без own_model', () async {
+    await activated();
+    provider = (n, r) => http.Response('', 401);
+    await chat.send('hi');
+    server.regular = [_says('regular')];
+    await chat.backToRegular();
+    expect([answer(), chat.ownOn], ['regular', false]);
+    final s = server.steps.last;
+    expect([s.containsKey('own_model'), s['seq']], [false, 1]);
+    expect((s['events'] as List).single, {'type': 'message', 'text': 'hi'});
+    expect((await store.read()).own!.key, _key, reason: 'ключ остаётся');
+  });
+
+  test('режим переключают посреди разговора', () async {
+    await activated(on: false);
+    server.regular = [_says('1'), _says('3')];
+    server.finals = [_says('2')];
+    await chat.send('a');
+    await chat.setOwnOn(true);
+    await chat.send('b');
+    expect(answer(), '2');
+    expect([
+      for (final s in server.steps) (s['seq'], s['own_model'] != null),
+    ], [(1, false), (2, true), (2, true)]);
+    expect({for (final s in server.steps) s['conversation']}, hasLength(1));
+  });
+
+  test('режим сменили, пока модель думает: соединение рвётся, шаг уходит '
+      'обычным; новый разговор тоже его бросает', () async {
+    // Тестовая среда подменяет HttpClient, а здесь нужен настоящий.
+    final was = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = was);
+    final slow = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => slow.close(force: true));
+    var hits = StreamController<void>.broadcast();
+    slow.listen((r) => hits.add(null)); // не отвечает никогда
+    final there = AiProvider(
+        id: 'google',
+        name: 'T',
+        baseUrl: 'http://127.0.0.1:${slow.port}/v1/',
+        models: const ['m'],
+        keyPage: '',
+        limitsPage: '',
+        keySteps: () => const []);
+    final real = AiModelCaller(retryDelays: const [Duration.zero]);
+    await activated();
+    chat.dispose();
+    chat = AiChatController(
+      client: AiChatClient(
+          client: () => MockClient((req) async => req.method == 'GET'
+              ? http.Response('', 404)
+              : http.Response.bytes(
+                  utf8.encode(jsonEncode({
+                    'v': 1,
+                    ...server.handle(req.url.path,
+                        jsonDecode(req.body) as Map<String, dynamic>),
+                  })),
+                  200))),
+      models: () => real,
+      store: () async => store,
+      turnStatisticsOn: () async {},
+    );
+    await chat.open();
+    await chat.connectOwn(AiOwnModel(provider: there, key: _key, model: 'm'));
+    server.regular = [_says('regular')];
+    var hit = hits.stream.first;
+    final going = chat.send('a');
+    await hit;
+    await chat.setOwnOn(false);
+    await going.timeout(const Duration(seconds: 5));
+    expect(answer(), 'regular');
+
+    await chat.setOwnOn(true);
+    hit = hits.stream.first;
+    final dropped = chat.send('b');
+    await hit;
+    chat.newConversation();
+    await dropped.timeout(const Duration(seconds: 5));
+    expect([chat.entries, chat.busy], [isEmpty, false]);
+    expect(server.steps.last.containsKey('model_results'), isFalse);
+    await hits.close();
+  });
+
+  test('другая модель посреди шага: начатый доделывает прежняя', () async {
+    await activated();
+    server
+      ..rounds = [1, 1]
+      ..finals = [_says('1'), _says('2')];
+    provider = (n, r) async {
+      if (n == 1) await chat.setOwnModelName(_google.models[1]);
+      return http.Response('{}', 200);
+    };
+    await chat.send('a');
+    await chat.send('b');
+    expect([
+      for (final s in server.steps) ((s['own_model'] as Map)['model'], s['seq']),
+    ], [
+      for (var i = 0; i < 3; i++) (_google.models[0], 1),
+      for (var i = 0; i < 3; i++) (_google.models[1], 2),
+    ]);
+  });
+
+  test('сообщение, пока модель думает, ждёт очереди', () async {
+    await activated();
+    server.finals = [_says('1'), _says('2')];
+    provider = (n, r) async {
+      if (n == 1) await chat.send('second');
+      return http.Response('{}', 200);
+    };
+    await chat.send('first');
+    await idle();
+    expect(answer(), '2');
+    final sent = [
+      for (final s in server.steps)
+        if (s['model_results'] == null) (s['events'] as List).single['text'],
+    ];
+    expect(sent, ['first', 'second']);
+  });
+
+  test('отмена карточки уходит своей модели', () async {
+    await activated();
+    server.finals = [
+      {
+        'items': [
+          {
+            'type': 'run',
+            'id': 'b1',
+            'calls': [
+              {'label': 'D', 'method': 'DELETE', 'api': '/subs/x'},
+            ],
+          },
+        ],
+        'done': false,
+      },
+      _says('ok'),
+    ];
+    await chat.send('a');
+    await chat.cancelRun(chat.entries.last as AiRunEntry);
+    expect(answer(), 'ok');
+    final s = server.steps.elementAt(2);
+    expect((s['events'] as List).single, {'type': 'run_cancelled', 'run': 'b1'});
+    expect(s['own_model'], isNotNull);
+  });
+
+  test('приложение закрыли посреди запроса к модели: вопрос цел', () async {
+    await activated();
+    final started = Completer<void>();
+    provider = (n, r) {
+      if (!started.isCompleted) started.complete();
+      return Completer<http.Response>().future;
+    };
+    unawaited(chat.send('hi'));
+    await started.future;
+    await chat.saved;
+    chat = create();
+    await chat.open();
+    expect(notice().kind, AiNoticeKind.upstream);
+    provider = (n, r) => http.Response('{}', 200);
+    server.finals = [_says('done')];
+    await chat.retry();
+    expect(answer(), 'done');
+  });
+
+  test('ключ не попадает на сервер, в журнал и в файл разговора', () async {
+    await activated();
+    final logFrom = AppLog.I.entries.length;
+    final half = _key.substring(0, 20);
+    final leaks = [
+      http.Response('{"error":{"message":"bad key $_key"}}', 400),
+      http.Response('{"error":{"message":"bad key $half..."}}', 400),
+      http.Response('{"error":{"message":"${Uri.encodeComponent(_key)}"}}', 500),
+      http.Response('Incorrect key $_key', 401),
+      http.Response('<html>$_key</html>', 502),
+    ];
+    server.finals = [_says('ok')];
+    provider = (n, r) => n == 1
+        ? throw http.ClientException('header Bearer $_key', r.url)
+        : n - 2 < leaks.length
+            ? leaks[n - 2]
+            : http.Response('{"echo":"$_key"}', 200);
+    await chat.send('my key is $_key');
+    for (var i = 0; i < 6 && chat.entries.last is AiNoticeEntry; i++) {
+      await chat.retry();
+    }
+    expect(answer(), 'ok');
+    await chat.checkOwn(own());
+    final out = [
+      ...server.raw,
+      for (final e in AppLog.I.entries) e.message,
+      aiChatTranscript(chat),
+    ].join('\n');
+    expect(AppLog.I.entries.length, greaterThan(logFrom));
+    expect(out, contains('model_results'));
+    for (var i = 0; i + 8 <= _key.length; i++) {
+      expect(out, isNot(contains(_key.substring(i, i + 8))));
+    }
+    expect(out, isNot(contains('generativelanguage')));
+  });
+
+  test('путь из ответа сервера: только простой относительный', () {
+    final o = own();
+    expect('${o.endpoint('chat/completions')}',
+        '${_google.baseUrl}chat/completions');
+    for (final bad in [
+      '../x', 'a/../b', 'a/..', '/chat', '//evil.example/x', 'https://evil.example/',
+      'http:evil', 'a?x=1', 'a#b', r'a\b', '%2e%2e/x', '', 'a//b', 'x@evil', null, 5,
+    ]) {
+      expect(o.endpoint(bad), isNull, reason: '$bad');
+    }
+    // Хвостовая черта адреса путь не ломает.
+    for (final base in ['https://a.example/v1', 'https://a.example/v1//']) {
+      final p = AiProvider(id: 'x', name: 'x', baseUrl: base, models: const ['m'],
+          keyPage: '', limitsPage: '', keySteps: () => const []);
+      expect('${AiOwnModel(provider: p, key: 'k', model: 'm').endpoint('chat/completions')}',
+          'https://a.example/v1/chat/completions');
+    }
+  });
+
+  test('чужой путь не выполняется, перенаправление не ведёт ключ дальше',
+      () async {
+    var calls = 0;
+    final caller = AiModelCaller(
+        client: () => MockClient((r) async {
+              calls++;
+              expect(r.followRedirects, isFalse);
+              return http.Response('', 302,
+                  headers: {'location': 'https://evil.example/'});
+            }));
+    final bad = await caller.ask(own(), {'id': 'm', 'path': '../x', 'body': {}});
+    expect([bad['status'], calls], [0, 0]);
+    final moved =
+        await caller.ask(own(), {'id': 'm', 'path': 'chat/completions', 'body': {}});
+    expect([moved['status'], calls], [302, 1]);
+  });
+
+  test('«Проверить»: свой разговор, текущий не тронут; умеет, не умеет, отказ',
+      () async {
+    await activated();
+    server.finals = [_says('1'), _says('2')];
+    await chat.send('a');
+    final talk = server.steps.first['conversation'];
+    await chat.saved;
+    final before = await store.readConversation();
+    server
+      ..last = null
+      ..check = {'ok': true, 'tools': true};
+    expect((await chat.checkOwn(own(on: false))).check, {'ok': true, 'tools': true});
+    final s = server.steps.last;
+    expect([s['conversation'] == talk, s['seq']], [false, 1]);
+    server
+      ..last = null
+      ..kept.clear()
+      ..check = {'ok': true, 'tools': false};
+    expect((await chat.checkOwn(own())).check!['tools'], isFalse);
+    server
+      ..last = null
+      ..kept.clear();
+    provider = (n, r) => http.Response('', 401);
+    expect((await chat.checkOwn(own())).errorCode, 'own_model_key');
+    expect(await store.readConversation(), before);
+    provider = (n, r) => http.Response('{}', 200);
+    server
+      ..run = null
+      ..check = null;
+    await chat.send('b');
+    expect([answer(), server.steps.last['seq'], server.steps.last['conversation']],
+        ['2', 2, talk]);
+  });
+
+  group('включение без промокода', () {
+    test('чистый чат: активация без кода, статистика, приветствие, выключение '
+        'стирает ключ', () async {
+      await chat.open();
+      expect(chat.active, isFalse);
+      // «Проверить» до подключения чат не включает.
+      server.check = {'ok': true, 'tools': true};
+      expect((await chat.checkOwn(own())).check, isNotNull);
+      expect([chat.active, statistics, chat.entries], [false, 0, isEmpty]);
+      server
+        ..check = null
+        ..last = null
+        ..rounds = []
+        ..finals = [_says('Hello')];
+      expect(await chat.connectOwn(own()), isNull);
+      await idle();
+      expect([chat.active, chat.hasPromo, chat.ownOn, statistics],
+          [true, false, true, 1]);
+      expect(answer(), 'Hello');
+      final activations =
+          server.got.where((b) => b['path'] == '/v1/activate').toList();
+      for (final a in activations) {
+        expect([a['own_model'], a.containsKey('code')], [true, false]);
+      }
+      expect({for (final a in activations) a['token']}, hasLength(1));
+      // Обычного режима нет: выключить свою модель нельзя.
+      await chat.setOwnOn(false);
+      expect(chat.ownOn, isTrue);
+
+      expect(await chat.turnOff(), isTrue);
+      expect((await store.read()).own, isNull);
+      expect(await store.file.readAsString(), isNot(contains(_key)));
+    });
+
+    test('промокод после неё: разговор остаётся, режим обычный', () async {
+      await activated(promo: false);
+      server.finals = [_says('own')];
+      await chat.send('a');
+      final talk = server.steps.last['conversation'];
+      expect(await chat.activate('ab2c 3d4e 5fgh'), isNull);
+      expect([chat.hasPromo, chat.ownOn, chat.entries.length], [true, false, 2]);
+      server.regular = [_says('regular')];
+      await chat.send('b');
+      final s = server.steps.last;
+      expect([s['conversation'], s['seq'], s.containsKey('own_model')],
+          [talk, 2, false]);
+      expect((await store.read()).ownOnly, isFalse);
+      // Обратно — без новой активации.
+      await chat.setOwnOn(true);
+      expect(chat.ownOn, isTrue);
+    });
+
+    test('нет связи — ничего не включено', () async {
+      chat.dispose();
+      chat = AiChatController(
+          client: AiChatClient(
+              client: () =>
+                  MockClient((_) async => throw const SocketException('cut'))),
+          store: () async => store,
+          turnStatisticsOn: () async => statistics++);
+      await chat.open();
+      expect((await chat.connectOwn(own()))!.ok, isFalse);
+      expect((await chat.checkOwn(own())).ok, isFalse);
+      expect([chat.active, statistics], [false, 0]);
+    });
+  });
+
+  Map<String, Object?> changesDns() => {
+        'items': [
+          {
+            'type': 'run',
+            'id': 'b1',
+            'calls': [
+              {'label': 'DNS', 'method': 'PUT', 'api': '/dns/rules', 'body': {}},
+            ],
+          },
+        ],
+        'done': false,
+      };
+
+  group('права при подключении', () {
+    Future<void> promoChat(AiPermissions p) async {
+      await store.write(AiChatDeviceState(
+          token: 't' * 43, active: true, code: 'AB2C', permissions: p));
+      await chat.open();
+    }
+
+    List<bool> p() => [
+          for (final x in [chat.permissions])
+            ...[x.bypass, x.change, x.logs, x.config, x.api],
+        ];
+
+    test('чат уже работал: спрашивает о каждом изменении, говорит об этом один '
+        'раз; дальше решает человек', () async {
+      await promoChat(const AiPermissions());
+      await chat.connectOwn(own());
+      expect(p(), [false, false, true, true, true]);
+      expect(chat.entries.single, isA<AiAsksFirstEntry>());
+
+      // Смена DNS ждёт карточку, хотя чтения идут сами.
+      server.finals = [changesDns(), _says('ok')];
+      await chat.send('fix dns');
+      final card = chat.entries.last as AiRunEntry;
+      expect([card.state, calls], [AiCardState.waiting, isEmpty]);
+      await chat.approveRun(card);
+      expect(calls, ['PUT /dns/rules']);
+
+      await chat.setPermissions(const AiPermissions());
+      await chat.setOwnModelName(_google.models[1]);
+      await chat.connectOwn(own(key: 'AIzaSyANOTHER-key'));
+      await chat.setOwnOn(false);
+      await chat.setOwnOn(true);
+      await chat.activate('AB2C');
+      await chat.setOwnOn(true);
+      expect(p(), everyElement(isTrue));
+      expect(chat.entries.whereType<AiAsksFirstEntry>(), hasLength(1));
+      // Строка переживает перезапуск.
+      await chat.saved;
+      chat.dispose();
+      chat = create();
+      await chat.open();
+      expect(chat.entries.whereType<AiAsksFirstEntry>(), hasLength(1));
+    });
+
+    test('оба уже выключены — без строки', () async {
+      await promoChat(const AiPermissions(bypass: false, change: false));
+      await chat.connectOwn(own());
+      expect(chat.entries, isEmpty);
+    });
+
+    test('чат включён сразу своей моделью', () async {
+      await chat.open();
+      server
+        ..rounds = []
+        ..finals = [_says('Hello')];
+      await chat.connectOwn(own());
+      await idle();
+      expect(p(), [false, false, true, true, true]);
+      expect(chat.entries.single, isA<AiAnswerEntry>());
+    });
+
+    test('промокод: умолчание прежнее', () async {
+      await chat.open();
+      server.regular = [_says('Hello')];
+      await chat.activate('AB2C');
+      await idle();
+      expect(p(), everyElement(isTrue));
+    });
+  });
+
+  group('откат', () {
+    Map results() => (server.steps
+            .lastWhere((s) => s['model_results'] == null)['events'] as List)
+        .single as Map;
+
+    test('сервер отвечает, поставщик нет: изменение отменено, ключ и модель '
+        'прежние', () async {
+      await activated();
+      final before = await store.file.readAsString();
+      google = (n) => n == 1;
+      server.finals = [changesDns(), _says('ok')];
+      await chat.send('do');
+      expect(system.log, ['take ai_start', 'take ai_step', 'restore ai_step']);
+      expect([results()['rolled_back'], results()['rollback_reason']],
+          [true, 'no_connection']);
+      for (final h in pings) {
+        expect('$h', isNot(contains(_key)));
+        expect(h.keys, isNot(contains('authorization')));
+      }
+      expect([chat.ownModel!.key, chat.ownModel!.model, chat.ownOn],
+          [_key, _google.models.first, true]);
+      Object? saved(String s) => (jsonDecode(s) as Map)['own_model'];
+      expect(saved(await store.file.readAsString()), saved(before));
+      // Снапшоты приложения берут состав слота; файла чата в нём нет.
+      for (final e in WorkspaceStore.kSlotEntries) {
+        expect(e.name, isNot(contains('ai_chat')));
+      }
+      // Возможности приложения сервер видит и в этом режиме.
+      for (final s in server.steps.where((s) => s['model_results'] == null)) {
+        expect([s['snapshots'], s['delete_choice'], s['own_model'] != null],
+            [true, true, true]);
+      }
+      server.finals = [_says('fine')];
+      await chat.undoAll();
+      await chat.send('next');
+      expect(server.steps.any((s) => (s['events'] as List)
+          .any((e) => (e as Map)['type'] == 'undone_all')), isTrue);
+    });
+
+    Map<String, Object?> restarts() => {
+          'items': [
+            {
+              'type': 'run',
+              'id': 'b2',
+              'calls': [
+                {'label': 'R', 'method': 'POST', 'api': '/action/reconnect'},
+              ],
+            },
+          ],
+          'done': false,
+        };
+
+    test('правило ещё не действует, поставщик пропал после перезапуска: '
+        'отменены оба шага, помощник знает', () async {
+      await activated();
+      system.inForce = false;
+      server.finals = [changesDns(), _says('added')];
+      await chat.send('block');
+      expect(system.log, isNot(contains('restore ai_step')));
+
+      onRestart = () {
+        system.inForce = true;
+        google = (_) => false;
+      };
+      system.onRestore = () => google = (_) => true;
+      server.finals = [restarts(), _says('ok')];
+      await chat.send('restart');
+      if ((chat.entries.whereType<AiRunEntry>().last).state ==
+          AiCardState.waiting) {
+        await chat.approveRun(chat.entries.whereType<AiRunEntry>().last);
+      }
+      expect(system.log.where((x) => x == 'take ai_step'), hasLength(1));
+      expect(system.log.last, 'restore ai_step');
+      expect([for (final e in chat.entries.whereType<AiRunEntry>()) e.undone],
+          [true, true]);
+      final told = jsonEncode([for (final s in server.steps) s['events']]);
+      expect(told, contains('undone_all'));
+      expect(answer(), 'ok');
+    });
+
+    test('VPN перезапустил человек, поставщик пропал: приложение спрашивает',
+        () async {
+      await activated();
+      system.inForce = false;
+      server.finals = [changesDns(), _says('added')];
+      await chat.send('block');
+      system.inForce = true;
+      google = (_) => false;
+      provider = (n, r) => throw const SocketException('cut');
+      await chat.send('hi');
+      for (var i = 0;
+          i < 200 && !chat.entries.whereType<AiNoticeEntry>().any(
+              (e) => e.kind == AiNoticeKind.undoAskPlain);
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect([for (final e in chat.entries.whereType<AiNoticeEntry>()) e.kind],
+          contains(AiNoticeKind.undoAskPlain));
+      expect(system.log, isNot(contains('restore ai_step')));
+    });
+
+    test('обычный режим поставщика не спрашивает', () async {
+      await activated(on: false);
+      google = (_) => false;
+      server.regular = [changesDns(), _says('ok')];
+      await chat.send('do');
+      expect([pings, system.log.contains('restore ai_step')], [isEmpty, false]);
+    });
+  });
+
+  test('ключ с пробелами и переводом строки', () {
+    expect(AiOwnModel.cleanKey(' AIza\nSy \u200B12\t3\r\n'), 'AIzaSy123');
+  });
+
+  test('хранение: туда и обратно; незнакомый поставщик — нет своей модели', () {
+    final o = AiOwnModel.fromJson(jsonDecode(jsonEncode(own(on: false).toJson())))!;
+    expect([o.key, o.model, o.on, o.provider.id],
+        [_key, _google.models.first, false, 'google']);
+    expect(AiOwnModel.fromJson({'provider': 'z', 'key': 'k', 'model': 'm'}), isNull);
+  });
+}
+
+/// Забывает шаг вместе с ответами модели.
+class _Forgetful extends _Server {
+  @override
+  Map<String, Object?> handle(String path, Map<String, dynamic> body) {
+    if (body['model_results'] != null) {
+      got.add({'path': path, ...body});
+      run = null;
+      return _error('model_lost');
+    }
+    return super.handle(path, body);
+  }
+}

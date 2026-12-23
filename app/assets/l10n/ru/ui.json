@@ -1,9 +1,27 @@
 {
+  "This link is empty or damaged": {
+    "value": "Ссылка пустая или повреждена"
+  },
+  "This link has no subscription address": {
+    "value": "В ссылке нет адреса подписки"
+  },
+  "This link has a subscription address instead of a server": {
+    "value": "В ссылке адрес подписки, а не сервер"
+  },
+  "This link is too large": {
+    "value": "Ссылка слишком большая"
+  },
   "No target — set to %s, rule disabled": {
     "value": "Нет цели — задано %s, правило выключено"
   },
   "Copy as link": {
     "value": "Скопировать как ссылку"
+  },
+  "Only where missing": {
+    "value": "Только где нет"
+  },
+  "Only where missing → %s": {
+    "value": "Только где нет → %s"
   },
   "Opens L×Box with these rules to review": {
     "value": "Откроет L×Box с этими правилами для просмотра"
@@ -582,6 +600,12 @@
   "Prefer IPv6": {
     "value": "Предпочитать IPv6"
   },
+  "Replace existing": {
+    "value": "Заменить существующие"
+  },
+  "Replace existing → %s": {
+    "value": "Заменить существующие → %s"
+  },
   "Resolves this rule's domains to the chosen IP version before routing. IPv4 only and IPv6 only also answer DNS queries for the other version with an empty reply.": {
     "value": "Определяет адреса доменов этого правила в выбранной версии IP перед маршрутизацией. «Только IPv4» и «Только IPv6» также отвечают пустым ответом на DNS-запросы другой версии."
   },
@@ -759,6 +783,12 @@
   },
   "Add address": {
     "value": "Добавить адрес"
+  },
+  "Add to all": {
+    "value": "Добавить всем"
+  },
+  "Add to all → %s": {
+    "value": "Добавить всем → %s"
   },
   "Adding servers": {
     "value": "Добавление серверов"
@@ -1012,6 +1042,9 @@
   },
   "Add all defaults": {
     "value": "Добавить все стандартные"
+  },
+  "Create the field if the node has none": {
+    "value": "Создавать поле, если его в узле нет"
   },
   "Custom server": {
     "value": "Свой сервер"
@@ -2661,12 +2694,6 @@
   "Downloaded \"%s\"": {
     "value": "Скачан «%s»"
   },
-  "Drop existing detours — every member connects through this outbound": {
-    "value": "Сбросить существующие detour — каждый член папки подключается через этот исходящий канал"
-  },
-  "Drop existing detours — every node connects through this outbound": {
-    "value": "Сбросить существующие detour — каждый узел подключается через этот исходящий канал"
-  },
   "Each source signs the app with its own key, so builds from different sources do not install over each other. To switch: back up your settings, uninstall L×Box, install it from the new source and restore the backup.": {
     "value": "Каждый источник подписывает приложение своим ключом, поэтому сборки из разных источников не ставятся друг поверх друга. Чтобы перейти: сделайте резервную копию настроек, удалите L×Box, установите из нового источника и восстановите копию."
   },
@@ -3003,12 +3030,6 @@
   },
   "File is empty": {
     "value": "Файл пуст"
-  },
-  "Fill missing": {
-    "value": "Дополнить недостающие"
-  },
-  "Fill missing → %s": {
-    "value": "Дополнить недостающие → %s"
   },
   "Filter": {
     "value": "Фильтр"
@@ -3628,9 +3649,6 @@
   "Members connect through their personal detours": {
     "value": "Члены папки подключаются через свои личные detour"
   },
-  "Members with their own Detour server keep it; the others connect through this outbound first": {
-    "value": "Члены со своим Detour-сервером сохраняют его; остальные подключаются сначала через этот исходящий канал"
-  },
   "Memory": {
     "value": "Память"
   },
@@ -4062,9 +4080,6 @@
   "Nodes update in the list only; the config waits for the next rebuild": {
     "value": "Узлы обновятся только в списке; конфиг дождётся следующей пересборки"
   },
-  "Every node connects through this outbound first; existing detours are kept after it": {
-    "value": "Каждый узел подключается сначала через этот исходящий канал; существующие detour сохраняются после него"
-  },
   "New": {
     "value": "Новое"
   },
@@ -4216,6 +4231,24 @@
   },
   "Outbound": {
     "value": "Исходящий канал"
+  },
+  "Outbound → subscription detour → server": {
+    "value": "Исходящий → detour подписки → сервер"
+  },
+  "Outbound → server, without the subscription detour": {
+    "value": "Исходящий → сервер, без detour подписки"
+  },
+  "Outbound → server, without existing detours": {
+    "value": "Исходящий → сервер, без прежних detour"
+  },
+  "Outbound → server, unless its own Detour server is set": {
+    "value": "Исходящий → сервер, если ему не задан свой Detour-сервер"
+  },
+  "Outbound → server, if it has no detour at all": {
+    "value": "Исходящий → сервер, если у него нет никакого detour"
+  },
+  "Outbound → server, if it has no detour": {
+    "value": "Исходящий → сервер, если у него нет detour"
   },
   "Outbound \"%1$s\" detour references missing outbound \"%2$s\".": {
     "value": "Detour исходящего канала «%1$s» ссылается на несуществующий «%2$s»."
@@ -4680,17 +4713,11 @@
   "Replace": {
     "value": "Заменить"
   },
-  "Replace all": {
-    "value": "Заменить все"
-  },
   "Replace all (destructive)": {
     "value": "Заменить всё (необратимо)"
   },
   "Replace all data?": {
     "value": "Заменить все данные?"
-  },
-  "Replace all → %s": {
-    "value": "Заменить все → %s"
   },
   "Replace the existing server with this one?": {
     "value": "Заменить существующий сервер этим?"
@@ -8768,9 +8795,6 @@
   "A site or an app does not open": {
     "value": "Не открывается сайт или приложение"
   },
-  "Access code": {
-    "value": "Код доступа"
-  },
   "Activate": {
     "value": "Активировать"
   },
@@ -8821,9 +8845,6 @@
   },
   "Device": {
     "value": "Устройство"
-  },
-  "Enter another code": {
-    "value": "Ввести другой код"
   },
   "Error log": {
     "value": "Журнал ошибок"
@@ -8939,12 +8960,6 @@
   "The conversation is removed from this device, the code can be used again.": {
     "value": "Разговор удаляется с этого устройства, код можно ввести снова."
   },
-  "The conversation is removed from this device. On the server the conversation and the assistant's short notes about it are kept for up to 30 days. Your access code can be entered again on any device, but the assistant will not remember past conversations. You will be able to turn usage statistics off in App Settings.": {
-    "value": "Разговор удалится с этого устройства. На сервере разговор и краткие заметки AI-помощи о нём хранятся до 30 дней. Код доступа можно ввести снова на любом устройстве, но прошлых разговоров AI-помощь помнить не будет. Статистику использования можно будет выключить в настройках приложения."
-  },
-  "The limit of this access code is used up.": {
-    "value": "Лимит этого кода доступа исчерпан."
-  },
   "The report was not sent. Try again later.": {
     "value": "Жалоба не отправлена. Попробуйте позже."
   },
@@ -8980,9 +8995,6 @@
   },
   "You have sent %1$d messages in an hour. You can write again at %2$s.": {
     "value": "Вы отправили %1$d сообщений за час. Написать снова можно в %2$s."
-  },
-  "Your access code was revoked. The chat is closed on this device.": {
-    "value": "Ваш код доступа отозван. Чат на этом устройстве закрыт."
   },
   "[key: %s]": {
     "value": "[ключ: %s]"
@@ -9032,9 +9044,6 @@
   "Turn off statistics and the AI chat?": {
     "value": "Выключить статистику и AI-чат?"
   },
-  "The AI chat works only with statistics on. You will lose the conversation with the assistant and will not be able to use it until you enter an access code again.": {
-    "value": "AI-чат работает только с включённой статистикой. Вы потеряете переписку с AI-помощью и не сможете ею пользоваться, пока снова не введёте код доступа."
-  },
   "You": {
     "value": "Вы"
   },
@@ -9065,6 +9074,69 @@
   "Bad": {
     "value": "Плохо"
   },
+  "Undo changes": {
+    "value": "Откатить"
+  },
+  "Undo all": {
+    "value": "Откатить всё"
+  },
+  "Undo all changes?": {
+    "value": "Откатить все изменения?"
+  },
+  "The settings will return to how they were before the assistant's first change at %s. What you changed yourself after that will be undone too. The VPN may drop for a moment.": {
+    "value": "Настройки станут такими, как до первого изменения помощника в %s. Ваши правки, сделанные после этого, тоже отменятся. VPN может ненадолго прерваться."
+  },
+  "If the connection to the assistant is lost after this, the changes will not be undone automatically.": {
+    "value": "Если после этого пропадёт связь с AI-помощью, изменения не откатятся сами."
+  },
+  "Checking the connection to the assistant…": {
+    "value": "Проверяю связь с AI-помощью…"
+  },
+  "Waiting for the network to check the connection…": {
+    "value": "Жду сеть, чтобы проверить связь…"
+  },
+  "Undoing the changes…": {
+    "value": "Откатываю изменения…"
+  },
+  "All changes were undone.": {
+    "value": "Все изменения отменены."
+  },
+  "The connection to the assistant was lost, the changes were undone.": {
+    "value": "Связь с AI-помощью пропала, изменения отменены."
+  },
+  "The changes were undone, but there is still no connection to the assistant.": {
+    "value": "Изменения отменены, но связи с AI-помощью всё равно нет."
+  },
+  "The connection to the assistant was lost, and the changes could not be undone.": {
+    "value": "Связь с AI-помощью пропала, отменить изменения не удалось."
+  },
+  "The changes could not be undone.": {
+    "value": "Отменить изменения не удалось."
+  },
+  "There is no connection to the assistant after its changes.": {
+    "value": "После изменений помощника связи с ним нет."
+  },
+  "There is no connection to the assistant after its changes. The settings have changed since then: undoing will remove those edits too.": {
+    "value": "После изменений помощника связи с ним нет. С тех пор настройки менялись: откат отменит и эти правки."
+  },
+  "You can disable it instead and enable it again later.": {
+    "value": "Можно не удалять, а выключить: потом получится включить снова."
+  },
+  "The other changes will be applied.": {
+    "value": "Остальные изменения применятся."
+  },
+  "Disabled": {
+    "value": "Выключено"
+  },
+  "Settings saved. You can bring them back with Undo all.": {
+    "value": "Настройки сохранены. Вернуть их можно кнопкой «Откатить всё»."
+  },
+  "The settings were kept until %s.": {
+    "value": "Настройки были сохранены до %s."
+  },
+  "What did you like? (optional)": {
+    "value": "Что понравилось? (необязательно)"
+  },
   "What went wrong? (optional)": {
     "value": "Что было не так? (необязательно)"
   },
@@ -9076,5 +9148,116 @@
   },
   "asked later": {
     "value": "спросила позже"
+  },
+  "The conversation is removed from this device. On the server the conversation and the assistant's short notes about it are kept for up to 30 days. Your promo code can be entered again on any device, but the assistant will not remember past conversations. You will be able to turn usage statistics off in App Settings.": {
+    "value": "Разговор удалится с этого устройства. На сервере разговор и краткие заметки AI-помощи о нём хранятся до 30 дней. Промокод можно ввести снова на любом устройстве, но прошлых разговоров AI-помощь помнить не будет. Статистику использования можно будет выключить в настройках приложения."
+  },
+  "The AI chat works only with statistics on. You will lose the conversation with the assistant and will not be able to use it until you turn the chat on again.": {
+    "value": "AI-чат работает только с включённой статистикой. Вы потеряете переписку с AI-помощью и не сможете ею пользоваться, пока снова не включите чат."
+  },
+  "Open Google AI Studio with the button below. You need a Google account.": {
+    "value": "Откройте Google AI Studio: кнопка ниже, нужен аккаунт Google."
+  },
+  "Tap Create API key. If it asks for a project, choose Create project, any name will do.": {
+    "value": "Нажмите Create API key. Если спросит проект — Create project, имя любое."
+  },
+  "Copy the key (Copy key), come back here and paste it.": {
+    "value": "Скопируйте ключ (Copy key), вернитесь сюда и вставьте."
+  },
+  "Promo code": {
+    "value": "Промокод"
+  },
+  "Enter promo code": {
+    "value": "Ввести промокод"
+  },
+  "Connect your own model": {
+    "value": "Подключить свою модель"
+  },
+  "The code comes from the L×Box developer.": {
+    "value": "Код выдаёт разработчик L×Box."
+  },
+  "Your Google API key, no promo code.": {
+    "value": "Ваш API-ключ Google, промокод не нужен."
+  },
+  "Own model": {
+    "value": "Своя модель"
+  },
+  "Provider": {
+    "value": "Поставщик"
+  },
+  "Model": {
+    "value": "Модель"
+  },
+  "API key": {
+    "value": "API-ключ"
+  },
+  "How to get a %s key": {
+    "value": "Как получить ключ %s"
+  },
+  "Open Google AI Studio": {
+    "value": "Открыть Google AI Studio"
+  },
+  "The key stays on this device. The conversation is kept on our server for 30 days.": {
+    "value": "Ключ остаётся на устройстве. Переписка хранится на нашем сервере 30 дней."
+  },
+  "Enter the key to connect the model.": {
+    "value": "Чтобы подключить модель, введите ключ."
+  },
+  "The model could not be checked. Try again later.": {
+    "value": "Не удалось проверить модель. Попробуйте позже."
+  },
+  "The model answers but cannot perform actions. Choose another model.": {
+    "value": "Модель отвечает, но действий выполнять не сможет. Выберите другую."
+  },
+  "You can try again now.": {
+    "value": "Можно повторить."
+  },
+  "You can try again in %d s.": {
+    "value": "Повторить можно через %d с."
+  },
+  "You can try again at %s.": {
+    "value": "Повторить можно в %s."
+  },
+  "Turn on the chat again": {
+    "value": "Включить чат снова"
+  },
+  "The limit of this promo code is used up.": {
+    "value": "Лимит этого промокода исчерпан."
+  },
+  "Your promo code was revoked. The chat is closed on this device.": {
+    "value": "Ваш промокод отозван. Чат на этом устройстве закрыт."
+  },
+  "The conversation and the key are removed from this device.": {
+    "value": "Разговор и ключ удаляются с этого устройства."
+  },
+  "The API key of your model is removed too.": {
+    "value": "API-ключ вашей модели тоже удалится."
+  },
+  "The conversation is removed from this device. On the server the conversation and the assistant's short notes about it are kept for up to 30 days. You will be able to turn usage statistics off in App Settings.": {
+    "value": "Разговор удалится с этого устройства. На сервере разговор и краткие заметки AI-помощи о нём хранятся до 30 дней. Статистику потом можно выключить в настройках приложения."
+  },
+  "Choose another model": {
+    "value": "Выбрать другую модель"
+  },
+  "You do not need to set up payment (Set up billing).": {
+    "value": "Оплату (Set up billing) подключать не нужно."
+  },
+  "Your limits at %s": {
+    "value": "Ваши лимиты в %s"
+  },
+  "Check model": {
+    "value": "Проверить"
+  },
+  "Tap “Check model”.": {
+    "value": "Нажмите «Проверить»."
+  },
+  "The model answers. Tap “Connect”.": {
+    "value": "Модель отвечает. Нажмите «Подключить»."
+  },
+  "Use the promo code": {
+    "value": "Перейти на промокод"
+  },
+  "Your own model will ask before every change. You can change this in the chat settings.": {
+    "value": "Своя модель будет спрашивать перед каждым изменением. Поменять это можно в настройках чата."
   }
 }

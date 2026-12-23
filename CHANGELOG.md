@@ -10,6 +10,36 @@
 
 ### Changed
 
+- **A tap on a link adds a subscription or a server.** `lxbox://sub/…` and
+  `lxbox://node/…` open L×Box and show the full subscription address or the list
+  of servers; nothing is added or downloaded until you tap Add. The same links
+  work from the clipboard, the input field and a QR code, and in the launcher.
+  (RU: Нажатие на ссылку добавляет подписку или сервер. `lxbox://sub/…` и
+  `lxbox://node/…` открывают L×Box и показывают полный адрес подписки или список
+  серверов; до кнопки Add ничего не добавляется и не скачивается. Те же ссылки
+  работают из буфера, поля ввода и QR-кода, а также в лаунчере.)
+
+- **Rule links are written as `lxbox://rules/…`.** Chrome did not open the
+  previous form, `lxbox://rules:…`. Old links are still read. L×Box 2.26.6 and
+  launcher 2.4.12 do not read the new form: update them. (RU: Ссылка на правила
+  пишется как `lxbox://rules/…`. Прежнюю запись, `lxbox://rules:…`, Chrome не
+  открывал. Старые ссылки читаются. L×Box 2.26.6 и лаунчер 2.4.12 новую запись
+  не читают: обновите их.)
+
+- **Get WARP: the Auto tab has the same header as Manual.** The Cloudflare cloud,
+  the title and the description are shown until the check starts. On Manual the
+  line with the link to the Cloudflare terms moved from the bottom to the header.
+  (RU: Get WARP: на вкладке Auto такая же шапка, как на Manual. Облако Cloudflare,
+  заголовок и описание видны, пока проверка не запущена. На Manual строка со
+  ссылкой на условия Cloudflare переехала снизу в шапку.)
+
+- **Import rules: Create the field if the node has none.** The checkbox appears
+  with Set whole value and is on by default, as before. Turned off, the rule only
+  replaces the field where the node already has it. (RU: Правила импорта:
+  «Создавать поле, если его в узле нет». Галка видна при Set whole value и
+  включена по умолчанию, как и работало раньше. Если её снять, правило только
+  заменяет поле там, где оно уже есть.)
+
 - **Bypass the tunnel shows which entries are not applied.** An entry that
   includes the tunnel's own address, or is not an address range, gets a warning
   sign under the field with the reason, as soon as it is typed. Before, only the
@@ -18,15 +48,21 @@
   адресов получает под полем знак предупреждения с причиной сразу при вводе.
   Раньше об этом говорил только отчёт сборки.)
 
-- **The hint under Fill missing says what the mode does.** In a subscription every
-  server connects through the chosen outbound first, and the provider's own
-  detours are kept after it; the old text said that such servers do not get the
-  outbound. In a folder, servers with their own Detour server keep it. Only the
-  text changed. (RU: Подпись под Fill missing говорит, что делает режим. В
-  подписке каждый сервер подключается сначала через выбранный исходящий, а
-  промежуточные серверы провайдера сохраняются после него; прежний текст
-  утверждал, что такие серверы его не получают. В папке серверы со своим Detour
-  server сохраняют его. Изменился только текст.)
+- **Add detour has three modes instead of two.** In the settings of a subscription
+  or a folder whose servers already have detours: Replace existing (was Replace
+  all), Add to all (was Fill missing) and the new Only where missing, which sends
+  through the chosen outbound only the servers that have no detour. The line under
+  each mode shows the path of the traffic. Your saved choice stays and works as
+  before; an older version of the app reads the new mode as Add to all. The Debug
+  API has a new field for it, `detour_only_missing`, and `detour_policy` in the
+  answers now shows the mode. (RU: У Add detour три режима вместо двух. В
+  настройках подписки или папки, у серверов которой уже есть detour: Replace
+  existing (раньше Replace all), Add to all (раньше Fill missing) и новый Only
+  where missing — через выбранный исходящий идут только серверы без detour. Строка
+  под каждым режимом показывает путь трафика. Сохранённый выбор остаётся и
+  работает как прежде; старая версия приложения читает новый режим как Add to all.
+  В Debug API для него новое поле `detour_only_missing`, и `detour_policy` в
+  ответах теперь показывает режим.)
 
 - **WARP MASQUE servers work on the new 1.15 core.** That core no longer knows
   the old record of such a server; the app now writes the new one when it builds
@@ -132,6 +168,21 @@
 
 ### Added
 
+- **Debug API: snapshots.** `/snapshots` remembers the whole state of the app under
+  a name — settings, sources, rules, the built config, the selected servers, VPN on
+  or off — and puts it back without restarting the app. (RU: Debug API: снапшоты.
+  `/snapshots` запоминает под именем всё состояние приложения — настройки,
+  источники, правила, собранный конфиг, выбранные серверы, включён ли VPN — и
+  возвращает его без перезапуска приложения.)
+
+- **Debug API: a start of the VPN can answer after the connection.** `wait=<1..60>`
+  seconds in `start-vpn`, `start-vpn-headless`, `reconnect` and `reload-vpn`: the
+  answer comes when the VPN has connected anew, or `504 not_connected` with the
+  reason. A failed start answers at once. (RU: Debug API: старт VPN может ответить
+  после подключения. `wait=<1..60>` секунд у `start-vpn`, `start-vpn-headless`,
+  `reconnect` и `reload-vpn`: ответ приходит, когда VPN подключился заново, или
+  `504 not_connected` с причиной. Ошибка старта — сразу.)
+
 - **OpenVPN servers can be added from an `.ovpn` profile.** Pick the file, paste
   the text of the profile, or give a subscription that returns one. Add server
   has an OpenVPN tab with a form; **Load .ovpn file…** fills it from a profile.
@@ -148,15 +199,16 @@
   работать не может, отклоняется с причиной: TAP, сертификаты отдельными
   файлами, ключ под паролем, одноразовый код.)
 
-- **Open direction in the menu of a nested Direction on Home
+- **Open direction on a nested Direction on Home
   ([#263](https://github.com/Leadaxe/LxBox/issues/263)).** A long press on a row
   that is itself a Direction offers Open direction: the list at the top switches
-  to it and shows its nodes. A tap still only highlights the row. Such a row no
-  longer offers Copy URI, which only said there was no link. (RU: Open
-  direction в меню вложенного Направления на главном. Долгое нажатие на строку,
-  которая сама является Направлением, предлагает Open direction: список сверху
-  переключается на него и показывает его узлы. Тап по-прежнему только
-  подсвечивает строку. У такой строки больше нет Copy URI, который только
+  to it and shows its nodes. A double tap on the row does the same while the VPN
+  is on. A single tap still only highlights the row. Such a row no longer offers
+  Copy URI, which only said there was no link. (RU: Open direction у вложенного
+  Направления на главном. Долгое нажатие на строку, которая сама является
+  Направлением, предлагает Open direction: список сверху переключается на него и
+  показывает его узлы. Двойное нажатие на строку при включённом VPN делает то
+  же. Одиночное по-прежнему только подсвечивает строку. У такой строки больше нет Copy URI, который только
   сообщал, что ссылки нет.)
 - **ip.wtf in the ready checks of a server and of URL check.** It shows the exit
   address with its country, city and provider, so the exit can be compared with
@@ -540,6 +592,21 @@
   десктопном лаунчере этого пока нет.)
 
 ### Fixed
+
+- **Replace existing no longer leaves the main direction without servers.** When
+  the chosen outbound is the main direction and this choice would send every
+  server in it through itself, the app refuses with the same message as when you
+  pick the outbound, and the previous choice stays. (RU: Replace existing больше не
+  оставляет главное Направление без серверов. Если выбранный исходящий — главное
+  Направление и все его серверы пошли бы через него самого, приложение отказывает
+  с тем же сообщением, что и при выборе исходящего, прежний вариант остаётся.)
+
+- **A folder member with its own Detour server no longer gets a false "leads back
+  here".** With Add detour → Add to all, the window that picks servers for an auto
+  group treated such a member as going through the folder's outbound. (RU: Член
+  папки со своим Detour server больше не получает ложное «leads back here». При
+  Add detour → Add to all окно выбора серверов авто-группы считало, что такой член
+  идёт через исходящий папки.)
 
 - **The app picker always shows the ticked apps.** A ticked system app stays in
   the list while system apps are hidden; before, it was counted as selected but

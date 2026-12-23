@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../models/tunnel_status.dart';
 import '../app_log.dart';
 import '../l10n/locale_controller.dart';
 import '../nudges/nudge_nav.dart';
@@ -17,8 +18,11 @@ import 'batch_runner.dart';
 import 'chat_client.dart';
 import 'chat_store.dart';
 import 'data_kinds.dart';
+import 'own_model.dart';
 import 'secret_labels.dart';
 import 'secret_sources.dart';
+import 'step_guard.dart';
+import '../snapshots/snapshot_service.dart' show SnapshotService;
 
 /// Запись на экране чата.
 sealed class AiChatEntry {}
@@ -29,7 +33,7 @@ final class AiUserEntry extends AiChatEntry {
 }
 
 final class AiAnswerEntry extends AiChatEntry {
-  AiAnswerEntry(this.text, this.opens, this.seq, this.labels);
+  AiAnswerEntry(this.text, this.opens, this.seq, this.labels, {this.model});
 
   /// Текст модели; метки ключей в нём экран заменяет именами из [labels].
   final String text;
@@ -38,6 +42,9 @@ final class AiAnswerEntry extends AiChatEntry {
   /// Номер шага — для жалобы на ответ.
   final int seq;
   final AiSecretLabels labels;
+
+  /// Кто ответил — для подписи; `null` — обычный режим.
+  final String? model;
   bool reported = false;
 }
 
@@ -53,7 +60,8 @@ final class AiDataEntry extends AiChatEntry {
 
 /// Пачка вызовов: изменения — карточкой, чтения — служебными строками.
 final class AiRunEntry extends AiChatEntry {
-  AiRunEntry(this.id, this.calls, this.lost, this.labels, this.state)
+  AiRunEntry(this.id, this.calls, this.lost, this.labels, this.state,
+      {this.noRollback = false})
       : results = List.filled(calls.length, null);
 
   final String id;
@@ -65,12 +73,43 @@ final class AiRunEntry extends AiChatEntry {
   final List<AiCallResult?> results;
   AiCardState state;
 
+  /// Помощник просит не откатывать эту пачку, если пропадёт связь с ним.
+  final bool noRollback;
+
+  /// Изменения отменены откатом.
+  bool undone = false;
+
+  /// Единственное удаление пачки можно заменить выключением.
+  bool canDisable = false;
+
+  /// Человек выбрал «Выключить».
+  bool get disabled => results.any((r) => r?.disable != null);
+
+
   bool get changes => AiBatchRunner.needsCard(calls);
   bool get dangerous => AiBatchRunner.isDangerous(calls);
 
   /// Все вызовы — удаления: тогда так и написано на кнопке.
   bool get deletesOnly => calls.every((c) => c.method == 'DELETE');
   bool get deletes => calls.any((c) => c.method == 'DELETE');
+}
+
+/// Подключили свою модель: изменения теперь только после вопроса.
+final class AiAsksFirstEntry extends AiChatEntry {}
+
+/// Снят снапшот, к которому возвращает «Откатить всё»; [until] — когда его
+/// не стало, `null` — он ещё есть.
+final class AiSavedEntry extends AiChatEntry {
+  AiSavedEntry([this.until]);
+  DateTime? until;
+}
+
+/// Изменения отменены: приложением, когда пропала связь, или человеком — все
+/// ([all]). [note] — чего вернуть не удалось.
+final class AiUndoneEntry extends AiChatEntry {
+  AiUndoneEntry({required this.all, this.note = ''});
+  final bool all;
+  final String note;
 }
 
 /// Вопрос, который помощник обещал задать позже: «получилось?».
@@ -96,14 +135,72 @@ enum AiNoticeKind {
   codeLimit,
   revoked,
 
+  /// «Своя модель»: поставщик отказал или не ответил.
+  ownModel,
+
   /// Прочее: текст пришёл с сервера.
   message,
+
+  /// Связь пропала, а откатить изменения не удалось.
+  undoFailed,
+
+  /// «Откатить всё» не удалось.
+  undoAllFailed,
+
+  /// Связи после изменений нет, но настройки с тех пор меняли: решает человек.
+  undoAsk,
+
+  /// Как [undoAsk], но настройки с тех пор не менялись: терять нечего.
+  undoAskPlain,
+
+  /// Изменения отменены, а связи всё равно нет.
+  stillOffline,
+}
+
+/// Снапшот `ai_step` и всё, что он отменит. Живёт, пока VPN не заработает на
+/// этих изменениях и связь после этого не проверена.
+final class _Held {
+  _Held(this.since,
+      [List<String>? runs,
+      this.print,
+      this.unchecked = false,
+      this.ask = false,
+      this.picks])
+      : runs = runs ?? [];
+  final DateTime since;
+
+  /// Пачки этого разговора; прошлого — не помним.
+  final List<String> runs;
+
+  /// Отпечаток настроек после последней пачки; `null` — она ещё идёт.
+  String? print;
+
+  /// Связь после последней пачки ещё не проверена.
+  bool unchecked;
+
+  /// Не откатывать молча, хотя правок человека и не было: он сам снял с шага
+  /// защиту, перезапустил VPN или уже откатывал.
+  bool ask;
+
+  /// Серверы, выбранные до последней пачки.
+  String? picks;
 }
 
 final class AiNoticeEntry extends AiChatEntry {
-  AiNoticeEntry(this.kind, {this.message = '', this.retryAt, this.limit});
+  AiNoticeEntry(this.kind,
+      {this.message = '',
+      this.detail = '',
+      this.modelLimit = false,
+      this.retryAt,
+      this.limit});
   final AiNoticeKind kind;
   final String message;
+
+  /// Слова поставщика модели.
+  final String detail;
+
+  /// Исчерпан лимит модели: у другой он свой.
+  final bool modelLimit;
   final DateTime? retryAt;
 
   /// Сообщений в час.
@@ -118,6 +215,10 @@ final class _Step {
   final List<_Event> events;
   String body;
   bool withHelp = false;
+
+  /// Удачные ответы своей модели по отпечатку запроса: если связь с сервером
+  /// оборвётся, о том же модель второй раз не спрашивают.
+  final Map<String, Map<String, Object?>> answers = {};
 
   bool get isStart => events.length == 1 && events.single['type'] == 'start';
   bool get carriesPhoneAnswer => events.any((e) => const {
@@ -139,6 +240,9 @@ class AiChatController extends ChangeNotifier {
     Future<AiChatStore> Function()? store,
     Future<void> Function()? turnStatisticsOn,
     AiBatchRunner Function(AiSecretLabels, Future<void> Function())? runner,
+    this.system = const AiStepSystem(),
+    this.times = const AiGuardTimes(),
+    AiModelCaller Function()? models,
     this.now = DateTime.now,
     this.retryDelays = const [
       Duration(seconds: 2),
@@ -148,6 +252,8 @@ class AiChatController extends ChangeNotifier {
     ],
   })  : _client = client ?? AiChatClient(),
         _store = store ?? AiChatStore.locate,
+        _models = (models ?? AiModelCaller.new)(),
+        _checks = (models ?? AiModelCaller.new)(),
         _statisticsOn =
             turnStatisticsOn ?? (() => UsageSender.I.setShare(true)),
         _newRunner = runner ??
@@ -159,9 +265,15 @@ class AiChatController extends ChangeNotifier {
   final AiChatClient _client;
   final Future<AiChatStore> Function() _store;
   final Future<void> Function() _statisticsOn;
+
+  /// Своя модель: запросы разговора и отдельно «Проверить».
+  final AiModelCaller _models;
+  final AiModelCaller _checks;
   final AiBatchRunner Function(AiSecretLabels, Future<void> Function())
       _newRunner;
 
+  final AiStepSystem system;
+  final AiGuardTimes times;
   final DateTime Function() now;
 
   /// Изменение могло оборвать связь (перезапуск VPN): результаты шлются сами.
@@ -201,25 +313,40 @@ class AiChatController extends ChangeNotifier {
   int? get usedPct => _device.usedPct;
   AiLevel get level => _device.level;
 
+  /// Чат открыт промокодом — обычный режим доступен.
+  bool get hasPromo => _device.active && !_device.ownOnly;
+
+  /// Настроенная своя модель, даже если сейчас включён обычный режим.
+  AiOwnModel? get ownModel => _device.own;
+
+  /// Отвечает своя модель.
+  bool get ownOn => _mode != null;
+
+  AiOwnModel? get _mode {
+    final own = _device.own;
+    return own != null && (own.on || _device.ownOnly) ? own : null;
+  }
+
   /// Код отозван, пока человек был в чате: переписка на экране остаётся.
   bool get closed => _closed;
   bool get busy => _busy;
   bool get locked => _lockedUntil?.isAfter(DateTime.now()) ?? false;
-  /// Писать можно и пока сервер работает по частям: сообщение прервёт работу.
-  bool get canWrite =>
-      active && (!_busy || _status != null) && !locked && !_working;
+
+  /// Писать можно и пока помощник работает: сообщение встанет в очередь и
+  /// уйдёт ближайшим шагом.
+  bool get canWrite => active && !locked;
 
   String? _status;
 
   /// Чем занят помощник прямо сейчас — строка сервера, не часть переписки.
   String? get status => _status;
 
-  bool get _working => entries.any((e) =>
+  bool get _working => _phase != AiGuardPhase.idle || entries.any((e) =>
       e is AiDataEntry && e.state == AiCardState.running ||
       e is AiRunEntry && e.state == AiCardState.running);
 
-  /// Идёт пачка изменений — разговор бросать нельзя.
-  bool get applying => entries
+  /// Идёт пачка изменений или откат — разговор бросать нельзя.
+  bool get applying => _phase != AiGuardPhase.idle || entries
       .any((e) => e is AiRunEntry && e.state == AiCardState.running);
 
   // ─── разговор ───
@@ -234,6 +361,16 @@ class AiChatController extends ChangeNotifier {
   int _epoch = 0;
   _Step? _step;
   final List<_Event> _next = [];
+
+  /// В очереди есть слова человека: просьбы помощника, до которых дело не
+  /// дошло, больше не выполняются.
+  bool get _typed => _next.any(_isMessage);
+
+  /// Есть что отправить. Сообщение об откате само по себе не уходит — только
+  /// со следующим шагом.
+  bool get _hasToSend => _next.any((e) => e['type'] != 'undone_all');
+
+  static bool _isMessage(_Event e) => e['type'] == 'message';
 
   /// Просьбы последнего ответа, до которых очередь ещё не дошла. Ответы на все
   /// уходят одним шагом.
@@ -251,18 +388,167 @@ class AiChatController extends ChangeNotifier {
   bool _rated = false;
   Timer? _alarm;
 
+  // ─── откат ───
+
+  AiGuardPhase _phase = AiGuardPhase.idle;
+
+  /// Чем занято приложение после изменений: проверяет связь, откатывает.
+  AiGuardPhase get phase => _phase;
+
+  void _setPhase(AiGuardPhase p) {
+    _phase = p;
+    notifyListeners();
+  }
+
+  /// Проверка или откат кончились: отправить то, что ждало их конца.
+  void _resume() {
+    final go = _typed || _again;
+    _again = false;
+    if (go && (_step != null || _hasToSend) && !_cardWaits && !locked) {
+      unawaited(_pump());
+    }
+  }
+
+  _Held? _held;
+  bool get _unchecked => _held?.unchecked ?? false;
+
+  /// Дольше не хранить: человек давно живёт с этими настройками.
+  static const _heldFor = Duration(hours: 24);
+  Timer? _lateTimer;
+
+  /// Снапшот до первого изменения разговора и пачки, которые он отменит.
+  ({DateTime since, List<String> runs})? _undo;
+
+  /// Когда ушли с экрана чата; `null` — человек на нём.
+  DateTime? _leftAt;
+  Timer? _undoTimer;
+  static const _undoFor = Duration(minutes: 10);
+
+  /// Когда снят снапшот, к которому вернёт «Откатить всё».
+  DateTime? get undoSince => _undo?.since;
+
+  /// На какой карточке стоит «Откатить всё»: последняя с изменениями.
+  bool offersUndo(AiRunEntry e) =>
+      _undo?.runs.lastOrNull == e.id &&
+      identical(e, entries.lastWhereOrNull(
+          (x) => x is AiRunEntry && x.id == e.id)) &&
+      e.state == AiCardState.done;
+
+  bool get canUndo => _undo != null && !_busy && !_working;
+
+  /// Есть что отменить и кроме последнего шага.
+  bool get canUndoEarlier => canUndo && _undo!.runs.isNotEmpty;
+
+  /// Экран чата открыт.
+  void entered() {
+    _leftAt = null;
+    _undoTimer?.cancel();
+    // Карточка могла дождаться человека с прошлого запуска.
+    for (final e in entries) {
+      if (e is AiRunEntry && e.state == AiCardState.waiting) {
+        unawaited(_offerDisable(e));
+      }
+    }
+  }
+
+  /// Экран чата закрыт: через десять минут разговор считается законченным, и
+  /// «Откатить всё» уходит.
+  void left() {
+    _leftAt = now();
+    if (_undo == null) return;
+    _keep();
+    _armUndo();
+  }
+
+  void _armUndo() {
+    _undoTimer?.cancel();
+    final at = _leftAt;
+    if (_undo == null || at == null) return;
+    final wait = at.add(_undoFor).difference(now());
+    if (wait.isNegative) {
+      _expireUndo();
+    } else {
+      _undoTimer = Timer(wait, _expireUndo);
+    }
+  }
+
+  void _expireUndo() {
+    if (_undo == null || _leftAt == null) return;
+    // Посреди работы не отбирать: срок наступит после неё.
+    if (_busy || _working) {
+      _undoTimer = Timer(const Duration(seconds: 30), _expireUndo);
+      return;
+    }
+    _undo = null;
+    _savedIsGone();
+    _drop(SnapshotService.aiStart);
+    if (_held == null) _drop(SnapshotService.aiStep);
+    _keep();
+    notifyListeners();
+  }
+
+  /// После отката новых шагов ещё не было: пачки, написанные под отменённое
+  /// состояние, выполнять нельзя.
+  bool _outdated = false;
+  static const _outdatedError = 'not started: the previous changes were undone, '
+      'read the state again';
+
+  /// Связь после последнего шага есть. [applied] — VPN работал уже на его
+  /// изменениях; нет — вернуться может понадобиться и позже.
+  void _checked({required bool applied}) {
+    _held?.unchecked = false;
+    _lateTimer?.cancel();
+    if (applied) _release();
+  }
+
+  /// К состоянию до последних шагов возвращаться больше незачем.
+  void _release() {
+    _held = null;
+    if (_undo == null) _drop(SnapshotService.aiStep);
+  }
+
+  /// Разговор кончился: «Откатить всё» больше нет. [keepStep] — изменения
+  /// прошлого разговора ещё могут оборвать связь, когда начнут действовать.
+  void _forgetUndo({bool keepStep = false}) {
+    _undo = null;
+    _savedIsGone(); // код отозван: переписка остаётся на экране
+    _lateTimer?.cancel();
+    _undoTimer?.cancel();
+    _drop(SnapshotService.aiStart);
+    if (keepStep && _held != null) {
+      _held!
+        ..runs.clear()
+        ..unchecked = false;
+      return;
+    }
+    _held = null;
+    _drop(SnapshotService.aiStep);
+  }
+
+  /// Строка «настройки сохранены» не должна обещать кнопку, которой нет.
+  void _savedIsGone() {
+    for (final e in entries) {
+      if (e is AiSavedEntry) e.until ??= now();
+    }
+  }
+
+  void _drop(String name) => unawaited(system.delete(name).then((_) {},
+      onError: (Object e) =>
+          AppLog.I.warning('[ai-chat] snapshot $name not deleted: $e')));
+
+  static String _newConversationId() {
+    final r = Random.secure();
+    const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    return 'c_${[for (var i = 0; i < 24; i++) abc[r.nextInt(abc.length)]].join()}';
+  }
+
   void _begin() {
     _later = null;
     _rateAt = null;
     _rated = false;
     _arm();
-    final r = Random.secure();
-    const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
-    _conversation =
-        'c_${[for (var i = 0; i < 24; i++) abc[r.nextInt(abc.length)]].join()}';
-    _useLabels(AiSecretLabels()
-      ..collect({'token': _device.token})
-      ..collect({'token': _device.code}));
+    _conversation = _newConversationId();
+    _useLabels(AiSecretLabels());
     _consent = {};
     _seq = 1;
     _epoch++;
@@ -270,16 +556,25 @@ class AiChatController extends ChangeNotifier {
     _next.clear();
     _asks.clear();
     _status = null;
+    _models.cancel();
     _client.preferDirect();
   }
 
   void _useLabels(AiSecretLabels labels) {
     _labels = labels;
+    _hideOwnKeys();
     final collector = AiSecretCollector(_labels);
     _collect = collector.collect;
     _runner = _newRunner(_labels, _collect);
     _snapshot =
         AiAppSnapshot(labels: _labels, collectSecrets: _collect, runner: _runner);
+  }
+
+  /// Ключи самого чата тоже уходят метками.
+  void _hideOwnKeys() {
+    for (final k in [_device.token, _device.code, _device.own?.key]) {
+      _labels.collect({'token': k});
+    }
   }
 
   Future<void>? _loading;
@@ -292,21 +587,39 @@ class AiChatController extends ChangeNotifier {
         _begin();
         if (_device.active) {
           final saved = await store.readConversation();
-          if (saved != null) {
+          if (saved == null) {
+            _forgetUndo();
+          } else {
             try {
               _restore(saved);
             } catch (e) {
               AppLog.I.warning('[ai-chat] saved conversation: ${e.runtimeType}');
               entries.clear();
               _begin();
+              _forgetUndo();
             }
           }
         } else {
+          _forgetUndo();
           _keep(); // код отозван: разговор с телефона уходит
         }
         _loaded = true;
+        if (_held case final h? when now().difference(h.since) > _heldFor) {
+          _held = null;
+        }
+        if (_undo == null && _held == null) _forgetUndo();
         checkTimers();
         notifyListeners();
+        _armUndo();
+        if (_held case final h?) {
+          // Отпечатка нет — приложение закрыли посреди пачки: с тех пор
+          // человек ничего менять не мог.
+          if (h.print == null) {
+            h.print = await system.fingerprint();
+            _keep();
+          }
+          if (h.unchecked) unawaited(_lateCheck());
+        }
       }();
 
   /// Прочитать состояние устройства; один раз за процесс — свежий адрес
@@ -325,9 +638,14 @@ class AiChatController extends ChangeNotifier {
     }());
   }
 
-  Future<void> _save(AiChatDeviceState s) async {
+  Future<void> _written = Future.value();
+
+  /// Записи идут по одной: настройку меняют и посреди шага, который пишет сам.
+  Future<void> _save(AiChatDeviceState s) {
     _device = s;
-    await (await _store()).write(s);
+    final w = _written.then((_) async => (await _store()).write(s));
+    _written = w.catchError((_) {});
+    return w;
   }
 
   AiChatAddress get _address => (
@@ -352,7 +670,7 @@ class AiChatController extends ChangeNotifier {
     return 'LX-${h.substring(0, 4)}-${h.substring(4, 8)}';
   }
 
-  /// Код доступа, введённый на этом телефоне.
+  /// Промокод, введённый на этом телефоне.
   String? get accessCode => _device.code;
 
   /// Как код пишет сервер: группы по четыре знака через дефис.
@@ -361,18 +679,125 @@ class AiChatController extends ChangeNotifier {
     return RegExp('.{1,4}').allMatches(c).map((m) => m[0]).join('-');
   }
 
-  /// Активировать код. `null` — успех; иначе ответ с ошибкой, где
-  /// `errorCode == null` — нет связи.
+  /// Активировать промокод. `null` — успех; иначе ответ с ошибкой, где
+  /// `errorCode == null` — нет связи. Чат, уже включённый своей моделью,
+  /// переходит в обычный режим, разговор остаётся.
   Future<AiChatReply?> activate(String code) async {
+    final r = await _register(code);
+    if (r.errorCode != null || !r.ok) return r;
+    final talking = _device.active;
+    await _save(_device.copyWith(
+        active: true,
+        ownOnly: false,
+        own: _device.own?.turned(on: false),
+        code: _formatted(code),
+        usedPct: r.usedPct ?? 0));
+    if (talking) {
+      _modeChanged();
+      return null;
+    }
+    await _welcome();
+    return null;
+  }
+
+  /// Привязать этот телефон на сервере; [code] нет — для своей модели.
+  Future<AiChatReply> _register(String? code) async {
     final token = _device.token ?? AiChatStore.newToken();
     // Токен — на диск до запроса: ответ мог потеряться, повтор идёт с ним же.
     if (_device.token == null) await _save(_device.copyWith(token: token));
-    final r = await _client.activate(_address,
-        code: code, token: token, app: _app);
-    if (r == null) return const AiChatReply();
-    if (r.errorCode != null) return r;
+    return await _client.activate(_address,
+            code: code, token: token, app: _app) ??
+        const AiChatReply(ok: false);
+  }
+
+  /// Подключить свою модель; выключенный чат этим и включается. Ответ — как у
+  /// [activate].
+  Future<AiChatReply?> connectOwn(AiOwnModel own) async {
+    final talking = _device.active;
+    final was = ownOn;
+    if (!talking) {
+      final r = await _register(null);
+      if (r.errorCode != null || !r.ok) return r;
+    }
+    // Своя модель слабее: каждое изменение — после карточки. Один раз, при
+    // подключении; дальше решает человек.
+    final first = !talking || _device.own == null;
+    final free = permissions.bypass || permissions.change;
     await _save(_device.copyWith(
-        active: true, code: _formatted(code), usedPct: r.usedPct ?? 0));
+        active: true,
+        ownOnly: talking ? null : true,
+        permissions: first ? permissions.copyWith(bypass: false, change: false) : null,
+        own: own.turned(on: true)));
+    if (talking) {
+      if (first && free) entries.add(AiAsksFirstEntry());
+      _modeChanged(restart: !was);
+    } else {
+      await _welcome();
+    }
+    return null;
+  }
+
+  /// Другая модель того же поставщика — со следующего шага: начатый
+  /// доделывает прежняя.
+  Future<void> setOwnModelName(String id) async {
+    final own = _device.own;
+    if (own == null || own.model == id) return;
+    _device = _device.copyWith(own: own.withModel(id));
+    notifyListeners();
+    await _save(_device);
+  }
+
+  /// Выбрать, кто отвечает: своя модель или обычный режим. Действует и посреди
+  /// шага: он уйдёт заново по новым настройкам.
+  Future<void> setOwnOn(bool on) async {
+    final own = _device.own;
+    if (own == null || own.on == on || !on && !hasPromo) return;
+    _device = _device.copyWith(own: own.turned(on: on));
+    _modeChanged();
+    await _save(_device);
+  }
+
+  /// [restart] — идущий шаг не ждёт ответа своей модели.
+  void _modeChanged({bool restart = true}) {
+    if (restart) _models.cancel();
+    _hideOwnKeys();
+    _keep();
+    notifyListeners();
+  }
+
+  /// «Проверить»: отвечает ли модель и вызывает ли функции. Свой одноразовый
+  /// разговор, текущего не касается. Ответ с `check` — успех; иначе ошибка,
+  /// где `errorCode == null` — нет связи.
+  Future<AiChatReply> checkOwn(AiOwnModel own) async {
+    if (!_device.active) {
+      final r = await _register(null);
+      if (r.errorCode != null || !r.ok) return r;
+    }
+    final conversation = _newConversationId();
+    return await _exchange(
+          jsonEncode({
+            'v': kAiChatProtocol,
+            'conversation': conversation,
+            'seq': 1,
+            'app': _app,
+            'delimiter': '⟦check⟧',
+            'events': [
+              {'type': 'check_model'},
+            ],
+          }),
+          mode: () => own,
+          conversation: conversation,
+          seq: 1,
+          answers: {},
+          models: _checks,
+          checking: true,
+          current: () => true,
+        ) ??
+        const AiChatReply(ok: false);
+  }
+
+  /// Чат включён: статистика, чистый разговор, приветствие.
+  Future<void> _welcome() async {
     await _statisticsOn();
     _closed = false;
     _unseen = false;
@@ -383,7 +808,6 @@ class AiChatController extends ChangeNotifier {
     // Бот здоровается первым.
     _next.add({'type': 'start'});
     unawaited(_pump());
-    return null;
   }
 
   /// Выключить чат: сервер стирает переписку и освобождает код. `false` —
@@ -396,8 +820,8 @@ class AiChatController extends ChangeNotifier {
       final e = r.errorCode;
       if (e != null && e != 'code_required' && e != 'code_revoked') return false;
     }
+    // Права — снова по умолчанию: своя модель могла их выключить.
     await _save(AiChatDeviceState(
-        permissions: _device.permissions,
         server: _device.server,
         relay: _device.relay,
         level: _device.level));
@@ -407,6 +831,7 @@ class AiChatController extends ChangeNotifier {
     draft = '';
     _closed = false;
     _begin();
+    _forgetUndo();
     _keep();
     notifyListeners();
     return true;
@@ -418,6 +843,7 @@ class AiChatController extends ChangeNotifier {
     _unseen = false;
     entries.clear();
     _begin();
+    _forgetUndo();
     _keep();
     notifyListeners();
   }
@@ -426,6 +852,7 @@ class AiChatController extends ChangeNotifier {
     if (applying) return;
     entries.clear();
     _begin();
+    _forgetUndo(keepStep: true);
     _keep();
     _busy = false;
     _unseen = false;
@@ -515,7 +942,9 @@ class AiChatController extends ChangeNotifier {
 
   /// Записать разговор на телефон. Записи идут по одной, ждать их не нужно.
   void _keep() {
-    final json = entries.isEmpty && _step == null ? null : jsonEncode(_toJson());
+    final json = entries.isEmpty && _step == null && _held == null
+        ? null
+        : jsonEncode(_toJson());
     _saving = _saving.then((_) async {
       try {
         await (await _store()).writeConversation(json);
@@ -541,6 +970,21 @@ class AiChatController extends ChangeNotifier {
           'later': {'at': l.at.millisecondsSinceEpoch, 'text': l.text},
         'rate_at': ?_rateAt?.millisecondsSinceEpoch,
         'rated': _rated,
+        if (_undo case final u?)
+          'undo': {
+            'since': u.since.millisecondsSinceEpoch,
+            'runs': u.runs,
+            'left': ?_leftAt?.millisecondsSinceEpoch,
+          },
+        if (_held case final h?)
+          'held': {
+            'since': h.since.millisecondsSinceEpoch,
+            'runs': h.runs,
+            'print': ?h.print,
+            'unchecked': h.unchecked,
+            if (h.ask) 'ask': true,
+            'picks': ?h.picks,
+          },
       };
 
   Map<String, Object?>? _entryJson(AiChatEntry e) => switch (e) {
@@ -556,6 +1000,7 @@ class AiChatController extends ChangeNotifier {
                 [o.label, o.action.action, o.action.payload],
             ],
             'seq': e.seq,
+            'model': ?e.model,
             'reported': e.reported,
           },
         AiDataEntry() => {
@@ -580,14 +1025,24 @@ class AiChatController extends ChangeNotifier {
                 ],
                 'lost': e.lost,
                 'state': e.state.name,
+                if (e.noRollback) 'no_rollback': true,
+                if (e.undone) 'undone': true,
                 // На экране от тела ответа нужен только текст ошибки.
                 'results': [
                   for (final r in e.results)
                     r == null
                         ? null
-                        : [r.status, if (!r.skipped && !r.ok) r.body],
+                        : r.disable != null
+                            ? {'disable': r.disable!.status}
+                            : [r.status, if (!r.skipped && !r.ok) r.body],
                 ],
               },
+        AiUndoneEntry() => {'t': 'undone', 'all': e.all, 'note': e.note},
+        AiAsksFirstEntry() => {'t': 'asks_first'},
+        AiSavedEntry() => {
+            't': 'saved',
+            'until': ?e.until?.millisecondsSinceEpoch,
+          },
         AiLaterEntry() => {
             't': 'later',
             'text': e.text,
@@ -626,9 +1081,22 @@ class AiChatController extends ChangeNotifier {
     }
     _rateAt = _time(j['rate_at']);
     _rated = j['rated'] == true;
+    if (j['undo'] case final Map u) {
+      _undo = (since: _time(u['since'])!, runs: (u['runs'] as List).cast());
+      _leftAt = _time(u['left']) ?? saved; // закрыли прямо на экране чата
+    }
+    // Карточка, ждущая с прошлого запуска, могла быть написана до отката.
+    _outdated = _next.any((e) =>
+        e['type'] == 'undone_all' || e['rolled_back'] == true);
+    if (j['held'] case final Map h) {
+      _held = _Held(_time(h['since'])!, [...(h['runs'] as List).cast<String>()],
+          h['print'] as String?, h['unchecked'] == true, h['ask'] == true,
+          h['picks'] as String?);
+    }
+    if (_typed) _dropWaiting();
     // Приложение закрыли посреди шага: сообщение цело, отправит человек.
     if (!_cardWaits &&
-        (_step != null || _next.isNotEmpty || _asks.isNotEmpty)) {
+        (_step != null || _hasToSend || _asks.isNotEmpty)) {
       entries.add(AiNoticeEntry(AiNoticeKind.upstream));
     }
   }
@@ -651,6 +1119,7 @@ class AiChatController extends ChangeNotifier {
           ],
           j['seq'] as int,
           _labels,
+          model: j['model'] as String?,
         )..reported = j['reported'] == true;
       case 'data':
         return AiDataEntry(
@@ -668,8 +1137,13 @@ class AiChatController extends ChangeNotifier {
           j['lost'] as String,
           _labels,
           state,
-        );
+          noRollback: j['no_rollback'] == true,
+        )..undone = j['undone'] == true;
         for (final (i, r) in (j['results'] as List).indexed) {
+          if (r is Map) {
+            e.results[i] = AiCallResult.disabled(
+                (status: r['disable'] as int, body: null));
+          }
           if (r is List) {
             e.results[i] = r[0] == 0
                 ? const AiCallResult.skipped()
@@ -699,6 +1173,13 @@ class AiChatController extends ChangeNotifier {
           }
         }
         return e;
+      case 'asks_first':
+        return AiAsksFirstEntry();
+      case 'saved':
+        return AiSavedEntry(_time(j['until']));
+      case 'undone':
+        return AiUndoneEntry(
+            all: j['all'] == true, note: j['note'] as String);
       case 'later':
         return AiLaterEntry(j['text'] as String, _time(j['at'])!);
       case 'rating':
@@ -713,6 +1194,29 @@ class AiChatController extends ChangeNotifier {
   Future<void> send(String raw) async {
     final text = raw.trim();
     if (text.isEmpty || !canWrite) return;
+    _dropWaiting();
+    // Неначатые просьбы снимаются: сервер сам закроет их перед сообщением.
+    _asks.clear();
+    // Человек ответил сам: ни вопрос, ни оценка раньше следующего ответа.
+    _later = null;
+    _rateAt = null;
+    _arm();
+    entries
+      ..removeWhere((e) =>
+          e is AiNoticeEntry && e.kind == AiNoticeKind.undoAllFailed)
+      ..add(AiUserEntry(text));
+    _next.add({'type': 'message', 'text': text});
+    if (_busy || _working) {
+      // Уйдёт, когда закончится начатое: шаг подхватит очередь сам.
+      _keep();
+      notifyListeners();
+      return;
+    }
+    await _pump();
+  }
+
+  /// Снять карточки, которые ждут человека: он ответил словами.
+  void _dropWaiting() {
     for (final e in entries) {
       if (e is AiDataEntry && e.state == AiCardState.waiting) {
         e.state = AiCardState.cancelled;
@@ -721,21 +1225,25 @@ class AiChatController extends ChangeNotifier {
         e.state = AiCardState.cancelled;
       }
     }
-    // Неначатые просьбы снимаются: сервер сам закроет их перед сообщением.
-    _asks.clear();
-    // Человек ответил сам: ни вопрос, ни оценка раньше следующего ответа.
-    _later = null;
-    _rateAt = null;
-    _arm();
-    entries.add(AiUserEntry(text));
-    _next.add({'type': 'message', 'text': text});
-    await _pump();
   }
+
+  bool _again = false;
 
   Future<void> retry() async {
     if (_busy || locked) return;
+    if (_unchecked) await _lateCheck();
     await _pump();
   }
+
+  /// После отказа своей модели: обычный режим и тот же вопрос.
+  Future<void> backToRegular() async {
+    if (_busy) return;
+    await setOwnOn(false);
+    await retry();
+  }
+
+  /// Текст без ключа своей модели — для файла, который отправляют другим.
+  String withoutOwnKey(String text) => _device.own?.hideKey(text) ?? text;
 
   Future<void> approveData(AiDataEntry e) async {
     if (e.state != AiCardState.waiting || _busy) return;
@@ -752,9 +1260,59 @@ class AiChatController extends ChangeNotifier {
   }
 
   Future<void> approveRun(AiRunEntry e) async {
-    if (e.state != AiCardState.waiting || _busy) return;
+    if (e.state != AiCardState.waiting || _busy || _working) return;
+    if (e.changes && !await _stepChecked(e)) return;
+    if (e.state != AiCardState.waiting || _busy || _working) return;
     await _execute(e);
     await _pump();
+  }
+
+  /// Вместо удаления выключить; остальные вызовы пачки идут, как шли бы.
+  Future<void> disableRun(AiRunEntry e) async {
+    if (e.state != AiCardState.waiting || _busy || _working) return;
+    if (!await _stepChecked(e)) return;
+    // Пока карточка висела, вещь могли удалить или выключить: тогда кнопка
+    // уходит, а решать снова человеку.
+    await _offerDisable(e);
+    if (!e.canDisable ||
+        e.state != AiCardState.waiting ||
+        _busy ||
+        _working) {
+      return;
+    }
+    await _execute(e, disable: true);
+    await _pump();
+  }
+
+  /// Новые изменения — только когда прошлые проверены: их снапшот иначе
+  /// заменился бы состоянием, в котором связи уже нет.
+  Future<bool> _stepChecked(AiRunEntry card) async {
+    if (_unchecked) await _lateCheck();
+    if (_outdated) {
+      if (card.state == AiCardState.waiting && !_busy && !_working) {
+        card.state = AiCardState.cancelled;
+        _results(card.id, _notStarted(card.calls, 409, _outdatedError));
+        await _pump();
+      }
+      return false;
+    }
+    if (!_unchecked) return true;
+    if (!entries.any((e) =>
+        _isUndoNotice(e) ||
+        e is AiNoticeEntry && e.kind == AiNoticeKind.offline)) {
+      entries.add(AiNoticeEntry(AiNoticeKind.offline));
+      notifyListeners();
+    }
+    return false;
+  }
+
+  Future<void> _offerDisable(AiRunEntry e) async {
+    final deletes = [for (final c in e.calls) if (c.method == 'DELETE') c];
+    final can =
+        deletes.length == 1 && await _runner.canDisable(deletes.single);
+    if (can == e.canDisable) return;
+    e.canDisable = can;
+    notifyListeners();
   }
 
   Future<void> cancelRun(AiRunEntry e) async {
@@ -793,19 +1351,15 @@ class AiChatController extends ChangeNotifier {
 
   /// Отправить событие, на которое модель не отвечает, мимо разговора.
   Future<bool> _aside(_Event event) async {
-    if (_busy || _step != null) return false;
-    // Сообщение, которое сервер не принял, ждёт своего повтора: жалоба уходит
-    // без него.
-    final waiting = List.of(_next);
-    _next
-      ..clear()
-      ..add(event);
+    if (_busy || _working || _step != null) return false;
+    final waiting = _next.length;
     final epoch = _epoch;
-    final ok = await _pump(quiet: true);
+    final ok = await _pump(aside: event);
     if (epoch == _epoch) {
       _next.removeWhere((x) => identical(x, event));
-      _next.insertAll(0, waiting);
       _keep();
+      // Человек написал, пока оно уходило.
+      if (_next.length > waiting) unawaited(_pump());
     }
     return ok;
   }
@@ -813,9 +1367,15 @@ class AiChatController extends ChangeNotifier {
   // ─── обмен с сервером ───
 
   /// Слать, пока есть что: ответ модели сам порождает следующий шаг. `false`
-  /// — остановились на ошибке.
-  Future<bool> _pump({bool quiet = false}) async {
+  /// — остановились на ошибке. [aside] — одно событие мимо очереди: ни
+  /// сообщение, которое ждёт повтора, ни просьбы с ним не уходят.
+  Future<bool> _pump({_Event? aside}) async {
     if (_busy) return false;
+    if (_working) {
+      _again = true; // идёт проверка связи или откат: отправим после них
+      return false;
+    }
+    final quiet = aside != null;
     final before = entries.lastOrNull;
     final epoch = _epoch;
     bool current() => epoch == _epoch;
@@ -823,20 +1383,33 @@ class AiChatController extends ChangeNotifier {
     entries.removeWhere((e) =>
         e is AiNoticeEntry &&
         e.kind != AiNoticeKind.message &&
-        e.kind != AiNoticeKind.revoked);
+        e.kind != AiNoticeKind.revoked &&
+        !_isStillOffline(e) &&
+        !_isUndoNotice(e));
     notifyListeners();
     try {
       while (current()) {
-        // Жалоба (quiet) идёт мимо очереди просьб.
         if (_step == null && !quiet) {
           await _answerAsks(current);
           if (!current() || _cardWaits) break;
         }
-        if (_step == null && _next.isEmpty) break;
-        final step = _step ??= await _newStep();
+        if (_step == null && !quiet && !_hasToSend) break;
+        final step = _step ??
+            (quiet
+                ? _Step([aside], await _encode([aside]))
+                : await _newStep());
+        if (!current()) return false;
+        _step = step;
         if (!quiet) _keep(); // до отправки: повтор уйдёт теми же байтами
+        // До отправки: ответ должен прийти уже через эти изменения.
+        final live = _held != null && await system.applied(wait: false);
+        if (!current()) return false;
         final reply = await _post(step, current);
         if (!current()) return false;
+        // Отказ своей модели ничего не говорит о связи с её поставщиком.
+        if (reply != null && (!ownOn || reply.errorCode == null)) {
+          _linkIsBack(applied: live);
+        }
         final last = reply?.items.lastOrNull;
         _status = last?['type'] == 'status'
             ? '${last!['text'] ?? ''}'.trim()
@@ -848,9 +1421,14 @@ class AiChatController extends ChangeNotifier {
         if (reply == null) {
           if (step.isStart) {
             _step = null; // приветствие не важно: человек просто пишет сам
+            if (_typed) continue;
             return false;
           }
-          if (!quiet) entries.add(AiNoticeEntry(AiNoticeKind.offline));
+          await _suspect();
+          if (!current()) return false;
+          if (!quiet && !entries.any(_isStillOffline)) {
+            entries.add(AiNoticeEntry(AiNoticeKind.offline));
+          }
           return false;
         }
         final error = reply.errorCode;
@@ -865,8 +1443,13 @@ class AiChatController extends ChangeNotifier {
         }
         if (error != null && error != 'refused') {
           if (!await _onError(error, reply, step, quiet: quiet)) return false;
-          // Новый разговор вместо забытого сервером: сообщение уходит снова.
-          return await _restart(quiet: quiet);
+          // Сообщение ждёт: в новом разговоре вместо забытого сервером или
+          // после шага, который сервер не принял.
+          if (quiet) {
+            unawaited(_restart());
+            return false;
+          }
+          return await _restart();
         }
         final seq = _seq++;
         _step = null;
@@ -883,12 +1466,13 @@ class AiChatController extends ChangeNotifier {
               message: reply.errorMessage));
           continue;
         }
-        await _onItems(reply.items, seq);
+        if (quiet) break;
+        await _onItems(reply.items, seq, reply.model);
         if (_status != null) {
           _next.add({'type': 'continue'});
           notifyListeners();
         }
-        if (reply.done && !quiet) _armAfter(reply.items);
+        if (reply.done && !_typed) _armAfter(reply.items);
       }
       return current();
     } catch (e, st) {
@@ -899,6 +1483,7 @@ class AiChatController extends ChangeNotifier {
       if (current()) {
         _busy = false;
         _status = null;
+        if (_unchecked) _armLate();
         // Бот остановился: ответил, ждёт карточку или не смог.
         if (!quiet && !identical(entries.lastOrNull, before)) _unseen = true;
         if (!quiet) _keep();
@@ -907,19 +1492,35 @@ class AiChatController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _restart({required bool quiet}) {
+  Future<bool> _restart() {
     _busy = false;
-    return _pump(quiet: quiet);
+    return _pump();
   }
+
+  /// Больше событий в одном шаге сервер не примет; одно место — справке.
+  static const _maxEvents = 19;
 
   Future<_Step> _newStep() async {
     // Сообщение человека прерывает работу сервера: продолжать её незачем.
-    if (_next.any((e) => e['type'] == 'message')) {
-      _next.removeWhere((e) => e['type'] == 'continue');
+    if (_typed) {
+      _next.removeWhere(
+          (e) => const {'continue', 'start'}.contains(e['type']));
     }
-    final events = List.of(_next);
-    _next.clear();
-    return _Step(events, await _encode(events));
+    // Ответы телефона — раньше слов: написать могли, пока он ещё работал.
+    int rank(_Event e) => switch (e['type']) {
+          'message' => 2,
+          'undone_all' => 1,
+          _ => 0,
+        };
+    final events = [
+      for (final k in const [0, 1, 2]) ..._next.where((e) => rank(e) == k),
+    ].take(_maxEvents).toList();
+    final epoch = _epoch;
+    _outdated = false;
+    final step = _Step(events, await _encode(events));
+    // Из очереди — только с готовым шагом: до этого разговор могли записать.
+    if (epoch == _epoch) _next.removeWhere((e) => events.any((x) => identical(x, e)));
+    return step;
   }
 
   Future<String> _encode(List<_Event> events) async {
@@ -936,6 +1537,11 @@ class AiChatController extends ChangeNotifier {
       'progress_steps': true,
       // Помощник может попросить спросить человека позже.
       'follow_ups': true,
+      // На карточке удаления человек может выбрать «Выключить».
+      'delete_choice': true,
+      // Изменения откатываются, если пропала связь; `no_rollback`, `wait`,
+      // `/snapshots` тоже есть.
+      'snapshots': true,
       // Подсказка модели, о чём её всё равно спросят; решает приложение.
       'level': _device.level.name,
       'recent': [
@@ -961,11 +1567,117 @@ class AiChatController extends ChangeNotifier {
     });
   }
 
-  Future<AiChatReply?> _post(_Step step, bool Function() current) async {
+  Future<AiChatReply?> _post(_Step step, bool Function() current) =>
+      _exchange(
+        step.body,
+        mode: () => _mode,
+        conversation: _conversation,
+        seq: _seq,
+        answers: step.answers,
+        models: _models,
+        patient: step.carriesPhoneAnswer,
+        current: current,
+      );
+
+  /// Сколько раз за шаг телефон спрашивает модель и сколько раз начинает
+  /// заново шаг, который сервер потерял.
+  static const _maxModelRounds = 60;
+  static const _maxLost = 5;
+
+  /// Отправить шаг и дождаться обычного ответа. Со своей моделью сервер
+  /// вместо него просит спросить модель: ответы уходят с тем же `seq`.
+  Future<AiChatReply?> _exchange(
+    String body, {
+    required AiOwnModel? Function() mode,
+    required String conversation,
+    required int seq,
+    required Map<String, Map<String, Object?>> answers,
+    required AiModelCaller models,
+    required bool Function() current,
+    bool patient = false,
+    bool checking = false,
+  }) async {
+    // Шаг доделывает та же модель; другую выбирают на следующий.
+    var own = mode();
+    List<Map<String, Object?>>? results;
+    // Отказ, который сервер не дождался: после `model_lost` уходит ему сразу.
+    final failed = <String, Map<String, Object?>>{};
+    var asks = const <String>[];
+    var lost = 0;
+    for (var round = 0; round < _maxModelRounds; round++) {
+      // Режим сменили, пока модель думала: шаг начинается заново.
+      final now = mode();
+      if ((now == null) != (own == null)) {
+        own = now;
+        results = null;
+      }
+      final r = await _deliver(
+        results == null
+            ? _withOwn(body, own)
+            : jsonEncode({
+                'v': kAiChatProtocol,
+                'conversation': conversation,
+                'seq': seq,
+                'app': _app,
+                'delimiter': _labels.delimiter,
+                'own_model': {'model': own!.model},
+                'events': const <Object?>[],
+                'model_results': results,
+              }),
+        patient: patient || results != null,
+        current: current,
+      );
+      if (r == null || !current()) return r;
+      if (r.errorCode == 'model_lost') {
+        if (++lost > _maxLost) break;
+        for (final (i, a) in (results ?? const []).indexed) {
+          if (!answers.containsKey(asks[i])) failed[asks[i]] = a;
+        }
+        results = null;
+        continue;
+      }
+      if (r.modelRequests.isEmpty) return r;
+      final asked = own;
+      if (asked == null) break;
+      asks = [
+        for (final q in r.modelRequests)
+          sha256.convert(utf8.encode(jsonEncode(q['body']))).toString(),
+      ];
+      results = await Future.wait([
+        for (final (i, q) in r.modelRequests.indexed)
+          () async {
+            // Номер запроса у повторённого шага другой, тело то же.
+            final known = answers[asks[i]] ?? failed.remove(asks[i]);
+            if (known != null) return {...known, 'id': q['id']};
+            final a = await models.ask(asked, q, retry: !checking);
+            if (a['status'] case final int s when s >= 200 && s < 300) {
+              answers[asks[i]] = a;
+            }
+            return a;
+          }(),
+      ]);
+      if (!current()) return null;
+    }
+    return const AiChatReply(errorCode: 'upstream');
+  }
+
+  /// Тот же шаг с отметкой режима; повтор даёт те же байты.
+  static String _withOwn(String body, AiOwnModel? own) => own == null
+      ? body
+      : '${body.substring(0, body.length - 1)},'
+          '"own_model":${jsonEncode({'model': own.model})}}';
+
+  /// Один запрос серверу. [patient] — в нём ответы телефона или модели:
+  /// потерять их жалко, обрыв повторяется сам.
+  Future<AiChatReply?> _deliver(
+    String body, {
+    required bool patient,
+    required bool Function() current,
+  }) async {
     for (var i = 0;; i++) {
-      final r = await _client.chat(_address, _device.token ?? '', step.body);
+      final r = await _client.chat(_address, _device.token ?? '', body);
       if (r != null ||
-          !step.carriesPhoneAnswer ||
+          !patient ||
           i >= retryDelays.length ||
           !current()) {
         return r;
@@ -1017,11 +1729,13 @@ class AiChatController extends ChangeNotifier {
 
     switch (code) {
       case 'code_revoked' || 'code_required':
+        _forgetUndo();
         await _save(AiChatDeviceState(
             permissions: _device.permissions,
-        server: _device.server,
-        relay: _device.relay,
-        level: _device.level));
+            server: _device.server,
+            relay: _device.relay,
+            level: _device.level,
+            own: _device.own));
         _closed = true;
         entries.add(AiNoticeEntry(
             code == 'code_revoked'
@@ -1036,26 +1750,42 @@ class AiChatController extends ChangeNotifier {
         keep();
         notice(AiNoticeKind.dayLimit);
         _lockUntil(reply.retryAt);
+      case 'own_model_key' ||
+            'own_model_limit' ||
+            'own_model_missing' ||
+            'own_model_failed':
+        keep();
+        // Поставщик не ответил вовсе — как молчание сервера.
+        if (reply.error['model_status'] == 0) await _suspect();
+        final wait = reply.error['retry_after_s'];
+        entries.add(AiNoticeEntry(AiNoticeKind.ownModel,
+            message: reply.errorMessage,
+            detail: '${reply.error['detail'] ?? ''}'.trim(),
+            modelLimit: code == 'own_model_limit',
+            retryAt:
+                wait is num ? now().add(Duration(seconds: wait.toInt())) : null));
       case 'code_limit':
         keep();
         notice(AiNoticeKind.codeLimit);
       case 'upstream':
         if (step.isStart) {
           _step = null;
+          return _typed;
         } else {
           keep();
           if (!quiet) notice(AiNoticeKind.upstream);
         }
       case 'unknown_conversation' || 'bad_request':
         final again = [
-          for (final e in [...step.events, ..._next])
-            if (e['type'] == 'message') e,
+          // Первый же шаг отвергнут — повтор дал бы то же самое; уходит только
+          // написанное после него.
+          if (_seq != 1 && code != 'bad_request')
+            ...step.events.where(_isMessage),
+          ..._next.where(_isMessage),
         ];
-        final first = _seq == 1;
         _begin();
         notice(AiNoticeKind.message);
-        // Первый же шаг отвергнут — повтор дал бы то же самое.
-        if (first || code == 'bad_request' || again.isEmpty) {
+        if (again.isEmpty) {
           _busy = false;
           notifyListeners();
           return false;
@@ -1066,6 +1796,7 @@ class AiChatController extends ChangeNotifier {
         // too_large, unsupported_version и незнакомые.
         _step = null;
         notice(AiNoticeKind.message);
+        return !quiet && _typed;
     }
     return false;
   }
@@ -1109,6 +1840,7 @@ class AiChatController extends ChangeNotifier {
   Future<void> _onItems(
     List<Map<String, dynamic>> items,
     int seq,
+    String? model,
   ) async {
     final texts = <String>[];
     final opens = <({String label, NudgeLinkAction action})>[];
@@ -1137,7 +1869,8 @@ class AiChatController extends ChangeNotifier {
       }
     }
     if (texts.isNotEmpty || opens.isNotEmpty) {
-      entries.add(AiAnswerEntry(texts.join('\n\n'), opens, seq, _labels));
+      entries.add(AiAnswerEntry(texts.join('\n\n'), opens, seq, _labels,
+          model: model));
       notifyListeners();
     }
   }
@@ -1146,7 +1879,7 @@ class AiChatController extends ChangeNotifier {
   Future<void> _answerAsks(bool Function() current) async {
     while (current() && _asks.isNotEmpty && !_cardWaits) {
       // Человек уже написал следующее: сервер сам закроет эти просьбы.
-      if (_next.any((e) => e['type'] == 'message')) {
+      if (_typed) {
         _asks.clear();
         return;
       }
@@ -1234,17 +1967,32 @@ class AiChatController extends ChangeNotifier {
       _results(id, refused);
       return;
     }
+    if (_outdated && AiBatchRunner.needsCard(calls)) {
+      _results(id, _notStarted(calls, 409, _outdatedError));
+      return;
+    }
+    // Прошлая пачка этого же ответа осталась без проверки связи.
+    if (_unchecked && AiBatchRunner.needsCard(calls)) {
+      _results(id, _notStarted(calls, 503,
+          'not started: the connection to the assistant is not checked after '
+          'the previous changes'));
+      return;
+    }
     final lost = item['lost'];
     final entry = AiRunEntry(id, calls, lost is String ? lost.trim() : '',
-        _labels, AiCardState.waiting);
+        _labels, AiCardState.waiting,
+        noRollback: item['no_rollback'] == true);
     entries.add(entry);
+    if (entry.deletes) await _offerDisable(entry);
     final p = permissions;
     final free = entry.changes
         ? (p.bypass || p.change) &&
             !entry.dangerous &&
+            !entry.noRollback &&
             !await _sendsKeyAway(calls)
         : p.bypass || p.api;
-    if (free) await _execute(entry);
+    // Пока сверяли ключи, человек мог написать: карточка уже снята.
+    if (free && entry.state == AiCardState.waiting) await _execute(entry);
   }
 
   /// Ключ уйдёт не туда, где он уже используется: вызов ставит его рядом с
@@ -1267,26 +2015,575 @@ class AiChatController extends ChangeNotifier {
     return false;
   }
 
-  Future<void> _execute(AiRunEntry e) async {
+  Future<void> _execute(AiRunEntry e, {bool disable = false}) async {
     final epoch = _epoch;
     e.state = AiCardState.running;
     _keep(); // приложение могут закрыть посреди изменений
     notifyListeners();
-    final r = await _runner.run(
-      e.calls,
-      consent: _granted,
-      approved: e.changes,
-      onResult: (i, x) {
-        e.results[i] = x;
+    var extra = const <String, Object?>{};
+    List<AiCallResult> r;
+    var before = '';
+    var live = false, linked = false;
+    if (e.changes) {
+      try {
+        before = aiPicksOf(await system.fingerprint());
+        // Действует ли уже прошлое — до проверки связи: ответ должен прийти
+        // через VPN с этими изменениями.
+        live = _held != null && await system.applied();
+        // Была ли связь до изменений: не было — откат её не вернёт.
+        linked = !e.noRollback && await _reachable();
+      } catch (x, st) {
+        AppLog.I.error('[ai-chat] state before the batch: $x\n$st');
+        _refuse(e, 500,
+            'nothing was changed: the state could not be read (${x.runtimeType})');
+        return;
+      }
+    }
+    // Чат могут выключить посреди пачки: дальше — только с этой записью.
+    _Held? held;
+    if (e.changes) {
+      final fresh = _undo == null;
+      final failed = await _takeSnapshots(renew: live && linked);
+      if (fresh && _undo != null) {
+        final at = entries.indexOf(e);
+        entries.insert(at < 0 ? entries.length : at, AiSavedEntry());
         notifyListeners();
-      },
-    );
+      }
+      if (failed != null) {
+        _refuse(e, 507,
+            'nothing was changed: the state could not be saved first ($failed)');
+        return;
+      }
+      _undo!.runs.add(e.id);
+      _armUndo(); // с экрана чата могли уже уйти
+      held = _held!
+        ..runs.add(e.id)
+        ..unchecked = linked
+        ..picks = before;
+      // Без защиты — значит, и потом не отменять это молча.
+      if (e.noRollback) held.ask = true;
+      _keep();
+      await _saving; // отметка «не проверено» — на диске раньше изменений
+    }
+    Future<List<AiCallResult>> run() => _runner.run(
+          e.calls,
+          consent: _granted,
+          approved: e.changes,
+          disable: disable,
+          onResult: (i, x) {
+            e.results[i] = x;
+            notifyListeners();
+          },
+        );
+    AiVpnMark? mark;
+    try {
+      if (held case final h?) {
+        mark = await system.vpnMark();
+        r = await system.watched(() async {
+          final done = await run();
+          // Сразу: дальше ждём VPN, и правка за это время — уже человека.
+          h.print ??= await system.fingerprint();
+          _keep();
+          return done;
+        }, () {
+          // Убьют приложение — на запуске не откатывать молча.
+          h.print = _editedPrint;
+          _keep();
+        });
+      } else {
+        r = await run();
+      }
+    } catch (x, st) {
+      AppLog.I.error('[ai-chat] batch failed: $x\n$st');
+      r = [
+        for (final (i, done) in e.results.indexed)
+          e.results[i] = done ?? AiCallResult(500, {'error': '${x.runtimeType}'}),
+      ];
+    }
+    if (held case final h?) {
+      if (linked) {
+        extra = await _verify(e, h, mark, picks: before);
+      } else if (!e.noRollback) {
+        extra = const {'rolled_back': false, 'rollback_reason': 'was_offline'};
+      }
+    }
     e.state = AiCardState.done;
-    if (epoch == _epoch) _results(e.id, r);
+    if (epoch == _epoch) _results(e.id, r, extra);
     notifyListeners();
   }
 
-  void _results(String id, List<AiCallResult> results) {
+  /// Пачку не начинали.
+  void _refuse(AiRunEntry e, int status, String error) {
+    final r = _notStarted(e.calls, status, error);
+    for (final (i, x) in r.indexed) {
+      e.results[i] = x;
+    }
+    e.state = AiCardState.done;
+    _results(e.id, r);
+    notifyListeners();
+  }
+
+  /// Отпечаток, который не совпадёт ни с одним: среди отменяемого есть правки
+  /// человека.
+  static const _editedPrint = 'edited';
+
+  static List<AiCallResult> _notStarted(
+          List<AiCall> calls, int status, String error) =>
+      [
+        for (var i = 0; i < calls.length; i++)
+          i == 0
+              ? AiCallResult(status, {'error': error})
+              : const AiCallResult.skipped(),
+      ];
+
+  /// `null` — сняты; иначе почему нет. `ai_step` остаётся прежним, пока
+  /// прошлые изменения не заработали с проверенной связью ([renew]).
+  Future<String?> _takeSnapshots({required bool renew}) async {
+    try {
+      final h = _held;
+      final old = h != null && now().difference(h.since) > _heldFor;
+      // Правил между шагами: вместе с ними его правки молча не стирать.
+      // Включённый или выключенный VPN — не правка, но повод спросить.
+      final later = h == null ? '' : await system.fingerprint();
+      final was = h?.print;
+      final edited =
+          h != null && (was == null || aiEdited(was, later, vpn: false));
+      final touched = was != null && aiEdited(was, later, vpn: true);
+      if (_undo == null) {
+        final at = now();
+        await system.take(SnapshotService.aiStart);
+        _undo = (since: at, runs: []);
+      }
+      if (h == null || renew || old) {
+        final at = now();
+        await system.take(SnapshotService.aiStep);
+        _held = _Held(at);
+      } else {
+        h
+          ..print = edited ? _editedPrint : null
+          ..ask = h.ask || touched;
+      }
+      return null;
+    } catch (e) {
+      AppLog.I.error('[ai-chat] snapshot not taken: $e');
+      return '${e.runtimeType}';
+    }
+  }
+
+  // ─── проверка связи и откат ───
+
+  /// После изменений: связь есть — всё; пропала — вернуть как было.
+  /// [picks] — серверы, выбранные до пачки.
+  Future<Map<String, Object?>> _verify(AiRunEntry e, _Held h, AiVpnMark? mark,
+      {required String picks}) async {
+    try {
+      _setPhase(AiGuardPhase.checking);
+      final vpnCalled = e.calls.any((c) => _vpnPaths.contains(c.path));
+      if (vpnCalled) await Future<void>.delayed(times.vpnGrace);
+      final starting = e.calls.any((c) => c.path.startsWith('/action/start-vpn'));
+      final vpnMoved =
+          mark != null && await system.vpnSettled(mark, starting: starting);
+      final settled = await system.fingerprint();
+      // Пачка сорвалась раньше отпечатка: правки не замечены, но и не
+      // исключены.
+      if (h.print == null) h.ask = true;
+      final print =
+          h.print = aiPrintOf(settings: h.print ?? settled, later: settled);
+      _keep();
+      var applied = await system.applied();
+      var link = await _checkLink();
+      if (link == AiLink.ok && (vpnCalled || vpnMoved)) {
+        // Первый ответ мог пройти ещё прежним путём.
+        await Future<void>.delayed(times.vpnGrace);
+        if (mark != null) await system.vpnSettled(mark);
+        applied = await system.applied();
+        link = await _checkLink();
+      }
+      switch (link) {
+        case AiLink.ok:
+          _checked(applied: applied);
+          return const {};
+        case AiLink.noNetwork:
+          return const {}; // проверка отложена
+        case AiLink.lost:
+          // VPN работает по-прежнему без этих изменений: дело не в них.
+          // Защита остаётся — они ещё начнут действовать.
+          if (!applied &&
+              !vpnCalled &&
+              !vpnMoved &&
+              aiPicksOf(print) == picks &&
+              !e.calls.any(_actsAtOnce)) {
+            _checked(applied: false);
+            return const {};
+          }
+          final edited = await _editedSince(h);
+          if (h.ask || edited) {
+            _askUndo(edited: edited);
+            return {
+              'rolled_back': false,
+              'rollback_reason': 'no_connection',
+              'rollback_error': edited
+                  ? 'the person changed the settings meanwhile and decides '
+                      'whether to undo'
+                  : 'the person decides whether to undo',
+            };
+          }
+          return await _rollBack(current: e.id);
+      }
+    } catch (x, st) {
+      AppLog.I.error('[ai-chat] link check: $x\n$st');
+      return const {};
+    } finally {
+      _setPhase(AiGuardPhase.idle);
+    }
+  }
+
+  /// Действует на работающий VPN сразу, а не через сохранённый конфиг.
+  static bool _actsAtOnce(AiCall c) =>
+      c.method != 'GET' &&
+      (c.path.startsWith('/action/') && c.path != '/action/rebuild-config' ||
+          c.path.startsWith('/assistant/') ||
+          c.path.startsWith('/impair/') ||
+          c.path.startsWith('/snapshots'));
+
+  /// Вызовы, после которых связь идёт уже другим путём.
+  static const _vpnPaths = {
+    '/action/start-vpn',
+    '/action/start-vpn-headless',
+    '/action/stop-vpn',
+    '/action/force-stop-vpn',
+    '/action/reconnect',
+    '/action/reload-vpn',
+    '/assistant/connection',
+  };
+
+  /// Менял ли человек с последней пачки то, что откат сотрёт.
+  Future<bool> _editedSince(_Held h) async =>
+      h.print != null &&
+      aiEdited(h.print!, await system.fingerprint(), vpn: false);
+
+  /// Откатывать ли, решает человек. [edited] — вместе с изменениями помощника
+  /// пропадут и его правки.
+  void _askUndo({required bool edited}) {
+    entries.removeWhere(_isUndoNotice);
+    entries.add(AiNoticeEntry(
+        edited ? AiNoticeKind.undoAsk : AiNoticeKind.undoAskPlain));
+    _unseen = true;
+    _keep();
+  }
+
+  /// Ответит ли помощник: сервер, а со своей моделью ещё и её поставщик.
+  Future<bool> _reachable() async {
+    final own = _mode;
+    final alive = await Future.wait([
+      _client.ping(_address),
+      if (own != null) _models.ping(own.provider),
+    ]);
+    return !alive.contains(false);
+  }
+
+  /// Ждать ответа помощника. Нет сети вовсе — ждать её, но не дольше срока.
+  Future<AiLink> _checkLink() async {
+    var clock = Stopwatch()..start();
+    var tries = 0;
+    while (true) {
+      if (await _reachable()) return AiLink.ok;
+      if (!await system.hasNetwork()) {
+        _setPhase(AiGuardPhase.waitingNetwork);
+        var waited = Duration.zero;
+        while (!await system.hasNetwork()) {
+          if (waited >= times.networkFor) return AiLink.noNetwork;
+          await Future<void>.delayed(times.networkEvery);
+          waited += times.networkEvery;
+        }
+        _setPhase(AiGuardPhase.checking);
+        clock = Stopwatch()..start();
+        tries = 0;
+        continue;
+      }
+      // Уснувшее приложение могло проспать срок на одной попытке.
+      if (++tries >= 3 && clock.elapsed >= times.pingFor) return AiLink.lost;
+      await Future<void>.delayed(times.pingEvery);
+    }
+  }
+
+  static bool _isStillOffline(AiChatEntry e) =>
+      e is AiNoticeEntry && e.kind == AiNoticeKind.stillOffline;
+
+  /// Вместо «нет связи с сервером»: кнопка у них одна и та же.
+  void _sayStillOffline() {
+    entries
+      ..removeWhere(
+          (e) => e is AiNoticeEntry && e.kind == AiNoticeKind.offline)
+      ..add(AiNoticeEntry(AiNoticeKind.stillOffline));
+  }
+
+  static bool _isUndoNotice(AiChatEntry e) =>
+      e is AiNoticeEntry &&
+      const {
+        AiNoticeKind.undoFailed,
+        AiNoticeKind.undoAllFailed,
+        AiNoticeKind.undoAsk,
+        AiNoticeKind.undoAskPlain,
+      }.contains(e.kind);
+
+  /// Вернуть состояние `ai_step`: отменяются все шаги после него. Ответ — поля
+  /// события `results` пачки [current]; об остальных помощнику сообщается
+  /// здесь: неотправленные результаты дополняются, о прочих — событие.
+  Future<Map<String, Object?>> _rollBack({String? current}) async {
+    final h = _held!;
+    _setPhase(AiGuardPhase.restoring);
+    entries.removeWhere(_isUndoNotice);
+    try {
+      final note = await system.restore(SnapshotService.aiStep);
+      var at = entries.length;
+      for (final (i, e) in entries.indexed) {
+        if (e is AiRunEntry && h.runs.contains(e.id)) {
+          e.undone = true;
+          at = i + 1;
+        }
+      }
+      entries.insert(at, AiUndoneEntry(all: false, note: note ?? ''));
+      _undo?.runs.removeWhere(h.runs.contains);
+      // Состояние «Откатить всё» новее вернувшегося: в нём ещё есть изменения,
+      // которые сейчас отменены.
+      if (_undo case final u? when u.since.isAfter(h.since)) {
+        _undo = null;
+        _savedIsGone();
+        _drop(SnapshotService.aiStart);
+      }
+      _outdated = true;
+      _checked(applied: true);
+      _unseen = true;
+      final extra = {
+        'rolled_back': true,
+        'rollback_reason': 'no_connection',
+        'rollback_error': ?note,
+      };
+      try {
+        await _tellUndone([...h.runs]..remove(current), extra);
+      } catch (x) {
+        AppLog.I.error('[ai-chat] undo not reported: $x'); // настройки вернулись
+      }
+      _keep(); // дальше ждать связи, приложение могут закрыть
+      _setPhase(AiGuardPhase.checking);
+      if (await _checkLink() == AiLink.lost) {
+        _sayStillOffline();
+      }
+      return extra;
+    } catch (x) {
+      AppLog.I.error('[ai-chat] rollback failed: $x');
+      entries.add(AiNoticeEntry(AiNoticeKind.undoFailed));
+      _unseen = true;
+      final extra = {
+        'rolled_back': false,
+        'rollback_reason': 'no_connection',
+        'rollback_error': '$x',
+      };
+      if (current == null) await _tellUndone([?h.runs.lastOrNull], extra);
+      return extra;
+    } finally {
+      _keep();
+    }
+  }
+
+  /// Помощник ответил: связь есть, откатывать нечего.
+  void _linkIsBack({required bool applied}) {
+    entries.removeWhere((e) =>
+        e is AiNoticeEntry &&
+        const {
+          AiNoticeKind.stillOffline,
+          AiNoticeKind.undoAsk,
+          AiNoticeKind.undoAskPlain,
+          AiNoticeKind.undoFailed,
+        }.contains(e.kind));
+    if (_held != null) _checked(applied: applied);
+  }
+
+  /// Нет ответа, а изменения заработали уже после проверки: VPN перезапустил
+  /// человек. Дело может быть и не в них, поэтому решит он.
+  Future<void> _suspect() async {
+    final h = _held;
+    if (h == null || h.unchecked || !await system.applied()) return;
+    h
+      ..unchecked = true
+      ..ask = true;
+    _keep();
+  }
+
+  void _armLate() {
+    _lateTimer?.cancel();
+    if (!_unchecked || entries.any(_isUndoNotice)) return;
+    _lateTimer = Timer(times.lateEvery, () => unawaited(_lateCheck()));
+  }
+
+  /// Отложенная проверка: сеть вернулась позже срока или приложение запустили
+  /// заново. С тех пор человек мог сам поменять настройки.
+  Future<void> _lateCheck() async {
+    final h = _held;
+    if (h == null || !h.unchecked || _busy || _working) return _armLate();
+    if (entries.any(_isUndoNotice)) return;
+    final epoch = _epoch;
+    if (!await system.hasNetwork()) return _armLate();
+    if (_busy || _working || epoch != _epoch) return;
+    try {
+      _setPhase(AiGuardPhase.checking);
+      final applied = await system.applied();
+      switch (await _checkLink()) {
+        case AiLink.ok:
+          _checked(applied: applied);
+          entries.removeWhere(_isUndoNotice);
+          _keep();
+        case AiLink.noNetwork:
+          _setPhase(AiGuardPhase.idle);
+          _armLate();
+        case AiLink.lost:
+          if (!applied && await _notToBlame(h)) {
+            _checked(applied: false);
+            _keep();
+          } else if (h.ask ||
+              h.print != null &&
+                  aiEdited(h.print!, await system.fingerprint(), vpn: true)) {
+            _askUndo(edited: await _editedSince(h));
+          } else {
+            await _rollBack();
+          }
+      }
+    } catch (x, st) {
+      AppLog.I.error('[ai-chat] late link check: $x\n$st');
+    } finally {
+      _setPhase(AiGuardPhase.idle);
+    }
+    _resume();
+  }
+
+  /// VPN работает по-прежнему без последних изменений: связи нет не из-за них.
+  /// То же, что [_verify] решает сразу после пачки.
+  Future<bool> _notToBlame(_Held h) async {
+    final cards = [
+      for (final e in entries)
+        if (e is AiRunEntry && h.runs.contains(e.id)) e,
+    ];
+    final print = h.print;
+    return cards.isNotEmpty &&
+        cards.length == h.runs.length &&
+        !cards.any((e) => e.calls.any(_actsAtOnce)) &&
+        print != null &&
+        h.picks != null &&
+        aiPicksOf(print) == h.picks &&
+        (await system.vpnMark()).status == TunnelStatus.connected;
+  }
+
+  Future<void> _tellUndone(List<String> runs, Map<String, Object?> extra) async {
+    bool mine(_Event e) => e['type'] == 'results' && runs.contains(e['run']);
+    // Шаг без ответа уходит заново — уже с отметкой. Мог и дойти, только ответ
+    // пропал: тогда сервер повторит прежний, и нужно ещё событие.
+    final step = _step;
+    if (step != null && step.events.any(mine)) {
+      final events = [
+        for (final e in step.events) mine(e) ? {...e, ...extra} : e,
+      ];
+      final body = await _encode(
+          [if (step.withHelp) await _help(), ...events]);
+      _step = _Step(events, body)..withHelp = step.withHelp;
+    }
+    final told = <Object?>{};
+    for (final (i, e) in _next.indexed) {
+      if (!mine(e)) continue;
+      _next[i] = {...e, ...extra};
+      told.add(e['run']);
+    }
+    final rest = [for (final x in runs) if (!told.contains(x)) x];
+    if (rest.isEmpty || extra['rolled_back'] != true) return;
+    _next.add({
+      'type': 'undone_all',
+      'runs': rest,
+      'reason': 'no_connection',
+      'error': ?extra['rollback_error'],
+    });
+  }
+
+  /// Кнопка на плашке: откатить то, что не откатилось само.
+  Future<void> undoStep() async {
+    final h = _held;
+    if (h == null || _busy || _working) return;
+    try {
+      _setPhase(AiGuardPhase.restoring);
+      // Плашка о правках молчала, а человек успел что-то поменять.
+      if (entries.any((e) =>
+              e is AiNoticeEntry && e.kind == AiNoticeKind.undoAskPlain) &&
+          await _editedSince(h)) {
+        _askUndo(edited: true);
+        return;
+      }
+      await _rollBack();
+    } finally {
+      _setPhase(AiGuardPhase.idle);
+    }
+    _resume();
+  }
+
+  /// «Откатить всё»: к состоянию до первого изменения разговора.
+  Future<void> undoAll() async {
+    final u = _undo;
+    if (u == null || _busy || _working) return;
+    try {
+      _setPhase(AiGuardPhase.restoring);
+      entries.removeWhere(_isUndoNotice);
+      final note = await system.restore(SnapshotService.aiStart);
+      if (entries.any(_isStillOffline)) {
+        entries.removeWhere(_isStillOffline);
+        _again = true; // результаты всё ещё ждут отправки
+      }
+      for (final e in entries) {
+        if (e is AiRunEntry && u.runs.contains(e.id)) e.undone = true;
+      }
+      entries.add(AiUndoneEntry(all: true, note: note ?? ''));
+      _next.add({'type': 'undone_all', 'runs': u.runs, 'error': ?note});
+      _outdated = true;
+      _undo = null;
+      _savedIsGone();
+      _lateTimer?.cancel();
+      _drop(SnapshotService.aiStart);
+      // `ai_step` старше: в вернувшихся настройках остались изменения, которые
+      // ещё не заработали.
+      final h = _held;
+      final older = h != null && h.since.isBefore(u.since);
+      if (older) {
+        h
+          ..runs.removeWhere(u.runs.contains)
+          ..unchecked = false
+          ..print = h.print == _editedPrint
+              ? _editedPrint
+              : await system.fingerprint();
+      } else {
+        _held = null;
+        _drop(SnapshotService.aiStep);
+      }
+      _keep();
+      _setPhase(AiGuardPhase.checking);
+      if (await _checkLink() == AiLink.lost) {
+        if (older) {
+          h
+            ..unchecked = true
+            ..ask = true;
+          _askUndo(edited: await _editedSince(h));
+        } else {
+          _sayStillOffline();
+        }
+      }
+    } catch (x) {
+      AppLog.I.error('[ai-chat] undo all failed: $x');
+      entries.add(AiNoticeEntry(AiNoticeKind.undoAllFailed));
+    } finally {
+      _keep();
+      _setPhase(AiGuardPhase.idle);
+    }
+    _resume();
+  }
+
+  void _results(String id, List<AiCallResult> results,
+      [Map<String, Object?> extra = const {}]) {
     var left = _room;
     final out = <Object?>[];
     for (final r in results) {
@@ -1305,7 +2602,7 @@ class AiChatController extends ChangeNotifier {
       left -= size;
       out.add(j);
     }
-    _next.add({'type': 'results', 'run': id, 'results': out});
+    _next.add({'type': 'results', 'run': id, 'results': out, ...extra});
   }
 
   /// Значение метки текущего разговора; `null` — такой нет.
@@ -1322,6 +2619,8 @@ class AiChatController extends ChangeNotifier {
   void dispose() {
     _unlock?.cancel();
     _alarm?.cancel();
+    _lateTimer?.cancel();
+    _undoTimer?.cancel();
     super.dispose();
   }
 }

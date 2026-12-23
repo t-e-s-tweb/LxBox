@@ -44,6 +44,10 @@ final class AiChatReply {
     this.errorMessage = '',
     this.error = const {},
     this.usedPct,
+    this.model,
+    this.modelRequests = const [],
+    this.check,
+    this.ok = true,
   });
 
   final List<Map<String, dynamic>> items;
@@ -58,6 +62,18 @@ final class AiChatReply {
 
   /// Израсходовано лимита кода, %.
   final int? usedPct;
+
+  /// Имя модели, которая ответила; обычный режим его не называет.
+  final String? model;
+
+  /// «Своя модель»: запросы, которые телефон шлёт поставщику сам.
+  final List<Map<String, dynamic>> modelRequests;
+
+  /// Итог «Проверить»: `ok`, `tools`.
+  final Map<String, dynamic>? check;
+
+  /// `false` — ответа не было: нет связи.
+  final bool ok;
 
   DateTime? get retryAt {
     final v = error['retry_at'];
@@ -93,6 +109,9 @@ final class AiChatReply {
       );
     }
     final items = j['items'];
+    final asks = j['model_requests'];
+    final model = j['model'];
+    final check = j['check'];
     return AiChatReply(
       items: [
         if (items is List)
@@ -101,6 +120,13 @@ final class AiChatReply {
       ],
       done: j['done'] != false,
       usedPct: used,
+      model: model is String && model.isNotEmpty ? model : null,
+      modelRequests: [
+        if (asks is List)
+          for (final a in asks)
+            if (a is Map<String, dynamic>) a,
+      ],
+      check: check is Map<String, dynamic> ? check : null,
     );
   }
 }
@@ -147,15 +173,61 @@ class AiChatClient {
   static const _directChatTimeout = Duration(seconds: 90);
   static const _provenDirectChatTimeout = Duration(seconds: 150);
   static const _shortTimeout = Duration(seconds: 30);
+  static const _pingTimeout = Duration(seconds: 8);
 
+  /// Сервер напрямую ответил, что страну не обслуживает: живой `/health` тогда
+  /// ничего не обещает, разговор идёт только через ретранслятор.
+  bool _regionBlocked = false;
+
+  /// Дойдёт ли до помощника следующий шаг: оба пути сразу, без модели.
+  Future<bool> ping(AiChatAddress at) async {
+    final tries = [
+      if (!_regionBlocked || at.relay.isEmpty) _alive('${at.server}/health'),
+      if (at.relay.isNotEmpty) _alive(at.relay),
+    ];
+    final done = Completer<bool>();
+    var left = tries.length;
+    for (final t in tries) {
+      unawaited(t.then((ok) {
+        left--;
+        if (!done.isCompleted && (ok || left == 0)) done.complete(ok);
+      }));
+    }
+    final ok = await done.future;
+    AppLog.I.info('[ai-chat] ping → ${ok ? 'ok' : 'no answer'}');
+    return ok;
+  }
+
+  /// Страница входа в сеть или заглушка провайдера — не ответ.
+  Future<bool> _alive(String url) async {
+    final client = _newClient();
+    try {
+      final r = await client.get(Uri.parse(url), headers: {
+        'user-agent': resolveAppUserAgent()
+      }).timeout(_pingTimeout);
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      return j is Map && j['ok'] == true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// [code] нет — чат включают своей моделью, промокод ей не нужен.
   Future<AiChatReply?> activate(
     AiChatAddress at, {
-    required String code,
+    required String? code,
     required String token,
     required Map<String, Object?> app,
   }) =>
       _send(at, '/v1/activate',
-          jsonEncode({'v': kAiChatProtocol, 'code': code, 'token': token, 'app': app}),
+          jsonEncode({
+            'v': kAiChatProtocol,
+            if (code == null) 'own_model': true else 'code': code,
+            'token': token,
+            'app': app,
+          }),
           timeout: _shortTimeout);
 
   Future<AiChatReply?> deactivate(AiChatAddress at, String token) =>
@@ -189,7 +261,10 @@ class AiChatClient {
               token: token, timeout: directTimeout ?? timeout);
       if (!relay) {
         _directCuts = r == null ? _directCuts + 1 : 0;
-        if (r != null) _directWorks = true;
+        if (r != null) {
+          _directWorks = true;
+          _regionBlocked = r.errorCode == 'region_unsupported';
+        }
       }
       if (r != null && r.errorCode != 'region_unsupported') {
         // last — ответ «страна не обслуживается»: напрямую незачем и пробовать.

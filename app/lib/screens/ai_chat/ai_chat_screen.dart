@@ -12,6 +12,7 @@ import '../../widgets/safe_bottom.dart';
 import 'ai_chat_cards.dart';
 import 'ai_chat_code_view.dart';
 import 'ai_chat_icons.dart';
+import 'ai_chat_own_model_screen.dart';
 import 'ai_chat_settings_screen.dart';
 import 'ai_chat_text.dart';
 import 'ai_chat_thinking.dart';
@@ -37,11 +38,13 @@ class _AiChatScreenState extends State<AiChatScreen> {
   void initState() {
     super.initState();
     _input.addListener(() => _chat.draft = _input.text);
+    _chat.entered();
     unawaited(_chat.open());
   }
 
   @override
   void dispose() {
+    _chat.left();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -149,12 +152,19 @@ class _AiChatScreenState extends State<AiChatScreen> {
             title: Text(getLocalText.s("AI chat")),
             actions: [
               if (_chat.active) ...[
-                IconButton(
-                  icon: AiLevelIcon(_chat.level),
-                  tooltip: '${getLocalText.s("Intelligence")}: '
-                      '${aiLevelLabel(_chat.level)}',
-                  onPressed: _nextLevel,
-                ),
+                if (_chat.ownOn)
+                  IconButton(
+                    icon: const AiOwnModelIcon(),
+                    tooltip: '${getLocalText.s("Model")}: ${_chat.ownModel!.model}',
+                    onPressed: () => pickAiModel(context, _chat),
+                  )
+                else
+                  IconButton(
+                    icon: AiLevelIcon(_chat.level),
+                    tooltip: '${getLocalText.s("Intelligence")}: '
+                        '${aiLevelLabel(_chat.level)}',
+                    onPressed: _nextLevel,
+                  ),
                 IconButton(
                   icon: Icon(
                       aiPermissionsIcon(bypass: _chat.permissions.bypass)),
@@ -182,7 +192,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           body: !_chat.loaded
               ? const Center(child: CircularProgressIndicator())
               : !talking
-                  ? AiChatCodeView(chat: _chat)
+                  ? AiChatStartView(chat: _chat)
                   : Column(children: [
                       Expanded(
                         child: _chat.entries.isEmpty && !_chat.busy
@@ -250,7 +260,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
   Widget _list(BuildContext context) {
     final rows = [
       for (final e in _chat.entries) _entry(context, e),
-      if (_chat.busy && !_working)
+      if (aiGuardStatus(_chat.phase) case final text?)
+        AiChatThinking(status: text)
+      else if (_chat.busy && !_working)
         AiChatThinking(status: _chat.status),
     ];
     return Align(
@@ -280,6 +292,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
         AiAnswerEntry() => _answer(context, e),
         AiDataEntry() => AiDataCard(entry: e, chat: _chat),
         AiRunEntry() => AiRunCard(entry: e, chat: _chat),
+        AiAsksFirstEntry() => AiServiceLine(
+            text: aiAsksFirstText(), state: AiCardState.done),
+        AiSavedEntry() => AiServiceLine(
+            text: aiSavedText(e), state: AiCardState.done),
+        AiUndoneEntry() => AiUndoneLine(entry: e),
         AiLaterEntry() => _laterQuestion(context, e),
         AiRatingEntry() => AiRatingCard(entry: e, chat: _chat),
         AiNoticeEntry() => AiNoticeCard(entry: e, chat: _chat),
@@ -372,7 +389,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 ),
             ]),
           ),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        Row(children: [
+          Expanded(
+            child: Text(e.model ?? '',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant)),
+          ),
           if (e.text.isNotEmpty) _copyButton(aiPresent(e.labels, e.text)),
           IconButton(
             visualDensity: VisualDensity.compact,
@@ -400,7 +424,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(getLocalText.s("Messages are sent to L×Box servers and AI services."),
               textAlign: TextAlign.center, style: small),
-          if (used != null)
+          if (used != null && !_chat.ownOn)
             Text(getLocalText.s("Limit used: %d%%", used),
                 textAlign: TextAlign.center, style: small),
           const SizedBox(height: 8),

@@ -142,6 +142,8 @@ The owner's words: «ai чат автоматом включит статист�
   device. You will be able to turn usage statistics off in App Settings.» It
   unbinds the code on the server. Without a connection it is not done, the app
   says so.
+- It also returns the permissions to the defaults: connecting an own model may have
+  turned them off. The level of the assistant stays as chosen.
 - After that, and after the code is revoked, statistics stay on and the switch
   is unlocked.
 - **Delete my data** keeps working while the chat is active: the server record
@@ -502,10 +504,252 @@ itself. The person may write at that time: the message stops the work.
   рекомендаций». The question appears in the chat at its time, with a clock. No
   notification («отложенный вопрос оставить все таки до открытия экрана а не в
   уведомление»); an orange dot calls to the chat.
-- «How was the conversation?» — Good, Bad with an optional note — appears once
+- «How was the conversation?» — Good or Bad, each with an optional note
+  («на положительную оценку тоже было бы здорово иметь поле ввода») — appears once
   per conversation after 30 minutes of silence, with the same orange dot. A later
   question goes first.
 - In the Russian interface the assistant is called «AI-помощь».
+
+## Writing while the assistant works (owner, 2026-12-23)
+
+«Не получается сенд нажать после карточки»: the Send button was closed while a
+batch ran and while the server was thinking. Now it is closed only with an empty
+field, a limit or an inactive code.
+
+- The message is in the conversation at once and waits in the queue. A batch that
+  has started is finished; its results and the message go in one step, the
+  results first. Requests not started yet are dropped, the server closes them.
+- While the server is answering, the message goes in the next step. A card or a
+  batch from that answer is neither shown nor run.
+- Several messages go in the order they were written. A step carries at most 19
+  events (the server takes 20, one place is for the API description).
+- Broken connection, closed app, a limit: the queue is kept on the phone and goes
+  once, with Try again.
+
+## Disable instead of delete (owner, 2026-12-23)
+
+A card with exactly one deletion of a subscription, a server (its own or in a
+folder) or a rule that is enabled now has a third button, Disable, and a line that
+it can be enabled again later. The app sends `PATCH {"enabled": false}` itself; the
+other calls of the batch go on as they would. Already disabled, several deletions,
+a locked rule, or the state could not be read — the card is as before. The state is
+checked again on the press: if it has changed, nothing runs and the button goes.
+The step says `delete_choice: true`.
+
+## Waiting for the VPN (2026-12-23)
+
+`wait=<1..60>` in the four calls that bring the VPN up: the answer comes after the
+connection, so the next call of the batch goes through the new VPN. The flag
+`always`, made the same day for a batch that turns the VPN off, was replaced by the
+restore below: «нет так не полное решение».
+
+## Own model (owner, 2026-12-23)
+
+«в BYOK режиме инструменты в воркере, но сами запросы к моделе идут от
+устройства»; «в приложении должно быть в настройках опции: подключить свою
+модель; ввести промокод. промокод — это от меня коды, подключить свою — ввести
+api ключ и указать поставщика»; «пока работаем только с гуугл и даем инструкцию
+для него».
+
+- Two ways to turn the chat on: **Enter promo code** — the regular mode, and
+  **Connect your own model** — a provider and an API key, no promo code. They stand
+  on the screen of a chat that is not on yet and first in the chat settings, where
+  a radio button says who answers. The words «access code» are gone from the
+  screens: it is a promo code. Everything else of turning on is the same
+  (statistics, consent, greeting).
+- A promo code entered later opens the regular mode; the conversation stays.
+  Without one the regular mode is closed, so after a refusal of the model the
+  chat offers **Enter promo code** instead of **Use the promo code**.
+- A provider is one record of a table (`kAiProviders`: name, address, tested
+  models, page for the key, page of the limits, steps of the instruction). There is one, Google. The
+  address never comes from the server; a path with `..`, a scheme or a host is
+  not executed, redirects are not followed: the key goes to one place.
+- Models are a list of names tested by us, without limits («нет, пусть идут
+  смотрят лимиты в своих кабинетах не надо писать ограничения»). Instead of the
+  chess piece the header shows a letter G; a tap opens the list. *Intelligence* in
+  the settings gives way to *Model*. The new model answers from the next step; a
+  step in progress is finished by the old one. Turning the mode on or off works at
+  once: a step in progress starts again in the new mode.
+- **Check model** has a one-time conversation, does not touch the current one and
+  does not turn the chat on. It says so when the model cannot call functions.
+- Under an answer — the name of the model. «Limit used» is hidden: this mode does
+  not spend the limit of the code.
+- The key is kept in `no_backup/ai_chat/state.json` next to the promo code. It is
+  labelled like any other key, cut out of the provider's answers before they go
+  to our server (from refusals its pieces too; the body of 401 and 403 is not sent), out of
+  the shared conversation, and the log gets only the kind of a network failure.
+  Turning the chat off erases it.
+- A cut: the request to the model is repeated with the same bytes within its time
+  limit; answers already received are kept until the step ends, so the model is
+  not asked twice. `model_lost` starts the step again, at most five times, and is
+  not shown.
+- A refusal shows the server's words, the words of the provider, the time of the
+  retry; for a used-up limit also **Choose another model** and a link to the limits at
+  the provider. The app does not switch the mode or the model by itself.
+- Connecting an own model turns off *Bypass permissions* and *Change configuration*, so
+  every change waits for a card: a light model rewrote the DNS rules by itself in the
+  owner's trial. Once, at connecting; a new model, a new key or a promo code do not touch
+  the person's choice. In a chat already on, a line in the conversation says so.
+- The link check around a change asks the provider's address too (any HTTP answer, no key):
+  a change that cuts Google off is undone like one that cuts our server off. The key
+  and the model are not part of a snapshot.
+- The way to the model is that of any request of the app: with the VPN on it goes
+  into the tunnel, in the allow-list mode too, and the routing rules choose the
+  server. It goes past the VPN when L×Box itself is in the deny-list or a rule sends
+  the address to `direct`, or in the proxy-only mode.
+
+## Snapshots and the way back (owner, 2026-12-23)
+
+A change by the assistant may cut the person off from the assistant itself. The
+app then puts everything back on its own.
+
+**Order of a batch with changes.** Ping → snapshot `ai_step` → the batch → ping.
+No answer after it while there was one before → restore `ai_step`. No answer
+before the batch → nothing is restored. `no_rollback: true` takes the protection
+off one batch, always with a card.
+
+1. **Quiet restore.** The files are those of a Workspaces slot (`kSlotEntries`),
+   copied by the same code of `WorkspaceStore`, but kept in a separate folder, so
+   Workspaces does not list them. Added to them: the built config, the picks, VPN
+   on or off. The write goes through `runExternalWrite`: old controllers go stale,
+   `HomeScreen` is recreated under the open screens. What changes is only the hook
+   that closes screens: it closes those above the chat and leaves the chat. The
+   chat then takes the screens for its buttons from the new `HomeScreen`, not from
+   the closed one. The VPN is not stopped by the restore of files.
+2. **Picks.** VPN on: the current member of every selector is read from the core.
+   VPN off: from the settings and `PendingGroupPicks`. On restore they are written
+   as `PendingGroupPicks` pairs for the restored config; the VPN service gives them
+   to the core after a start or a restart. `cache.db` is not copied.
+3. **The app was closed in the middle.** `ai_step` has a mark on disk «not checked»,
+   set before the batch and taken off after a good ping. A mark found at the next
+   start of the app → ping → restore if there is no answer. While the app is
+   closed nothing happens.
+4. **Time.** The copy: 60 MB of rule sets in 40 files take about 0.25 s on the
+   emulator, unchanged files are compared and not written again. Ping: directly and through the relay at once, 8 s. After the batch:
+   first wait until the VPN has connected or failed (up to 60 s), then ping every
+   3 s for 30 s. Usual price of a step — about a second; the longest wait — about
+   100 s, plus the restore with a VPN restart. The phone has no network at all →
+   no restore: the check waits for the network. The network is there but neither
+   the server nor the relay answers → restore, even if the change is not to blame.
+   With the person's own model (`Own model`) the assistant is alive only when both
+   the chat server and the address of the model answer: the ping checks both. Any
+   HTTP answer of the model's address will do, the key is not sent.
+5. **What comes back.** Settings, sources, rules, rule sets, subscription cache,
+   picks, VPN on or off: also after deletions, an imported backup. Another
+   Workspace loaded meanwhile: its scene is saved into its own slot first, then the
+   mark of the current Workspace comes back. Not back: what was sent out
+   (Taildrop, a WARP registration, statistics), saved files, cleared logs, closed
+   connections. Tailscale: the node returns; its login returns if its state folder
+   is still there, so the clean-up of unused folders counts snapshots as users.
+6. **Cut in the middle.** A journal «restoring X» is written before the first file
+   and removed after the last; the steps can be repeated, as in `recover()` of
+   Workspaces. Found at start → finished before the settings are read. A failed
+   copy leaves the snapshot in place, the chat offers to try again.
+
+On the screen:
+
+- «Ну в чате должно быть сообщение» (owner): when `ai_start` is taken, a service
+  line stands right before the card of the first change: «Settings saved. You can
+  bring them back with Undo all.» One line for one `ai_start`; nothing for
+  `ai_step`. When its time is over the line says «The settings were kept until
+  HH:MM.» The state could not be saved → the changes do not start, the error is on
+  the card and in the results.
+- After any restore the green ticks of the undone calls become a gray «undone»
+  sign in the same place. After «Undo all» a line «All changes were undone.» is
+  added and the button leaves the card. The assistant learns about it with the
+  next step: `{"type":"undone_all","runs":["b1","b2"]}`, the runs that were undone.
+  With `"reason":"no_connection"` it is a late restore by the app itself, for the named
+  runs only. If the results of such a run have not been answered yet, the mark of the
+  restore is written into them as well: a step that never arrived must not say that the
+  changes are in force. Batches with changes written before a restore are not started
+  (409); a waiting card is cancelled, also after a restart of the app.
+  The event does not go on its own and stands before the messages.
+  A late restore of one step uses the same event with `reason: "no_connection"`.
+  It is sent only after a restore that worked; what did not come back is named in
+  `error`. `runs` holds only the runs after this `ai_start` and may be empty. While
+  a batch is running «Undo all» does not work. The server must know the event
+  before a build with it is given to people: an unknown event refuses the step.
+- While a check or a restore is going, «Undo all» does not work and a new batch
+  does not start; a message waits in the queue.
+- No network on the phone at all: the line «Waiting for the network to check the
+  connection…» for up to 30 s. Then the wait ends without a restore: the step
+  stays «not checked», the usual notice «No connection to the chat server» with
+  «Try again» appears and «Undo all» works again. The check runs, and restores if
+  needed, when the network is back or on «Try again».
+
+**A change that is not in force yet** proves nothing by a good ping: a rule is saved,
+the VPN still runs on the old config, and the link breaks one step later, with the
+restart. So `ai_step` is the last state in which the VPN worked and the link was
+checked on it:
+
+- It is not taken anew while the assistant's changes wait: the saved config differs
+  from the running one (the core compares them), the settings are not built yet, or
+  the VPN is off. A new one is taken when the earlier steps are in force and the
+  ping passed after that.
+- A restore undoes all the steps after it. All their cards get the «undone» sign. The
+  results of the last batch carry `rolled_back`, the earlier ones go in
+  `undone_all` with `reason: "no_connection"` in the same step.
+- The person changed something between the steps, or one of them was a batch without
+  the protection → nothing is erased silently, the app asks.
+- The person restarted the VPN and the assistant stopped answering → the app checks
+  the link and asks, it does not restore by itself.
+- The question warns «The settings have changed since then: undoing will remove those
+  edits too» only when the settings or the picks did change after the batch. Without
+  edits (a batch without the protection, the person switched the VPN) it says only «There is
+  no connection to the assistant after its changes.» Edits made while that notice is on
+  the screen → «Undo» first shows the warning. The app was killed during a batch and
+  the settings cannot be compared → the next batch counts as edited.
+- It outlives «Undo all» done to a later state, the 10 minutes after leaving and a
+  new conversation, for 24 hours at most. A new conversation does not know the runs
+  of the old one, they are not reported. Turning the chat off removes it.
+- The link is lost while the changes are not in force, the VPN did not move and the
+  picks are the same → the changes are not to blame (a server outage), nothing is
+  restored and the protection stays. The late check follows the same rule. A batch with a
+  call that acts on the running VPN at once (`/action/*`, `/assistant/*`, `/impair/*`,
+  `/snapshots`) does not count here. The core rereads a changed file of a local rule set
+  by itself, and the files change only through `/action/download-srs` and `clear-srs`.
+- «In force» is asked before a request goes out: an answer over the old config must
+  not end the protection.
+- `ai_start` newer than the restored `ai_step` (taken in a new conversation) is
+  removed: it holds the changes that were just undone.
+- After a restore, also after «Undo all», the link is checked again. Still no answer → a notice «The changes
+  were undone, but there is still no connection to the assistant.» with «Try again»
+  and, when there are earlier steps to undo, «Undo all».
+
+**After a VPN command** one answer is not enough: the first ping may still go the
+old way. The app waits until the restart of the core is over and pings once more
+3 s later. While the last batch is not checked, no new changes start: their
+snapshot would replace the one to go back to.
+
+**The person's own edits during the check** are not erased either: the settings are
+compared before the restore, and a write made during the batch by someone else than
+the batch is noticed. Then the app asks, as in the late check. The VPN going down
+by itself right after the changes is not an edit.
+
+**A late check** (the network came back after the 30 s, the app was started again)
+does not erase the person's own edits. At the end of the batch the app keeps a
+fingerprint of the settings, the picks and VPN on or off; before a late restore it
+compares. The same → restore as usual. Different → a notice with «Undo», the
+choice is the person's. Left out of the fingerprint are the fields the app writes
+by itself: `meta`, `lastUpdated`, `lastUpdateAttempt`, `lastUpdateStatus`,
+`lastNodeCount`, `totalNodeCount`, `consecutiveFails`, `disabledHashes`,
+`nodeWarnings` of subscriptions, `last_seen` of Wi-Fi networks. A field missed in
+this list costs one extra question and never a lost edit.
+
+With the chat server: the step says `snapshots: true` (a restore of `ai_step`,
+`no_rollback`, `wait` and `/snapshots`), only when all of it is in the build.
+`safe_batches` and `always` are gone. The event `results` carries, next to `run` and
+`results`, `rolled_back` (`true`, `false`), `rollback_reason` (`no_connection`,
+`was_offline`) and `rollback_error`.
+
+`ai_start` is taken before the first batch with changes of a conversation, not at
+its opening: a conversation without changes costs nothing. It lives until a new
+conversation, turning the chat off, or 10 minutes after the person left the chat
+screen; coming back within them keeps it.
+
+API: `POST /snapshots {"name"}`, `GET /snapshots`, `POST /snapshots/{name}/restore`,
+`DELETE /snapshots/{name}`; `ai_step` and `ai_start` belong to the app, through the
+API they are listed and restored only.
 
 ## The Debug API follows the screens (owner, 2026-12-23)
 

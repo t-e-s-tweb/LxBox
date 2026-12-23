@@ -24,6 +24,7 @@ import '../services/build_records_store.dart' show BuildRecordsStore;
 import '../services/pending_group_picks.dart';
 import '../services/rule_name_resolver.dart';
 import '../services/selector_info.dart';
+import '../services/snapshots/snapshot_service.dart';
 import '../services/settings_storage.dart';
 import '../services/speed_meter.dart';
 import '../services/workspaces/workspace_controller.dart';
@@ -441,6 +442,7 @@ class HomeController extends ChangeNotifier
     _autoPingTimer?.cancel();
     _transientTimeoutTimer?.cancel();
     _autoApplyRetry?.cancel(); // §667
+    unawaited(_startVerdicts.close());
     _statusSub?.cancel();
     _ccStatusSub?.cancel();
     _ccGroupsSub?.cancel();
@@ -464,6 +466,9 @@ class HomeController extends ChangeNotifier
     // закрывает весь класс разом; точечные `if (_disposed) return` после await
     // (§219) остаются как ранний выход, но больше не единственная защита.
     if (_disposed) return;
+    if (next.lastError case final e? when !identical(e, _state.lastError)) {
+      _lastProblem = e;
+    }
     // §654 C — снапшот openconnect виден только при поднятом туннеле: при
     // выключенном он протух (поток мог не дойти до спящего движка), а
     // пришедший раньше перехода в connected показывается на переходе.
@@ -668,12 +673,17 @@ class HomeController extends ChangeNotifier
 
     if (tunnel == TunnelStatus.connected) {
       // Фича 478 — ядро приняло конфиг: сигнальный/финальный старт удался.
+      if (prevTunnel != TunnelStatus.connected) {
+        _connectCount++;
+        _coreCountingSince = null;
+      }
       _settleStartOutcome(null);
-      if (prevTunnel != TunnelStatus.connected) _coreCountingSince = null;
       _emit(_state.copyWith(
         tunnel: tunnel,
         connectedSince: DateTime.now(),
-        configChangedNeedRestart: false,
+        // На дубле connected ядро то же и конфиг у него прежний.
+        configChangedNeedRestart: prevTunnel == TunnelStatus.connected &&
+            _state.configChangedNeedRestart,
         // §311 — новая сессия ядра → старый снапшот протух; захват ниже.
         // На ДУБЛЕ connected (broadcast + §187-pull) НЕ сбрасываем: сессия та
         // же, иначе теряли бы уже захваченный снапшот и слали лишний RPC.
@@ -1102,8 +1112,8 @@ class HomeController extends ChangeNotifier
   //
   // Дизайн (после sink-fix в BoxVpnClient + blocking stopVPN на native):
   //   - `_stopInternal` / `_startInternal` — внутренние примитивы, делают
-  //     один native call + intent-based reset `configChangedNeedRestart=false`
-  //     на успехе. Без busy-management.
+  //     один native call, без busy-management. `_stopInternal` на успехе
+  //     снимает `configChangedNeedRestart`.
   //   - `stop` / `start` — public, оборачивают internal в `busy=true/false`
   //     try/finally + error surfacing в `lastError`.
   //   - `reconnect` — композиция `_stopInternal` → `_startInternal` под
@@ -1112,10 +1122,10 @@ class HomeController extends ChangeNotifier
   //     control только после `setStatus(Stopped)`.
   //
   // Почему intent-based reset `configChangedNeedRestart=false` в _stopInternal
-  // и _startInternal (а не только в _handleStatusEvent на Stopped/Started):
-  //   1. Семантическая чистота. Юзер явно применил namерение (stop = "туннель
-  //      прекращается, saved больше не vs running"; start = "running теперь
-  //      и есть saved"). Флаг сбрасывается по причине, а не по следствию.
+  // (а не только в _handleStatusEvent на Stopped/Started):
+  //   1. Семантическая чистота. Юзер явно применил намерение (stop = "туннель
+  //      прекращается, saved больше не vs running"). Старт так не умеет: при
+  //      поднятом VPN служба его не исполняет, флаг снимает `connected`.
   //   2. Broadcast-канал остаётся unreliable-by-design на системном уровне
   //      (Doze, OOM, process kill) — intent reset не зависит от доставки.
   //   3. `_handleStatusEvent` reset (строки 101/127) остаётся как defense
@@ -1208,7 +1218,7 @@ class HomeController extends ChangeNotifier
     return (title: title, text: text);
   }
 
-  /// Atomic start: native call + intent-based sticky reset.
+  /// Atomic start: native call; флаг «нужен перезапуск» снимет `connected`.
   /// Returns true если startVPN принят (reached Starting), false иначе.
   /// Фича 478 — ожидание ИСХОДА реального старта. `startVPN()` отвечает лишь
   /// «принято к исполнению», а вердикт ядра приходит асинхронно событием
@@ -1217,8 +1227,28 @@ class HomeController extends ChangeNotifier
   /// разрешает обработчик события.
   Completer<String?>? _startOutcome;
 
+  /// Все вердикты старта подряд, как их получает [_settleStartOutcome]:
+  /// `null` — VPN поднялся, иначе причина остановки (пусто — без причины).
+  Stream<String?> get startVerdicts => _startVerdicts.stream;
+  final _startVerdicts = StreamController<String?>.broadcast(sync: true);
+
+  /// Сколько раз VPN поднимался: по разнице видно, что соединение новое.
+  int get connectCount => _connectCount;
+  int _connectCount = 0;
+
+  /// Последняя ошибка для человека: `lastError` экран гасит, едва показав.
+  UiMsg? _lastProblem;
+
+  /// Почему последний [start] или [reconnect] не дошёл до службы VPN; пусто —
+  /// причина неизвестна, `null` — команда принята.
+  String? get startProblem => _startProblem;
+  String? _startProblem;
+
+  void _noteStartProblem() => _startProblem = _lastProblem?.renderEn() ?? '';
+
   /// Разрешить ожидание: `null` — ядро приняло, иначе текст отказа.
   void _settleStartOutcome(String? error) {
+    if (!_startVerdicts.isClosed) _startVerdicts.add(error);
     final c = _startOutcome;
     if (c == null || c.isCompleted) return;
     _startOutcome = null;
@@ -1303,12 +1333,10 @@ class HomeController extends ChangeNotifier
     if (!await _staleConfigGate()) return false;
     await _pushNotificationLabels();
     final ok = await _vpn.startVPN(guarded: guarded);
+    // Флаг «нужен перезапуск» здесь не снимаем: `true` значит «команда
+    // принята», а при поднятом VPN служба её не исполняет, и ядро остаётся на
+    // прежнем конфиге. Снимает `connected` нового запуска.
     _addDebug(DebugSource.app, '[vpn] startVPN returned $ok');
-    if (ok) {
-      // Intent-based reset: running теперь = saved (или станет через
-      // мгновение на Started). Плашка "нужен restart" неактуальна.
-      _emit(_state.copyWith(configChangedNeedRestart: false));
-    }
     return ok;
   }
 
@@ -1368,6 +1396,8 @@ class HomeController extends ChangeNotifier
 
   Future<void> start({bool guarded = false}) async {
     CoreStopNotice.I.hide(); // новая попытка — прошлая причина не к ней
+    _lastProblem = null;
+    _startProblem = null;
     _emit(_state.copyWith(busy: true, lastError: null));
     try {
       final ok = await _startInternal(guarded: guarded);
@@ -1375,8 +1405,10 @@ class HomeController extends ChangeNotifier
       if (!ok && _state.lastError == null) {
         _emit(_state.copyWith(lastError: const ErrMsg(ErrKey.failedToStartVpn)));
       }
+      if (!ok) _noteStartProblem();
     } catch (e) {
       _emit(_state.copyWith(lastError: formatUserError(e)));
+      _noteStartProblem();
       _addDebug(DebugSource.app, 'startVPN exception: $e');
     } finally {
       _emit(_state.copyWith(busy: false));
@@ -1445,6 +1477,19 @@ class HomeController extends ChangeNotifier
               healer) =>
       _reloadRefusalHealer = healer;
 
+  /// Ядро перезапущено мимо [reloadVpn] (возврат снапшота): снимок работающего
+  /// конфига и плашка «нужен перезапуск» — от нового экземпляра.
+  void coreRestartedOutside() {
+    if (_disposed || !_state.tunnelUp) return;
+    _reloadCount++;
+    _coreCountingSince = DateTime.now();
+    final stale = _state.runningConfigRaw;
+    _emit(_state.copyWith(
+        runningConfigRaw: _invalidateRunningConfig(),
+        configChangedNeedRestart: false));
+    unawaited(_captureRunningConfig(staleRaw: stale));
+  }
+
   /// 801 — число успешных reload'ов: по разнице до и после реакции на
   /// автообновление экран решает, перезапускался ли туннель.
   int get reloadCount => _reloadCount;
@@ -1479,7 +1524,7 @@ class HomeController extends ChangeNotifier
     try {
       ok = await _vpn.reloadVPN();
       _addDebug(DebugSource.app, '[vpn] reload → ok=$ok');
-      // §323 — intent-based reset, как в `_startInternal()`: ядро перечитало
+      // §323 — intent-based reset, как в `_stopInternal()`: ядро перечитало
       // конфиг с диска (`ConfigManager.load()` → `startOrReloadService`), значит
       // running == saved и плашка «restart to apply» неактуальна. Раньше флаг
       // выживал успешный reload, и юзер видел плашку над уже применённым
@@ -1703,7 +1748,11 @@ class HomeController extends ChangeNotifier
   ///
   /// Если туннель уже down — просто делегируем в `start()`.
   Future<void> reconnect() async {
-    if (_checkingBeforeReload) return; // 818 — перезапуск уже идёт
+    if (_checkingBeforeReload) {
+      // 818 — перезапуск уже идёт
+      _startProblem = 'another restart is still running';
+      return;
+    }
     _reloadRefusal = null;
     final wasUp = _state.tunnel == TunnelStatus.connected ||
         _state.tunnel == TunnelStatus.connecting;
@@ -1711,6 +1760,8 @@ class HomeController extends ChangeNotifier
       await start();
       return;
     }
+    _lastProblem = null;
+    _startProblem = null;
     _emit(_state.copyWith(busy: true, lastError: null));
     try {
       // 818 — как в [reloadVpn]: отвергнутый конфиг не выключает VPN.
@@ -1722,6 +1773,7 @@ class HomeController extends ChangeNotifier
       if (!stopped) {
         _emit(_state.copyWith(
             lastError: const ErrMsg(ErrKey.stopTimedOutReconnectAborted)));
+        _noteStartProblem();
         _addDebug(DebugSource.app, 'reconnect: stop timed out, aborting start');
         return;
       }
@@ -1729,8 +1781,10 @@ class HomeController extends ChangeNotifier
       if (!started && _state.lastError == null) {
         _emit(_state.copyWith(lastError: const ErrMsg(ErrKey.failedToStartVpn)));
       }
+      if (!started) _noteStartProblem();
     } catch (e) {
       _emit(_state.copyWith(lastError: formatUserError(e)));
+      _noteStartProblem();
       _addDebug(DebugSource.app, 'reconnect exception: $e');
     } finally {
       _emit(_state.copyWith(busy: false));
@@ -2312,6 +2366,7 @@ class HomeController extends ChangeNotifier
   /// Вызывается из стрима И из `reloadProxies` (pull-refresh / после switchNode).
   @override
   void _applyGroups(List<CcGroup> ccGroups) {
+    SnapshotService.I.noteGroups(ccGroups);
     _usageGroups(ccGroups);
     // §251 — снапшот «тег группы → её текущий выбор» для fold'а
     // «селектор (выбор)» в routing-строках и пикере detour. Все группы

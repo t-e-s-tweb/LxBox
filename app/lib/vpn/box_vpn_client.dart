@@ -281,6 +281,15 @@ class BoxVpnClient {
     return ms ?? 0;
   }
 
+  /// Сколько перезапусков ядра на живом VPN удалось: статус при них не
+  /// меняется, конец перезапуска видно только по этому счёту. `null` — служба
+  /// не ответила.
+  Future<int?> getReloadsDone() => _invoke<int>(
+        _Methods.getReloadsDone,
+        timeout: _Timeouts.status,
+        onTimeoutValue: null,
+      );
+
   // ---------------------------------------------------------------------------
   // Notification + auto-start
   // ---------------------------------------------------------------------------
@@ -703,6 +712,17 @@ class BoxVpnClient {
     return {
       for (final e in (r ?? const {}).entries) '${e.key}': e.value == true,
     };
+  }
+
+  /// Есть ли у телефона сеть под туннелем; `null` — не узнали.
+  Future<bool?> hasNetwork() async {
+    final r = await _invoke<List<dynamic>>(
+      _Methods.getNetworkFacts,
+      timeout: _Timeouts.settings,
+      onTimeoutValue: null,
+    );
+    return r?.any(
+        (n) => n is Map && n['type'] != 'vpn' && n['internet'] == true);
   }
 
   Future<List<Map<String, Object?>>> getNetworkFacts() async {
