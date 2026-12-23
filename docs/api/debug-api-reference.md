@@ -82,6 +82,7 @@ auth), а не факт, что за границей всё открыто.
   - [`reveal` и `warnings` у одной записи](#reveal-и-warnings-у-одной-записи)
 - [Nodes — `/nodes/*`](#nodes--nodes)
 - [Directions CRUD — `/directions/*`](#directions-crud--directions)
+- [Workspaces — `/workspaces/*`](#workspaces--workspaces)
 - [Mixins CRUD — `/mixins/*`](#mixins-crud--mixins)
 - [Chains CRUD — `/chains/*`](#chains-crud--chains)
 - [Folders CRUD — `/folders/*`](#folders-crud--folders)
@@ -93,8 +94,11 @@ auth), а не факт, что за границей всё открыто.
 - [Wi-Fi history — `/wifi_history`](#wi-fi-history--wifi_history)
 - [Files](#files)
 - [Backup — `/backup/*`](#backup--backup)
+- [Раздел Diagnostics — `/diagnostics/*`](#раздел-diagnostics--diagnostics)
+- [Соединения, сборка, справочник настроек](#соединения-сборка-справочник-настроек)
 - [Diagnostics — `/diag/*`](#diagnostics--diag)
 - [Nudges feed — `/nudges/*`](#nudges-feed--nudges)
+- [Сеть Tailscale — `/tailscale`](#сеть-tailscale--tailscale)
 - [Taildrop — `/taildrop/*`](#taildrop--taildrop)
 - [Profiler — `/profiler/*`](#profiler--profiler)
 - [Assistant — `/assistant/*`](#assistant--assistant)
@@ -262,7 +266,7 @@ curl -X POST -H "$HDR" "$BASE/logs/clear?source=core"
 | `POST /action/switch-node` | `tag=<tag>`, опц. `group=<selector>` | selector switch на node в группе главного экрана. 409 если не выбрана группа. С `group` — выбор внутри этого селектора (например, вложенного Направления), группа главного экрана не меняется; 404 — нет такой группы, 409 — туннель не поднят или ядро отвергло выбор |
 | `POST /action/set-group` | `group=<tag>` | смена активной группы |
 | `POST /action/start-vpn` | — | `runCoreRejectGuard(guard=false)` → прежний `home.start()` через Activity (может показать consent-диалог), **без** цикла страховки. Публичный Intent API этот путь не зовёт — native `LxBoxIntentReceiver` идёт в `BoxVpnService.start` напрямую |
-| `POST /action/start-vpn-headless` | `guard=true` | старт VPN **без** Activity/consent, прямо через `BoxVpnService.start()`. Работает только если VPN-разрешение уже выдано (`VpnService.prepare()==null`). Для self-test/automation. → `{"ok":true,"action":"start-vpn-headless","started":<bool>,"needs_consent":<bool>}`. `guard=true` — старт **через страховку** асинхронно: тот же автомат, что на кнопке Start, но реальные старты — headless (`startVpnHeadless`, не Activity) → `{guard:true, started:true, async:true}` сразу; фазу/исход читать через `GET /core_reject` (409 если прогон уже идёт). Диалога предела на экране нет — `POST /core_reject/prompt?answer=keep` можно заранее или пока висит вопрос. Без флага — прежний путь |
+| `POST /action/start-vpn-headless` | `guard=true` | старт VPN **без** Activity/consent, прямо через `BoxVpnService.start()`. Работает только если VPN-разрешение уже выдано (`VpnService.prepare()==null`). Для self-test/automation. → `{"ok":true,"action":"start-vpn-headless","started":<bool>,"needs_consent":<bool>}`. `guard=true` — старт **через страховку** асинхронно: тот же автомат, что на кнопке Start, но реальные старты — headless (`startVpnHeadless`, не Activity) → `{guard:true, started:true, async:true}` сразу; фазу/исход читать через `GET /core_reject` (409 если прогон уже идёт). Диалога предела на экране нет — `POST /core_reject/prompt?answer=keep` можно заранее или пока висит вопрос. Без флага — как старт с плитки: отказ ядра чинит служба VPN и повторяет старт один раз |
 | `POST /action/check-config` | `timeout_ms=<N>` | `Libbox.checkConfig`: с телом запроса проверяет **этот** JSON; без тела — **текущий собранный** конфиг на диске (не пересобранный на лету). Та же проверка, которой страховка крутит тихий цикл, но одним выстрелом и без туннеля. → `{config_ok:<bool>, error, ms, bytes}`, где `error` — **сырой** текст ядра (его и разбирает PARSING_PRINCIPLES §9). Сервер однопоточный, поэтому ждём с потолком: `timeout_ms` по умолчанию 10000, не больше таймаута запроса; не успели — 409 |
 | `POST /action/stop-vpn` | — | `BoxVpnService.stop()` (кооперативный, ждёт Stopped от ядра). Идущий прогон страховки гасится, как `POST /core_reject/cancel`: исход `stopped_by_user`, финального старта нет. Так же действуют кнопка Stop, плитка QS, Intent API и Locale |
 | `POST /action/reconnect` | — | Stop→Start одной командой под общим busy-wrap. Если туннель down — делегирует в `start()`. Изменённый конфиг сначала проверяет ядро: если не приняло, VPN не останавливается, причина — в `error`. → `{"ok":true,"action":"reconnect","error"?:<текст ядра>}` |
@@ -403,7 +407,7 @@ Rules матчатся **first-wins** сверху вниз, так что reord
 | `kind` | Поля кроме `name`, `enabled`, `kind` |
 |---|---|
 | `inline`, `srs` | все условия, `srs_url`, `srs_urls`, `outbound`, `dns`, `resolve`. Вид вычисляется: есть наборы — `srs`, нет — `inline`; `kind` можно не писать, а не совпавший с полями → 400. Добавить набор к правилу с доменами — `PATCH` с `srs_urls`, домены остаются |
-| `preset` | `preset_id`, `vars_values`; выход — `"vars_values": {"outbound": "vpn-1"}`. У переменной с закрытым списком (`dns_ip`, `sniff_timeout` и подобные) значение не из списка → 400 с перечнем допустимых; уже стоящее у правила значение `PATCH` не сверяет |
+| `preset` | `preset_id`, `vars_values`; выход — `"vars_values": {"outbound": "vpn-1"}`. У переменной с закрытым списком (`dns_ip`, `sniff_timeout` и подобные) значение не из списка → 400 с перечнем допустимых; имя, которого у пресета нет, → 400 с перечнем имён; уже стоящее у правила `PATCH` не сверяет |
 | `json` | `json`, `outbound` |
 
 **Что отклоняется с 400 до записи:**
@@ -997,6 +1001,26 @@ curl -X PATCH -H "$HDR" -H "Content-Type: application/json" \
 
 ---
 
+## Workspaces — `/workspaces/*`
+
+Рабочие пространства: именованные копии настроек, тел подписок и наборов
+правил. Адрес записи — имя (в пути — в URL-кодировке).
+
+| Endpoint | Method | Body |
+|---|---|---|
+| `/workspaces` | GET | — → `{current, workspaces:[{name, current, saved_at, size_bytes}]}` |
+| `/workspaces` | POST | `{"name":"..."}` → 201: копия текущего состояния под новым именем |
+| `/workspaces/{name}` | PATCH | `{"name":"новое"}` |
+| `/workspaces/{name}` | DELETE | — |
+
+- Создание не меняет текущее пространство и не трогает VPN (в отличие от
+  «Save as» на главном экране, после которого текущим становится копия).
+- Занятое имя → 409, недопустимое (пустое, длиннее 64 знаков, `/`, `\`, точка
+  в начале) → 400, неизвестное → 404, удаление текущего → 409. Пока
+  пространство загружается → 409.
+- Переключение между пространствами через API недоступно: его делает человек
+  на главном экране.
+
 ## Mixins CRUD — `/mixins/*`
 
 Миксины: хранимые операции над итоговым конфигом ядра (`mixins[]` в
@@ -1578,6 +1602,8 @@ Scoped writes на `SettingsStorage`. Generic `PUT /state/storage?key=X` **на�
 | `/settings/enabled_groups` | PUT | `{"groups": ["tag",...]}`. **Legacy: фактически no-op** — после миграции на `directions[]` (ключ storage переименован из `channels`) билдер читает `enabledGroups` только когда `directions` пуст, иначе `directions[]` перекрывает эту запись. Для управления Направлениями используйте UI (App Settings → Directions) / backup. `?rebuild=true` пересоберёт конфиг, но результат не изменится. → `{ok, action:"settings-enabled-groups", count, ...rebuild-extras}`. |
 | `/settings/vpn_mode` | GET | →`{"ok":true,"vpn_mode":{...}}` — текущий `VpnModeConfig`. |
 | `/settings/vpn_mode` | PUT | частичное обновление (copyWith поверх текущего): `mode`/`proxy_protocol`/`proxy_port`/`proxy_listen`/`proxy_auth`/`proxy_user`/`proxy_pass`/`system_proxy_enabled`; имена из ответа (`proxy_auth_enabled`, `proxy_username`, `proxy_password`) тоже принимаются. **Валидация:** `mode` — `vpn`\|`proxy`\|`vpn_proxy`, `proxy_listen` — IPv4, `proxy_port` — 1024..65535, `proxy_protocol` — `mixed`\|`http`\|`socks`; невалидное → 400. запись идёт через `VpnSettingsFacade` (единый путь с UI) — на смену режима зеркалит native `has_tun` (гейтит `VpnService.prepare`), при auth+пустом пароле генерит его. **Config-significant** (меняет inbounds) → `?rebuild=true`. → `{ok, action:"settings-vpn-mode", vpn_mode, ...rebuild-extras}`. |
+| `/settings/mtu` | GET | Размер пакета везде, где его задаёт приложение: `{tun, nodes:[{node,type,mtu,source_id,member?,editable}]}`. `tun` — интерфейс VPN телефона; у узлов `wireguard` и `masque` он свой, `mtu: null` — не задан, выбирает ядро. |
+| `/settings/mtu` | PUT | `{"tun":1280..65535}` или `{"node":"<тег>","mtu":576..9000}`. Вступает в силу после `rebuild-config` и `reload-vpn`. Узел подписки, одно имя у нескольких узлов → 409; узла с MTU нет → 404. Размеры даёт `POST /action/pathmtu` (`recommend`). |
 | `/settings/vars/{key}` | PUT | `{"value":"<str>"}`. Для ключей с side-effect-hook (`app_language`) запись идёт через владеющий сервис, не через голый `setVar` — см. «Side-effect vars» ниже. У переменной шаблона с закрытым списком (`tun_stack`, `log_level`, `dns_strategy`, `mtu_align`, `wg_build_max` и другие) значение не из списка → 400 с перечнем допустимых, ничего не записано. `tun_stack`: `go`, `system`; прежние `gvisor` и `mixed` принимаются и записываются как `go`, в ответе `value` — записанное. Открытый список (`urltest_interval` и подобные) и переменная без списка принимают любую строку. |
 | `/settings/vars/{key}` | DELETE | — (удаляет ключ; не пишет пустую строку). Для hook-ключей = сброс к дефолту через тот же сервис. |
 | `/settings/dns_options/servers` | PUT | `{"servers":[<запись dns.servers[]>]}` — только записи формы 1.0, как их отдаёт `GET /state/storage` → `dns.servers`: `{kind:"user", tag, enabled, body, description?}` (`body` — partial sing-box без `tag`), `{kind:"preset", ref:"<preset_id>:<tag>", enabled}` (`<tag>` — тег внутри пресета; вся строка — тег сервера в конфиге, например `ru-direct:dns_ru`; повтор пространства `ru-direct:ru-direct:…` ранних сборок 2.23.3 читается как одно), `{kind:"template", tag, enabled, vars?}` (значение `vars` не из закрытого списка переменной, например `dns_ip`, → 400 с перечнем; сохранённая запись принимается обратно). Список заменяется целиком. Форма 2.23.2 (`kind: inline`, `varValues`, снимок без `kind`) → 400 с образцом записи, хранение не трогается. → `{ok, action:"settings-dns-servers", count}`. Путь URL прежний: это адрес API, не ключ файла. |
@@ -1892,6 +1918,44 @@ curl -s -H "$HDR" "$BASE/backup/export?include=storage&from=v0_bak" > /tmp/lxbox
 
 ---
 
+## Раздел Diagnostics — `/diagnostics/*`
+
+Те же тесты, что на экране Diagnostics. Проваленный тест — не ошибка запроса:
+ответ 200, причина в `error`. Path MTU — `POST /action/pathmtu`.
+
+| Запрос | Тело | Ответ |
+|---|---|---|
+| `GET /diagnostics/targets` | — | готовые адреса: `url_checks`, `stun_servers`, `network_quality_configs`, `speed_test_servers`, `speed_test_streams`, `path_mtu_target` |
+| `POST /diagnostics/url-check` | `{url, app?, depth?, fresh?, udp?, headers?, exit?, max_bytes?}` | `{ok, failed_at, findings, stages, reply}` — как адрес проходит через работающее ядро |
+| `POST /diagnostics/stun` | `{server?, exit?}` | `{external_addr, latency_ms, nat_mapping, nat_filtering, verdict, stages}`, до 30 с |
+| `POST /diagnostics/network-quality` | `{config?, exit?}` | скорость и отклик под нагрузкой (RPM); ~20 с, десятки мегабайт трафика |
+| `POST /diagnostics/speed-test` | `{server?, streams?, upload?}` | `{ping_ms, download_mbps, upload_mbps, exit}`; до 2 минут, до сотен мегабайт; работает и без VPN |
+
+- `depth`: `full` (по умолчанию), `connect`, `route` — какое правило и какой
+  выход, без соединения, `dns` — какой сервер ответил и что.
+- `udp` — маршрут для UDP (звонки, игры), только `route` и `dns`; `url` может
+  быть `хост:порт`. Проходит ли UDP на деле — `/diagnostics/stun`.
+- `app` — пакет, чей трафик изображает тест; `fresh` — мимо DNS-кэша; `exit` —
+  узел или группа вместо правил (только `full`).
+- Без VPN — 409, кроме `speed-test`. Второй тест того же вида, пока идёт
+  первый, — 409 (`url-check`, `speed-test`).
+
+## Соединения, сборка, справочник настроек
+
+| Запрос | Что делает |
+|---|---|
+| `GET /connections[?q=&limit=]` | живые соединения ядра, новые сверху: `id, app, domain, destination, network, rule, chain, up, down, started_at` |
+| `POST /connections/close` | `{"id": "…"}` или `{"all": true}` |
+| `POST /action/clear-dns-cache` | сбросить DNS-кэш работающего ядра, соединения остаются |
+| `GET /nodes/status?tag=` | WG/AWG-узел в работающем ядре: `state`, `idle_s`, `peers[{endpoint, last_handshake_s_ago, rx, tx, …}]`; `last_handshake_s_ago: null` — рукопожатия в этом сеансе не было |
+| `GET /build` | что последняя сборка не взяла в конфиг и почему: узлы, источники, цепочки, правила и DNS-серверы без цели, Направления без узлов, шаблон. `built: false` — сборки с запуска не было |
+| `GET /catalog/vars`, `/catalog/presets`, `/catalog/dns_servers` `[?q=]` | что бывает в настройках: имена, допустимые значения, умолчания. Значения секретов — с `reveal=true` |
+| `GET\|POST /subs/{id}/nodes` | узлы подписки `{node, protocol, enabled}`; `POST {"enabled", "nodes"?}` переключает названные или все. Незнакомое имя — 404, ничего не меняется |
+
+`GET /device` отдаёт и `permissions`: `notifications`, `location_precise`,
+`location_always`, `nearby_wifi`, `location_switch_on` — без геолокации не
+работают правила по Wi-Fi.
+
 ## Diagnostics — `/diag/*`
 
 | Endpoint | Что отдаёт |
@@ -1953,6 +2017,17 @@ curl -X POST -H "$HDR" "$BASE/nudges/reset"
 ```
 
 ---
+
+## Сеть Tailscale — `/tailscale`
+
+То же, что показывает вкладка Network узла Tailscale. Ничего не меняет.
+
+| Endpoint | Method | Что |
+|---|---|---|
+| `/tailscale?tag=` | GET | `backend_state`, `network`, `magic_dns_suffix`, `health`, `self`, `exit_node`, `devices[]`: `id`, `name`, `dns_name`, `ips`, `os`, `online`, `exit_node_option`, `expired`, `path` (прямой, через устройство, через DERP), `endpoint`, `peer_relay`, `derp_region`, `last_handshake`, `last_seen` |
+| `/tailscale/ping?tag=&peer=&seconds=` | POST | проверка устройства (`peer` — id, имя, имя MagicDNS или адрес; 1–20 с, по умолчанию 5) → `answers[]`: `latency_ms`, `direct`, `endpoint`, `relay` либо `error`; пусто — ответа не было |
+
+VPN выключен или узел не запущен → 409, неизвестный узел или устройство → 404.
 
 ## Taildrop — `/taildrop/*`
 

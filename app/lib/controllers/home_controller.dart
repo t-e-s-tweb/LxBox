@@ -372,6 +372,7 @@ class HomeController extends ChangeNotifier
       for (final c in directions) ...[c.tag, c.autoTag],
     ]);
     _emit(_state.copyWith(
+      groups: directionsFirst(_state.groups, _directionLabels.keys),
       groupLabels: _directionLabels,
       directionAutoTags: _directionAutoTags, // §322 — гейт пина в верхнюю секцию
     ));
@@ -979,6 +980,26 @@ class HomeController extends ChangeNotifier
   void debugSetCcGroups(List<CcGroup> groups) =>
       _emit(_state.copyWith(ccGroups: groups));
 
+  /// Служба VPN чинит старт (фича 478, `StartRepair.kt`): ядро уже ответило,
+  /// срок `connecting` считается заново с повтора старта. Срок самой починки
+  /// держит служба.
+  bool _startTimeoutHeld = false;
+
+  void holdStartTimeout() {
+    _startTimeoutHeld = true;
+    if (_state.tunnel == TunnelStatus.connecting) {
+      _transientTimeoutTimer?.cancel();
+      _transientTimeoutTimer = null;
+    }
+  }
+
+  void releaseStartTimeout() {
+    _startTimeoutHeld = false;
+    if (!_disposed && _state.tunnel == TunnelStatus.connecting) {
+      _armTransientTimeout(TunnelStatus.connecting);
+    }
+  }
+
   /// Перезапускает safety-timer на transient-фазу. Cancel'ит предыдущий
   /// (защита от спама `Future.delayed` при множественных stopping/
   /// connecting подряд) и стартует новый. §140 — порог зависит от фазы:
@@ -986,6 +1007,7 @@ class HomeController extends ChangeNotifier
   /// §519 — порог `connecting` ещё и масштабируется числом endpoint'ов.
   void _armTransientTimeout(TunnelStatus expected) {
     _transientTimeoutTimer?.cancel();
+    if (_startTimeoutHeld && expected == TunnelStatus.connecting) return;
     final timeout = expected == TunnelStatus.connecting
         ? _effectiveConnectingTimeout
         : _stoppingTimeout;
@@ -1130,11 +1152,32 @@ class HomeController extends ChangeNotifier
     final lines = notificationLines(
       routeFinal: RouteConfig.finalTag(_state.activeConfigRaw),
       selectedGroup: _state.selectedGroup,
-      activeInGroup: _state.activeInGroup,
+      activeInGroup: _nodeLabelForNotification(_state.activeInGroup),
       directionLabels: _directionLabels,
     );
     await _vpn.setNotificationTitle(lines.title);
     await _vpn.setNotificationText(lines.text);
+  }
+
+  /// Имя узла в шторке — как в списке на главном: Направление своим названием,
+  /// автогруппа Направления и direct — словом «Auto» / «Direct», прочее тегом.
+  String? _nodeLabelForNotification(String? tag) {
+    if (tag == null) return null;
+    final direction = _directionLabels[tag];
+    if (direction != null) return direction;
+    final type = _state.activeModel[tag]?.type;
+    final (role, fallback) = switch (type) {
+      'urltest' when isDirectionAutoTag(tag) => ('auto', 'Auto'),
+      'direct' => ('direct', 'Direct'),
+      'block' => ('block', 'Block'),
+      _ => ('', ''),
+    };
+    if (role.isEmpty) return tag;
+    final title = TemplateLoader.cachedOrNull()
+        ?.groupTemplates
+        .magicNodes[role]
+        ?.title;
+    return title == null || title.isEmpty ? fallback : title;
   }
 
   /// Строки шторки без побочных эффектов (см. [_pushNotificationLabels]).
@@ -1185,8 +1228,12 @@ class HomeController extends ChangeNotifier
   /// Фича 478 — реальный старт ядра с ожиданием вердикта. `null` — принято;
   /// строка — текст отказа ядра (её разбирает PARSING_PRINCIPLES §9). Таймаут отдаёт
   /// пустую строку: ответить нечем, страховка деградирует консервативно.
+  ///
+  /// [guarded] — отказ разберёт вызывающий (страховка): службе VPN не нужно
+  /// просить свою починку старта (`StartRepair.kt`).
   Future<String?> startAndAwaitVerdict({
     Duration? timeout,
+    bool guarded = false,
   }) async {
     final effectiveTimeout = timeout ?? _startVerdictTimeout;
     final existing = _startOutcome;
@@ -1195,7 +1242,7 @@ class HomeController extends ChangeNotifier
     }
     final c = Completer<String?>();
     _startOutcome = c;
-    await start();
+    await start(guarded: guarded);
     if (_state.tunnel == TunnelStatus.connected) {
       _settleStartOutcome(null);
       return null;
@@ -1223,6 +1270,7 @@ class HomeController extends ChangeNotifier
   /// `POST /action/start-vpn-headless?guard=true`.
   Future<String?> startAndAwaitVerdictHeadless({
     Duration? timeout,
+    bool guarded = false,
   }) async {
     final effectiveTimeout = timeout ?? _startVerdictTimeout;
     final existing = _startOutcome;
@@ -1231,7 +1279,7 @@ class HomeController extends ChangeNotifier
     }
     final c = Completer<String?>();
     _startOutcome = c;
-    final r = await _vpn.startVpnHeadless();
+    final r = await _vpn.startVpnHeadless(guarded: guarded);
     if (!r.started) {
       // Сервис не стартовал — вердикта ядра нет. Пустая строка = unavailable
       // (как needsConsent): не подставляем stale lastError прошлого старта.
@@ -1251,10 +1299,10 @@ class HomeController extends ChangeNotifier
     });
   }
 
-  Future<bool> _startInternal() async {
+  Future<bool> _startInternal({bool guarded = false}) async {
     if (!await _staleConfigGate()) return false;
     await _pushNotificationLabels();
-    final ok = await _vpn.startVPN();
+    final ok = await _vpn.startVPN(guarded: guarded);
     _addDebug(DebugSource.app, '[vpn] startVPN returned $ok');
     if (ok) {
       // Intent-based reset: running теперь = saved (или станет через
@@ -1318,11 +1366,11 @@ class HomeController extends ChangeNotifier
     return false;
   }
 
-  Future<void> start() async {
+  Future<void> start({bool guarded = false}) async {
     CoreStopNotice.I.hide(); // новая попытка — прошлая причина не к ней
     _emit(_state.copyWith(busy: true, lastError: null));
     try {
-      final ok = await _startInternal();
+      final ok = await _startInternal(guarded: guarded);
       // 797 — отказ проверки конфига уже назвал причину.
       if (!ok && _state.lastError == null) {
         _emit(_state.copyWith(lastError: const ErrMsg(ErrKey.failedToStartVpn)));
@@ -2240,6 +2288,24 @@ class HomeController extends ChangeNotifier
     return groups.isNotEmpty ? groups.first : null;
   }
 
+  /// Порядок списка сверху (решение владельца 22.12.2026, как у лаунчера):
+  /// сначала Направления в порядке таба Directions ([directions]), затем
+  /// остальные группы (свёртки источников, группы ссылок) в порядке ядра.
+  @visibleForTesting
+  static List<String> directionsFirst(
+      List<String> groups, Iterable<String> directions) {
+    final present = groups.toSet();
+    final first = {
+      for (final t in directions)
+        if (present.contains(t)) t,
+    };
+    return [
+      ...first,
+      for (final g in groups)
+        if (!first.contains(g)) g,
+    ];
+  }
+
   /// Общее ядро: из свежего снапшота групп пересчитать список selector-групп,
   /// выбрать активную (текущая → сохранённая → первая, [pickDirection]) и
   /// применить её ноды.
@@ -2262,9 +2328,10 @@ class HomeController extends ChangeNotifier
     // (`selectorGroupTags`/`groupOf`) считали по новым данным.
     var next = _state.copyWith(ccGroups: ccGroups);
 
-    final groups = next.selectorGroupTags
-        .where((name) => name != 'GLOBAL')
-        .toList();
+    final groups = directionsFirst(
+      next.selectorGroupTags.where((name) => name != 'GLOBAL').toList(),
+      _directionLabels.keys,
+    );
 
     final initial = pickDirection(
       current: next.selectedGroup,

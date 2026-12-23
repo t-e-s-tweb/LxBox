@@ -12,6 +12,7 @@ import '../widgets/template_aware_state.dart';
 import '../services/settings_storage.dart';
 import '../services/template_loader.dart';
 import '../widgets/template_var_list.dart';
+import '../widgets/tun_exclude_notes.dart';
 import '../widgets/var_values_model.dart';
 import 'vpn_mode_tab.dart';
 import '../services/l10n/locale_controller.dart';
@@ -402,7 +403,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         'wg_send_by_mtu': getLocalText.s("Core: lx.wg.buffers.send_by_mtu. On writes send_by_mtu: true; Off leaves the core's default, its shared buffer."),
         'wg_connected_socket': getLocalText.s("Core: lx.wg.connected_socket. The tunnel socket is connected to the server; a failed send or a route change disconnects it, and it hears a server that moved to a new address only after the next handshake retry."),
         'mtu_align': getLocalText.s("Core: lx.detour.mtu_align. A node over a tunnel gets a packet size that fits into it: mtu for WireGuard and MASQUE, the initial packet size for Hysteria2 and TUIC. Values are never raised."),
-        'masque_idle_timeout': getLocalText.s("Core: lx.masque.idle_timeout. The idle window for MASQUE nodes that have no idle_timeout of their own."),
+        'masque_idle_timeout': getLocalText.s("Core: lx.masque.idle_timeout. One for all MASQUE nodes. With Off, the longest idle_timeout of the nodes is used, or none if a node has none."),
         'sniff_guard_tls': getLocalText.s("Core: lx.sniff_guard.tls. A relay or router that sniffs TLS (Xray destOverride without routeOnly) redirects the connection by the SNI of the ClientHello; a node with a masked SNI then looks dead. Paths through direct, SSH and SOCKS start unprotected, other relays start protected; the core switches a path when a node fails one way and connects the other."),
         'sniff_guard_quic': getLocalText.s("Core: lx.sniff_guard.quic. The same for the first QUIC packet. Never applied through a SOCKS relay. AmneziaWG follows what other QUIC nodes on the same path have taught the core."),
       };
@@ -428,6 +429,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             // §709 — секции островами; lx-переменные с (i)-подсказкой.
             islands: true,
             hints: _lxVarHints(),
+            footers: {
+              'tun_route_exclude': TunExcludeNotes(model: _model!),
+            },
           ),
       ],
     );

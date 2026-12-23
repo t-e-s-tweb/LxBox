@@ -1,3 +1,4 @@
+import '../../models/body_address.dart';
 import '../../models/node_spec.dart';
 import '../../models/node_warning.dart';
 import '../../services/l10n/locale_controller.dart';
@@ -85,6 +86,18 @@ ClipboardAnalysis analyzeClipboard(String text) {
       subtitle: endpoint.isNotEmpty ? endpoint : '[Interface] + [Peer]',
     );
   }
+  // Профиль OpenVPN: адрес — из узла того же разбора, что сделает импорт;
+  // отказ (внешний файл, TAP, одноразовый код…) — в причинах отбраковки.
+  if (isOpenVpnProfile(text)) {
+    final dropped = <NodeWarning>[];
+    final nodes = parseAll(decode(text), dropped: dropped);
+    final first = nodes.isEmpty ? null : nodes.first;
+    return ClipboardAnalysis(
+      type: 'openvpn_profile',
+      title: getLocalText.s("OpenVPN profile"),
+      subtitle: first == null ? '' : addressText(first.server, first.port),
+    ).withDropped(dropped);
+  }
   // §110 — Amnezia vpn://: декодим сразу, чтобы показать endpoint и число
   // контейнеров. Битая ссылка → unknown (юзер увидит стандартный диалог).
   if (isAmneziaVpnLink(text)) {
@@ -109,11 +122,11 @@ ClipboardAnalysis analyzeClipboard(String text) {
     final uri = Uri.tryParse(text);
     final scheme = text.split('://').first.toUpperCase();
     final label = uri?.fragment ?? '';
-    final server = uri != null ? '${uri.host}:${uri.port}' : '';
+    final server = uri == null ? '' : addressText(uri.host, uri.port);
     return ClipboardAnalysis(
       type: 'direct',
       title: getLocalText.s("%s link", scheme),
-      subtitle: '${label.isNotEmpty ? "$label\n" : ""}$server',
+      subtitle: [label, server].where((t) => t.isNotEmpty).join('\n'),
     ).withDropped(_droppedOf(decode(text)));
   }
 
@@ -162,8 +175,9 @@ ClipboardAnalysis? _containerAnalysis(String text, DecodedBody decoded) {
   final n = nodes.length;
   final subtitle = first == null
       ? ''
-      : '${first.label.isNotEmpty ? "${first.label}\n" : ""}'
-          '${first.server}:${first.port}';
+      : [first.label, addressText(first.server, first.port)]
+          .where((t) => t.isNotEmpty)
+          .join('\n');
   return ClipboardAnalysis(
     type: 'direct',
     title: getLocalText.s("%s link", scheme.toUpperCase()),

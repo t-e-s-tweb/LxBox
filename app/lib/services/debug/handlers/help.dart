@@ -242,6 +242,10 @@ POST   /rules[?rebuild=true]                   Create. Body: CustomRule JSON, ki
                                                  "vars_values": {"outbound": "vpn-1"}; a var with a closed
                                                  list takes only its values, else 400 that lists them.
                                                  (409 for a preset already in the rules: one rule per preset).
+                                                 kind=srs: {"name":"YouTube","kind":"srs","srs_urls":["https://….srs"],
+                                                 "outbound":"vpn-1"}. The files are NOT downloaded with the rule: call
+                                                 POST /action/download-srs?ruleId=<id>, then rebuild-config; until then
+                                                 the rule is left out of the config ("ready": false).
                                                  kind=json: "json" is the rule text — an object, or an array of
                                                  objects = ONE rule of several parts (they go to route.rules in a
                                                  row). Empty array, non-object element or "refs" in an element → 400.
@@ -465,6 +469,16 @@ group). Every mutation response carries
 DNS servers that named the direction — an outbound-type variable of a
 template server, body.detour of a user server: the value degrades to vpn-1
 (disable/delete), like a rule target.
+
+=== Workspaces (named copies of all settings) ===
+
+GET    /workspaces                               {current, workspaces:[{name,current,saved_at,size_bytes}]}
+POST   /workspaces                               Body {"name":"..."}: copy the current settings, subscriptions and
+                                                 rule sets under a new name → 201. The current workspace stays the
+                                                 same. Name taken → 409. Make a copy before large changes.
+PATCH  /workspaces/{name}                        Body {"name":"new"}: rename. Name taken → 409.
+DELETE /workspaces/{name}                        Delete the copy. The current one → 409.
+Switching to another workspace is done by the user on the home screen.
 
 === Mixins CRUD (user inserts into the final config, spec 704) ===
 
@@ -741,6 +755,13 @@ POST /nudges/preview                          Body = ONE feed-format message obj
 GET  /usage/state                             Switches, has_id (never the ID itself), next attempt, last server code and result.
 POST /usage/send                              Check and send now without the random delay; other conditions apply. ?skip_wait=true also lifts the next-attempt time.
 
+=== Tailscale network ===
+
+GET  /tailscale?tag=T                          What the Network tab of a Tailscale node shows: backend_state, health, self, exit_node, devices:
+                                                 {name,dns_name,ips,os,online,path,endpoint,derp_region,last_handshake,last_seen}. 409 VPN off.
+POST /tailscale/ping?tag=T&peer=P[&seconds=5]  Tailscale ping of a device (id, name, MagicDNS name or IP; 1..20 s) → answers:[{latency_ms,
+                                                 direct,endpoint,relay}|{error}]; empty = no answer. Changes nothing.
+
 === Taildrop (§707) ===
 
 Names of files and devices, clipboard text and links are hidden unless ?reveal=true.
@@ -762,6 +783,47 @@ PUT  /taildrop/settings[?rebuild=true]         {tag,autosave?,commands?,allow?}.
 GET  /taildrop/service-files                   Service-file counters since process start: received, executed{clipboard,open_url},
                                                  skipped_no_permission, expired, invalid, unknown_kind, skipped_scheme, no_handler,
                                                  last{kind,at,sha256} (value with reveal).
+
+=== Diagnostics screen (the same tests; a failed test is 200 with "error") ===
+
+GET  /diagnostics/targets                      Ready-made addresses: url_checks, stun_servers, network_quality_configs,
+                                                 speed_test_servers, speed_test_streams, path_mtu_target
+POST /diagnostics/url-check                    Body {url, app?, depth?, fresh?, udp?, headers?, exit?, max_bytes?}: how one
+                                                 address
+                                                 goes through the running core → {ok, failed_at, findings, stages:[{id,parent,
+                                                 kind,subject,result,ms,error,attrs}], reply:{status,headers,body}}.
+                                                 depth: full (default) | connect | route (which rule and exit, no
+                                                 connection) | dns (which DNS server answered and what). app = package
+                                                 whose traffic it imitates; url may be host:port or IP:port; udp = the route
+                                                 of UDP (calls, games), depth route or dns only; fresh = past the DNS cache; exit = a node or
+                                                 group tag instead of the rules (depth full only). 409 VPN off
+POST /diagnostics/stun                         Body {server?, exit?}: UDP and NAT type → {external_addr, latency_ms,
+                                                 nat_mapping, nat_filtering, verdict: open|restricted|symmetric|unknown,
+                                                 stages}. exit absent = by the rules. ≤30 s. 409 VPN off
+POST /diagnostics/network-quality              Body {config?, exit?}: speed and latency under load (RPM), ~20 s, spends tens
+                                                 of MB of traffic. 409 VPN off
+POST /diagnostics/speed-test                   Body {server?, streams?: 1..10, upload?}: → {ping_ms, download_mbps, upload_mbps,
+                                                 exit}. ≤2 min, spends up to hundreds of MB. Works without the VPN too
+                                                 Path MTU: POST /action/pathmtu
+
+=== Connections, build problems, catalog ===
+
+GET  /connections[?q=<substr>][&limit=N]       Live connections of the core, newest first: {id, app, domain, destination,
+                                                 network, rule, chain (exit first), up, down, started_at}. q searches
+                                                 domain, destination, app, rule and chain; limit 1..500, default 100
+POST /connections/close                        Body {"id": "..."} or {"all": true}
+GET  /nodes/status?tag=T                       WireGuard/AWG node in the core: state (never_built|building|up|asleep|torn_down|
+                                                 down|disabled), idle_s, peers:[{endpoint, last_handshake_s_ago (null = none
+                                                 this session: the server does not answer), rx, tx, session_rx, session_tx}]
+GET  /build                                    What the last config build left out and why: nodes (by config tag), sources
+                                                 (by source id), chains, rules and DNS servers with a missing target,
+                                                 directions without nodes, template. built=false — no build since start
+GET  /catalog/vars[?q=][&reveal=true]                        Variables of VPN Settings: name, type, default, value, options, title, tooltip
+GET  /catalog/presets[?q=]                     Rule presets: preset_id, title, description, default_enabled, locked, vars
+GET  /catalog/dns_servers[?q=]                 Ready-made DNS servers: tag, description, default_enabled, vars
+GET|POST /subs/{id}/nodes[?rebuild=true]       Nodes of a subscription {node, protocol, enabled}. POST {"enabled": bool,
+                                                 "nodes"?: [names]} — without nodes all of them
+POST /action/clear-dns-cache                   Drop cached DNS answers of the running core; connections stay. 409 VPN off
 
 === Diagnostics ===
 
@@ -785,6 +847,14 @@ GET|PUT /settings/vpn_mode                     body partial {mode,proxy_protocol
 GET|PUT /settings/ping_options                 URLTest defaults. PUT replaces the whole object: {url?,timeout_ms?,concurrency?,presets?,groups?}
                                                  (groups = per-group overrides map)
 GET|PUT|DELETE /settings/ping_options/groups/{tag}  Per-group URLTest override. PUT body {url?,timeout_ms?} (≥1 required); DELETE clears
+GET /settings/mtu                              Packet size (MTU) everywhere the app sets it: {tun, nodes:[{node,type,mtu,
+                                                 source_id,member?,editable}]}. tun — the VPN interface of the phone, one
+                                                 for all traffic; a node (wireguard, masque) has its own, mtu null = not
+                                                 set, the core chooses. Other types have no MTU
+PUT /settings/mtu[?rebuild=true]               body {"tun":1280..65535} or {"node":"<tag>","mtu":576..9000}. Sites that
+                                                 hang through one WireGuard/WARP node: lower the mtu of that node, not
+                                                 tun; POST /action/pathmtu gives the sizes (recommend). Works after
+                                                 rebuild-config and reload-vpn. A node of a subscription → 409
 GET|PUT /settings/tun_apps                     Per-app tunnel list. body {"mode":"off|allow|deny","packages":["pkg",...]} (config-significant, ?rebuild)
 PUT    /settings/vars/{key}                    body {"value":"..."}; blocklist: debug_token/debug_enabled/debug_port
                                                  A template var with a closed list takes only its values, else 400
@@ -948,7 +1018,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/action/set-group', 'params': {'group': 'group tag'}, 'description': 'Change active group'},
     {'method': 'POST', 'path': '/action/rebuild-config', 'description': 'Regenerate sing-box config'},
     {'method': 'POST', 'path': '/action/refresh-subs', 'params': {'force': 'true|false'}, 'description': 'Manual sub-refresh'},
-    {'method': 'POST', 'path': '/action/download-srs', 'params': {'ruleId': 'id'}, 'description': 'Download SRS for a rule'},
+    {'method': 'POST', 'path': '/action/download-srs', 'params': {'ruleId': 'id'}, 'description': 'Download the files of all srs_urls of a rule; needed after a rule of kind srs is created or its srs_urls change, then rebuild-config'},
     {'method': 'POST', 'path': '/action/clear-srs', 'params': {'ruleId': 'id'}, 'description': 'Clear cached SRS'},
     {'method': 'POST', 'path': '/action/toast', 'params': {'msg': 'text', 'duration': 'short|long'}, 'description': 'Android toast (sanity-check)'},
     {'method': 'POST', 'path': '/action/emulate-error', 'params': {'kind': 'socket|timeout|http-401|http-404|http-410|http-429|http-503|format|fs|plain|all'}, 'description': 'Demo humanizeError in /logs'},
@@ -961,7 +1031,7 @@ const Map<String, dynamic> _capabilityJson = {
     // Rules
     {'method': 'GET', 'path': '/rules', 'description': 'Alias /state/rules'},
     {'method': 'GET', 'path': '/rules/{id}', 'description': 'Single rule'},
-    {'method': 'POST', 'path': '/rules', 'params': {'rebuild': 'true|false'}, 'body': '{"name":"...","kind"?:"inline|srs|preset|json","domain_suffixes"?:["..."],"outbound"?:"vpn-1"}', 'description': 'Create → 201. Match fields and "outbound" go at the top level, not inside "body" (the storage form). An unknown field, a field of another kind or a rule without conditions → 400, nothing is written.'},
+    {'method': 'POST', 'path': '/rules', 'params': {'rebuild': 'true|false'}, 'body': '{"name":"...","kind"?:"inline|srs|preset|json","domain_suffixes"?:["..."],"srs_urls"?:["https://….srs"],"outbound"?:"vpn-1"}', 'description': 'Create → 201. kind srs: "srs_urls" is the list of rule-set links; the files are not downloaded with the rule — then POST /action/download-srs?ruleId=<id> and POST /action/rebuild-config, until then the rule is not in the config. Match fields and "outbound" go at the top level, not inside "body" (the storage form). An unknown field, a field of another kind or a rule without conditions → 400, nothing is written.'},
     {'method': 'PATCH', 'path': '/rules/{id}', 'params': {'rebuild': 'true|false'}, 'body': 'Partial CustomRule', 'description': 'Update, same checks as POST. The GET answer can be sent back: read-only fields are ignored, "body" is accepted only unchanged.'},
     {'method': 'DELETE', 'path': '/rules/{id}', 'params': {'rebuild': 'true|false'}, 'description': 'Delete'},
     {'method': 'POST', 'path': '/rules/reorder', 'body': '{"order":[id,...]}', 'description': 'Reorder (all ids required). Renumbers the num axis so the order survives a reload.'},
@@ -1000,6 +1070,11 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'PATCH', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'body': 'Any subset: {label,enabled,include_direct,include_block,node_filter,node_filter_invert,default_filter,include,interrupt_exist_connections,auto,detour}', 'description': 'Partial update. auto merges into current urltest options; "auto":null disables the twin. tag immutable; vpn-1 cannot be disabled. detour:true = direction selectable as detour target (stays a valid rule target; include_block allowed), vpn-1 included; detour:false resets detour references to None. Toggling detour renames the direction: the reserved gear prefix is added to/stripped from the stored label — responses carry the normalized label. Mutation responses carry "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
     {'method': 'DELETE', 'path': '/directions/{tag}', 'params': {'target': 'replacement target, default vpn-1', 'rebuild': 'true|false'}, 'description': 'Remove direction. vpn-1 not deletable (409). Rules (outbound and outbound-type preset variables), route_final and DNS servers (outbound-type variables of template servers, body.detour of user servers) that name the direction or its <tag>-auto switch to one target: ?target= (any rule target — direct-out, an enabled direction, block — except the direction itself and its -auto; else 400), default vpn-1. Detour references reset to None; the tag is stripped from every other direction include[], chain positions and auto group members. Response carries "healed":{target,rules,detours,includes,chain_positions,dns_servers} and "link_groups" when groups lost a member.'},
     {'method': 'POST', 'path': '/directions/reorder', 'params': {'rebuild': 'true|false'}, 'body': '{"order":[tag,...]}', 'description': 'Reorder (exactly the current tags). Order = emit order in config.'},
+    // Workspaces
+    {'method': 'GET', 'path': '/workspaces', 'description': 'Named copies of all settings → {current, workspaces:[{name,current,saved_at,size_bytes}]}'},
+    {'method': 'POST', 'path': '/workspaces', 'body': '{"name":"..."}', 'description': 'Copy the current settings, subscriptions and rule sets under a new name → 201 + the list. The current workspace stays the same; nothing restarts. Name taken → 409, invalid name → 400. Use it before large changes. Only the user switches workspaces, on the home screen.'},
+    {'method': 'PATCH', 'path': '/workspaces/{name}', 'body': '{"name":"new name"}', 'description': 'Rename (the name in the path is URL-encoded) → the list. Unknown → 404, name taken → 409.'},
+    {'method': 'DELETE', 'path': '/workspaces/{name}', 'description': 'Delete the copy for good → the list. The current workspace → 409, unknown → 404.'},
     // Mixins CRUD (spec 704)
     {'method': 'GET', 'path': '/mixins', 'description': 'List mixins of the final config in apply order: {id,name,enabled,target,op,value}'},
     {'method': 'GET', 'path': '/mixins/{id}', 'description': 'Single mixin (404 if unknown)'},
@@ -1067,6 +1142,8 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET', 'path': '/usage/state', 'description': 'Switches, has_id (never the ID), next attempt, last server code and result'},
     {'method': 'POST', 'path': '/usage/send', 'params': {'skip_wait': 'true|false'}, 'description': 'Check and send now without the random delay; skip_wait=true also lifts the next-attempt time'},
     // Taildrop (§707 итер. 5)
+    {'method': 'GET', 'path': '/tailscale', 'params': {'tag': 'node tag'}, 'description': 'Network of a Tailscale node, as on its Network tab: {backend_state, network, magic_dns_suffix, health, self, exit_node, devices:[{id,name,dns_name,ips,os,online,exit_node_option,expired,path,endpoint,peer_relay,derp_region,last_handshake,last_seen}]}. path = direct, through a device or through a DERP relay. 409 VPN off'},
+    {'method': 'POST', 'path': '/tailscale/ping', 'params': {'tag': 'node tag', 'peer': 'device id, name, MagicDNS name or IP', 'seconds': '1..20 (default 5)'}, 'description': 'Tailscale ping: does the device answer, how fast, directly or through a relay → {device, ip, answers:[{latency_ms,direct,endpoint,relay}|{error}]}; empty answers = no reply. Changes nothing.'},
     {'method': 'GET', 'path': '/taildrop', 'description': 'Tailscale nodes of the config: tag, allow (body), disable_taildrop (built), backend_state, can_share_files, autosave, commands, autosave_supported, inbox_files, receiving, self_id'},
     {'method': 'GET', 'path': '/taildrop/peers', 'params': {'tag': 'node tag', 'reveal': 'true|false'}, 'description': 'Node devices: id, os, online, can_receive_files, sharee; name with reveal. 409 VPN off'},
     {'method': 'GET', 'path': '/taildrop/inbox', 'params': {'tag': 'node tag', 'reveal': 'true|false'}, 'description': 'Received files {index,size,sha256,age_s,sender_id} and receiving with progress; names with reveal'},
@@ -1076,6 +1153,23 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/taildrop/inbox/cancel', 'body': '{tag,index}', 'description': 'Cancel a file being received (index into receiving)'},
     {'method': 'PUT', 'path': '/taildrop/settings', 'params': {'rebuild': 'true|false'}, 'body': '{tag,autosave?,commands?,allow?}', 'description': 'autosave / commands = enabled, stored inverted as node record fields disable_taildrop_autosave / disable_taildrop_commands (at once) and Allow Taildrop (node body; after rebuild + reload-vpn)'},
     {'method': 'GET', 'path': '/taildrop/service-files', 'params': {'reveal': 'true|false'}, 'description': 'Service-file counters since process start; last executed command {kind,at,sha256}, value with reveal'},
+    // Diagnostics screen
+    {'method': 'GET', 'path': '/diagnostics/targets', 'description': 'Ready-made addresses of the Diagnostics screen'},
+    {'method': 'POST', 'path': '/diagnostics/url-check', 'body': '{url, app?, depth?: full|connect|route|dns, fresh?, udp?: bool (route|dns only), headers?: {Name: value}, exit?, max_bytes?: 0..65536}', 'description': 'How one address goes through the running core: stages with the matched rule, DNS answers, exit, errors; findings; the reply. depth route = which rule and exit without a connection, dns = which server answered. app = package to imitate. exit = node or group tag past the rules (depth full only). 409 VPN off'},
+    {'method': 'POST', 'path': '/diagnostics/stun', 'body': '{server?: host:port, exit?}', 'description': 'UDP check and NAT type → {external_addr,latency_ms,nat_mapping,nat_filtering,verdict,stages}; ≤30 s. 409 VPN off'},
+    {'method': 'POST', 'path': '/diagnostics/network-quality', 'body': '{config?: https URL, exit?}', 'description': 'Speed and latency under load (RPM); ~20 s, tens of MB of traffic. 409 VPN off'},
+    {'method': 'POST', 'path': '/diagnostics/speed-test', 'body': '{server?, streams?: 1..10, upload?: bool}', 'description': 'Speed Test → {ping_ms,download_mbps,upload_mbps,exit}; ≤2 min, up to hundreds of MB of traffic; works without the VPN'},
+    // Connections, build problems, catalog
+    {'method': 'GET', 'path': '/connections', 'params': {'q': 'substring', 'limit': '1..500 (default 100)'}, 'description': 'Live connections, newest first: {id,app,domain,destination,network,rule,chain,up,down,started_at}'},
+    {'method': 'POST', 'path': '/connections/close', 'body': '{id} or {all: true}', 'description': 'Close one connection or all'},
+    {'method': 'GET', 'path': '/nodes/status', 'params': {'tag': 'node tag as in the config'}, 'description': 'WireGuard/AWG node in the running core: {state, idle_s, peers:[{public_key,endpoint,last_handshake_s_ago,rx,tx,session_rx,session_tx}]}; last_handshake_s_ago null = no handshake this session. 409 VPN off or not a WireGuard node'},
+    {'method': 'GET', 'path': '/build', 'description': 'What the last config build left out and why: nodes, sources, chains, rules, route_final, dns_servers, directions_without_nodes, template'},
+    {'method': 'GET', 'path': '/catalog/vars', 'params': {'q': 'substring', 'reveal': 'true|false (values of secrets)'}, 'description': 'Variables of VPN Settings: name, type, default, value, options, title, tooltip; write with PUT /settings/vars/{key}'},
+    {'method': 'GET', 'path': '/catalog/presets', 'params': {'q': 'substring'}, 'description': 'Rule presets: preset_id, title, description, default_enabled, locked, vars'},
+    {'method': 'GET', 'path': '/catalog/dns_servers', 'params': {'q': 'substring'}, 'description': 'Ready-made DNS servers: tag, description, default_enabled, vars'},
+    {'method': 'GET', 'path': '/subs/{id}/nodes', 'description': 'Nodes of a subscription: {node, protocol, enabled}'},
+    {'method': 'POST', 'path': '/subs/{id}/nodes', 'params': {'rebuild': 'true|false'}, 'body': '{enabled: bool, nodes?: [names as in GET]}', 'description': 'Turn nodes of a subscription on or off; without nodes all of them'},
+    {'method': 'POST', 'path': '/action/clear-dns-cache', 'description': 'Drop cached DNS answers of the running core; connections stay. 409 VPN off'},
     // Diagnostics
     {'method': 'GET', 'path': '/diag/dump', 'description': 'Full DumpBuilder JSON-pack'},
     {'method': 'GET', 'path': '/diag/exit-info', 'description': 'ApplicationExitInfo entries (API 30+; empty on lower)'},
@@ -1091,6 +1185,8 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET|PUT', 'path': '/settings/ping_options', 'body': '{url?,timeout_ms?,concurrency?,presets?,groups?}', 'description': 'URLTest defaults; PUT replaces the whole object (groups = per-group overrides map)'},
     {'method': 'GET|PUT|DELETE', 'path': '/settings/ping_options/groups/{tag}', 'body': '{url?,timeout_ms?} (PUT, ≥1 required)', 'description': 'Per-group URLTest override; DELETE clears it'},
     {'method': 'GET|PUT', 'path': '/settings/tun_apps', 'body': '{"mode":"off|allow|deny","packages":["pkg",...]}', 'description': 'Per-app tunnel list (config-significant, ?rebuild)'},
+    {'method': 'GET', 'path': '/settings/mtu', 'description': 'Packet size (MTU) everywhere the app sets it: tun — the VPN interface of the phone, nodes — wireguard and masque nodes with their own mtu (null = not set, the core chooses). → {tun, nodes:[{node,type,mtu,source_id,member?,editable}]}'},
+    {'method': 'PUT', 'path': '/settings/mtu', 'params': {'rebuild': 'true|false'}, 'body': '{"tun":1280..65535} or {"node":"<tag>","mtu":576..9000}', 'description': 'Set the packet size (MTU) of the VPN interface or of one node. Sites that hang through one WireGuard/WARP node: lower the mtu of that node, not tun; POST /action/pathmtu gives the sizes in recommend. Works after rebuild-config and reload-vpn. A node of a subscription → 409'},
     {'method': 'PUT', 'path': '/settings/vars/{key}', 'body': '{"value":"..."}', 'description': 'Set var (blocklist: debug_token/debug_enabled/debug_port). A value outside the closed list of a template var → 400 that lists the allowed ones'},
     {'method': 'DELETE', 'path': '/settings/vars/{key}', 'description': 'Delete var'},
     {'method': 'PUT', 'path': '/settings/dns_options/servers', 'body': '{"servers":[{kind,tag?,ref?,enabled,body?}]}', 'description': 'Set DNS servers list (storage records; kind user|preset|template, other forms → 400)'},

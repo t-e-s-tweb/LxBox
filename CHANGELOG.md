@@ -10,6 +10,65 @@
 
 ### Changed
 
+- **Bypass the tunnel shows which entries are not applied.** An entry that
+  includes the tunnel's own address, or is not an address range, gets a warning
+  sign under the field with the reason, as soon as it is typed. Before, only the
+  build report said so. (RU: Bypass the tunnel показывает, какие строки не
+  применяются. Строка, в которую входит адрес самого туннеля, или не диапазон
+  адресов получает под полем знак предупреждения с причиной сразу при вводе.
+  Раньше об этом говорил только отчёт сборки.)
+
+- **The hint under Fill missing says what the mode does.** In a subscription every
+  server connects through the chosen outbound first, and the provider's own
+  detours are kept after it; the old text said that such servers do not get the
+  outbound. In a folder, servers with their own Detour server keep it. Only the
+  text changed. (RU: Подпись под Fill missing говорит, что делает режим. В
+  подписке каждый сервер подключается сначала через выбранный исходящий, а
+  промежуточные серверы провайдера сохраняются после него; прежний текст
+  утверждал, что такие серверы его не получают. В папке серверы со своим Detour
+  server сохраняют его. Изменился только текст.)
+
+- **WARP MASQUE servers work on the new 1.15 core.** That core no longer knows
+  the old record of such a server; the app now writes the new one when it builds
+  the config. Saved servers, links and backups stay as they were, and going back
+  to core 1.14 needs nothing. On core 1.15 the idle timeout is one for all MASQUE
+  servers: it is set in VPN Settings → Core → QUIC, and with Off the longest of
+  the servers' own timeouts is used. A server the new core cannot express is
+  left out of the config with a warning. (RU: Серверы WARP MASQUE работают на
+  новом ядре 1.15. Прежнюю запись такого сервера оно больше не знает, и
+  приложение пишет новую при сборке конфига. Сохранённые серверы, ссылки и
+  бэкапы не меняются, возврат на ядро 1.14 ничего не требует. На ядре 1.15 срок
+  простоя один на все серверы MASQUE: он задаётся в VPN Settings → Core → QUIC,
+  а при Off берётся наибольший из сроков самих серверов. Сервер, который новому
+  ядру не выразить, не попадает в конфиг, об этом есть предупреждение.)
+
+- **The list at the top of Home shows Directions first.** They go in the order of
+  the Directions tab, then come folders and subscriptions turned into a group and
+  other groups. Before, such groups stood above the Directions, and with nothing
+  picked yet Home opened on one of them. (RU: Список сверху на главном начинается
+  с Направлений. Они идут в порядке вкладки Directions, за ними — папки и
+  подписки, свёрнутые в группу, и остальные группы. Раньше такие группы стояли
+  выше Направлений, и пока ничего не выбрано, главный экран открывался на одной
+  из них.)
+
+- **One server the core refuses no longer stops VPN started from the Quick
+  Settings tile, at boot or from automation.** Until now only the Start button
+  in the app switched such servers off. Now every way to start VPN does: the
+  server is turned off with the core's reason, VPN starts on the rest, and on
+  opening the app the "N disabled" banner lists what was turned off. A start
+  with no such server takes as long as before. If the core refuses for another
+  reason, VPN stops with that reason, as before. A tap on the tile while VPN
+  is starting now cancels the start; before, it did nothing
+  ([task 478F](docs/spec/tasks/478F-core-rejected-node-auto-disable/spec.md)).
+  (RU: Один сервер, который ядро не принимает, больше не срывает запуск VPN с
+  плитки в шторке, при загрузке телефона и из автоматизации. Раньше такие
+  серверы выключала только кнопка Start в приложении, теперь — любой запуск:
+  сервер выключается с причиной ядра, VPN поднимается на остальных, при
+  открытии приложения плашка «N disabled» перечисляет выключенное. Обычный
+  запуск не стал дольше. Если ядро отказало по другой причине, VPN
+  останавливается с ней, как раньше. Нажатие плитки, пока VPN запускается,
+  теперь отменяет запуск, раньше оно ничего не делало.)
+
 - **A subscription update with the app closed no longer turns the VPN off
   because of one server the core refuses.** Before restarting the VPN on the
   updated subscription, the app asks the core first. Servers it refuses are
@@ -40,20 +99,26 @@
   (RU: WARP MASQUE: mtu 1300 по умолчанию для новых узлов вместо 1280 — при 1280
   QUIC по IPv6 через WARP не поднимался. Уже добавленные узлы сохраняют свой mtu.)
 
-- **Core sing-box-lx `v1.15.0-lx.1-rc.8`
+- **Core sing-box-lx `v1.15.0-lx.1-rc.9`
   ([task 817](docs/spec/tasks/817-strict-core-options.md)).** A site blocked by
   its domain no longer opens on the browser's second try over QUIC. An app that
   uses IPv6 through a server without IPv6 gets a refusal at once and goes to
   IPv4 ([task 814](docs/spec/tasks/814-fast-fail-ipv6-refusal.md)); the switch
   is in Traffic Processing. WARP no longer stays silent for 15–20 seconds after
   a return to Wi-Fi. Hysteria 2, TUIC and Hysteria keep the order of incoming UDP
-  packets. A delay check trusts a root certificate set in the config. (RU: Ядро
-  sing-box-lx `v1.15.0-lx.1-rc.8`. Сайт, запрещённый по домену, больше не
+  packets. A delay check trusts a root certificate set in the config. A WARP
+  WireGuard server no longer hangs until the app is restarted after a network
+  change. A WireGuard or AmneziaWG server that does not answer goes silent when
+  there is no traffic and does not drain the battery. (RU: Ядро
+  sing-box-lx `v1.15.0-lx.1-rc.9`. Сайт, запрещённый по домену, больше не
   открывается со второй попытки браузера по QUIC. Приложение, которое идёт по
   IPv6 через сервер без IPv6, сразу получает отказ и переходит на IPv4;
   выключатель — в правиле Traffic Processing. WARP больше не молчит 15–20 секунд
   после возврата на Wi-Fi. Hysteria 2, TUIC и Hysteria не переставляют входящие
-  UDP-пакеты. Проверка задержки доверяет корневому сертификату из конфига.)
+  UDP-пакеты. Проверка задержки доверяет корневому сертификату из конфига. Узел
+  WARP WireGuard больше не зависает до перезапуска приложения после смены сети.
+  Узел WireGuard или AmneziaWG, который не отвечает, замолкает, когда трафика
+  нет, и не расходует батарею.)
 
 - **A node the core refuses no longer blocks a restart of the VPN**
   ([task 818](docs/spec/tasks/818-check-config-before-reload.md)). When an
@@ -66,6 +131,22 @@
   применяют новый конфиг; плашка называет выключенные узлы.)
 
 ### Added
+
+- **OpenVPN servers can be added from an `.ovpn` profile.** Pick the file, paste
+  the text of the profile, or give a subscription that returns one. Add server
+  has an OpenVPN tab with a form; **Load .ovpn file…** fills it from a profile.
+  An added server has the same form on its OpenVPN tab. A profile without its
+  login and password is added with a warning, enter them on that tab. A profile
+  that cannot work is refused with the reason: TAP, certificates in separate
+  files, a key with a passphrase, a one-time code
+  ([OpenVPN profile import](docs/spec/tasks/584F-openvpn-import/spec.md)).
+  (RU: Сервер OpenVPN можно добавить из профиля `.ovpn`: выбрать файл, вставить
+  текст профиля или дать подписку, которая его отдаёт. В Add server есть вкладка
+  OpenVPN с формой, **Load .ovpn file…** заполняет её из профиля. Та же форма —
+  на вкладке OpenVPN у добавленного сервера. Профиль без логина и пароля
+  добавляется с предупреждением, впишите их на этой вкладке. Профиль, который
+  работать не может, отклоняется с причиной: TAP, сертификаты отдельными
+  файлами, ключ под паролем, одноразовый код.)
 
 - **Open direction in the menu of a nested Direction on Home
   ([#263](https://github.com/Leadaxe/LxBox/issues/263)).** A long press on a row
@@ -459,6 +540,31 @@
   десктопном лаунчере этого пока нет.)
 
 ### Fixed
+
+- **The app picker always shows the ticked apps.** A ticked system app stays in
+  the list while system apps are hidden; before, it was counted as selected but
+  not shown. (RU: Выбор приложений всегда показывает отмеченные. Отмеченное
+  системное приложение остаётся в списке и при скрытых системных; раньше оно
+  считалось выбранным, но не показывалось.)
+
+- **Small display fixes.** Server names with flags and Cyrillic no longer turn
+  into garbage when the subscription server does not name the encoding.
+  «Errors (N)» on the home screen no longer opens an empty log. Speed Test shows
+  Failed instead of 0.0 Mbps when nothing was downloaded, and goes on to the next
+  server when the chosen one refuses. The notification says Auto, as the home
+  screen does. (RU: Мелкие исправления показа. Имена серверов с флагами и
+  кириллицей больше не превращаются в кракозябры, если сервер подписки не
+  назвал кодировку. «Errors (N)» на главном больше не ведёт в пустой журнал.
+  Speed Test показывает Failed вместо 0.0 Mbps, если ничего не скачалось, и
+  переходит к следующему серверу, если выбранный отказал. Уведомление пишет
+  Auto, как главный экран.)
+
+- **"Block everything else" brought by a backup stays a block.** Default traffic
+  set to `reject` or `drop` in the launcher went through the VPN after the import;
+  now it is blocked, and `direct` goes directly. (RU: «Блокировать всё остальное»
+  из бэкапа остаётся блокировкой. Default traffic со значением `reject` или
+  `drop` из лаунчера после импорта уходил в VPN; теперь он блокируется, а
+  `direct` идёт напрямую.)
 
 - **Importing settings onto a new phone with Merge kept the factory VPN ① and
   VPN ②.** The filter of VPN ① from the file was lost, a VPN ② removed on the old

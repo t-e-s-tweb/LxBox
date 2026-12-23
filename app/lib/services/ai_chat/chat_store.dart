@@ -1,0 +1,238 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:path_provider/path_provider.dart';
+
+/// Что бот делает без вопросов. [bypass] — всё; иначе включённое делает сам,
+/// а о выключенном спрашивает карточкой.
+class AiPermissions {
+  const AiPermissions({
+    this.bypass = true,
+    this.logs = true,
+    this.config = true,
+    this.change = true,
+    this.api = true,
+  });
+
+  final bool bypass;
+  final bool logs;
+  final bool config;
+  final bool change;
+
+  /// Проверки и чтения через API; сведения о приложениях, устройстве и сети.
+  final bool api;
+
+  AiPermissions copyWith({
+    bool? bypass,
+    bool? logs,
+    bool? config,
+    bool? change,
+    bool? api,
+  }) =>
+      AiPermissions(
+        bypass: bypass ?? this.bypass,
+        logs: logs ?? this.logs,
+        config: config ?? this.config,
+        change: change ?? this.change,
+        api: api ?? this.api,
+      );
+
+  Map<String, Object?> toJson() => {
+        'bypass': bypass,
+        'logs': logs,
+        'config': config,
+        'change': change,
+        'api': api,
+      };
+
+  factory AiPermissions.fromJson(Object? j) {
+    bool on(String k) => j is! Map || j[k] != false;
+    return AiPermissions(
+      bypass: on('bypass'),
+      logs: on('logs'),
+      config: on('config'),
+      change: on('change'),
+      api: on('api'),
+    );
+  }
+}
+
+/// Уровень бота: какая модель отвечает. Выше — умнее и дороже для лимита.
+enum AiLevel {
+  low,
+  medium,
+  high;
+
+  static AiLevel parse(Object? name) => values.firstWhere(
+        (l) => l.name == name,
+        orElse: () => high,
+      );
+}
+
+/// Состояние чата на устройстве.
+class AiChatDeviceState {
+  const AiChatDeviceState({
+    this.token,
+    this.code,
+    this.active = false,
+    this.permissions = const AiPermissions(),
+    this.server,
+    this.relay,
+    this.usedPct,
+    this.level = AiLevel.high,
+    this.recent = const [],
+  });
+
+  /// Токен устройства. Есть и до активации: потерянный ответ сервера
+  /// повторяется с тем же токеном.
+  final String? token;
+
+  /// Код доступа — показать и скопировать в настройках чата. Нет у чата,
+  /// включённого прежней версией.
+  final String? code;
+  final bool active;
+  final AiPermissions permissions;
+
+  /// Последний адрес сервера, полученный с GitHub.
+  final String? server;
+  final String? relay;
+
+  /// Сколько процентов лимита кода израсходовано — из последнего ответа.
+  final int? usedPct;
+  final AiLevel level;
+
+  /// Номера разговоров этого телефона, от новых к старым: по ним сервер даёт
+  /// помощнику заметки о прошлых.
+  final List<String> recent;
+
+  /// Сколько номеров хранить: пять прошлых и текущий.
+  static const kRecent = 6;
+
+  AiChatDeviceState copyWith({
+    String? token,
+    String? code,
+    bool? active,
+    AiPermissions? permissions,
+    String? server,
+    String? relay,
+    int? usedPct,
+    AiLevel? level,
+    List<String>? recent,
+  }) =>
+      AiChatDeviceState(
+        token: token ?? this.token,
+        code: code ?? this.code,
+        active: active ?? this.active,
+        permissions: permissions ?? this.permissions,
+        server: server ?? this.server,
+        relay: relay ?? this.relay,
+        usedPct: usedPct ?? this.usedPct,
+        level: level ?? this.level,
+        recent: recent ?? this.recent,
+      );
+
+  Map<String, Object?> toJson() => {
+        'token': ?token,
+        'code': ?code,
+        'active': active,
+        'permissions': permissions.toJson(),
+        'server': ?server,
+        'relay': ?relay,
+        'used_pct': ?usedPct,
+        'level': level.name,
+        if (recent.isNotEmpty) 'recent': recent,
+      };
+
+  factory AiChatDeviceState.fromJson(Map<String, dynamic> j) {
+    final token = j['token'];
+    final code = j['code'];
+    final server = j['server'];
+    final relay = j['relay'];
+    return AiChatDeviceState(
+      token: token is String && token.isNotEmpty ? token : null,
+      code: code is String && code.isNotEmpty ? code : null,
+      active: j['active'] == true && token is String && token.isNotEmpty,
+      permissions: AiPermissions.fromJson(j['permissions']),
+      server: server is String && server.isNotEmpty ? server : null,
+      relay: relay is String && relay.isNotEmpty ? relay : null,
+      level: AiLevel.parse(j['level']),
+      recent: [
+        if (j['recent'] case final List l)
+          for (final x in l.take(kRecent))
+            if (x is String) x,
+      ],
+      usedPct: switch (j['used_pct']) { final int n => n, _ => null },
+    );
+  }
+}
+
+/// Файл в `no_backup/`: ни системный бэкап, ни перенос на другой телефон, ни
+/// бэкап и дамп приложения его не берут — второго устройства с тем же токеном
+/// не появится, а права бота не приедут с чужого телефона.
+class AiChatStore {
+  AiChatStore(this.dir);
+
+  final Directory dir;
+
+  File get file => File('${dir.path}/state.json');
+
+  /// Подмена для тестов.
+  static AiChatStore? debugOverride;
+
+  static Future<AiChatStore> locate() async {
+    final o = debugOverride;
+    if (o != null) return o;
+    final files = await getApplicationSupportDirectory();
+    return AiChatStore(Directory('${files.parent.path}/no_backup/ai_chat'));
+  }
+
+  Future<AiChatDeviceState> read() async {
+    try {
+      if (!await file.exists()) return const AiChatDeviceState();
+      final j = jsonDecode(await file.readAsString());
+      if (j is Map<String, dynamic>) return AiChatDeviceState.fromJson(j);
+    } catch (_) {}
+    return const AiChatDeviceState();
+  }
+
+  Future<void> write(AiChatDeviceState s) async {
+    await dir.create(recursive: true);
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(jsonEncode(s.toJson()), flush: true);
+    await tmp.rename(file.path);
+  }
+
+  File get _conversation => File('${dir.path}/conversation.json');
+
+  /// Текущий разговор; `null` — его нет или файл не прочитать.
+  Future<Map<String, dynamic>?> readConversation() async {
+    try {
+      if (!await _conversation.exists()) return null;
+      final j = jsonDecode(await _conversation.readAsString());
+      return j is Map<String, dynamic> ? j : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `null` — разговор стёрт.
+  Future<void> writeConversation(String? json) async {
+    if (json == null) {
+      if (await _conversation.exists()) await _conversation.delete();
+      return;
+    }
+    await dir.create(recursive: true);
+    final tmp = File('${_conversation.path}.tmp');
+    await tmp.writeAsString(json, flush: true);
+    await tmp.rename(_conversation.path);
+  }
+
+  /// 32 случайных байта в base64url.
+  static String newToken([Random? random]) {
+    final r = random ?? Random.secure();
+    return base64Url
+        .encode([for (var i = 0; i < 32; i++) r.nextInt(256)])
+        .replaceAll('=', '');
+  }
+}

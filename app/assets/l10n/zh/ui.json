@@ -3367,8 +3367,8 @@
   "Members connect through their personal detours": {
     "value": "成员通过各自单独的 detour 连接"
   },
-  "Members with their own detour keep it; this outbound is set only where none is defined": {
-    "value": "有自己 detour 的成员保持不变；此出站只在未定义 detour 处设置"
+  "Members with their own Detour server keep it; the others connect through this outbound first": {
+    "value": "有自己 Detour 服务器的成员保持不变；其他成员先经此出站连接"
   },
   "Memory": {
     "value": "内存"
@@ -3789,8 +3789,8 @@
   "Nodes update in the list only; the config waits for the next rebuild": {
     "value": "节点只在列表中更新；配置要等下次重建"
   },
-  "Nodes with their own detour keep it; this outbound is set only where none is defined": {
-    "value": "有自己 detour 的节点保持不变；此出站只在未定义 detour 处设置"
+  "Every node connects through this outbound first; existing detours are kept after it": {
+    "value": "所有节点都先经此出站连接；已有 detour 保留在其后"
   },
   "New": {
     "value": "新"
@@ -7036,8 +7036,8 @@
   "Core: lx.detour.mtu_align. A node over a tunnel gets a packet size that fits into it: mtu for WireGuard and MASQUE, the initial packet size for Hysteria2 and TUIC. Values are never raised.": {
     "value": "内核：lx.detour.mtu_align。隧道之上的节点获得能放入隧道的包大小：WireGuard 和 MASQUE 为 mtu，Hysteria2 和 TUIC 为初始包大小。数值只降不升。"
   },
-  "Core: lx.masque.idle_timeout. The idle window for MASQUE nodes that have no idle_timeout of their own.": {
-    "value": "内核：lx.masque.idle_timeout。没有自身 idle_timeout 的 MASQUE 节点的空闲窗口。"
+  "Core: lx.masque.idle_timeout. One for all MASQUE nodes. With Off, the longest idle_timeout of the nodes is used, or none if a node has none.": {
+    "value": "内核：lx.masque.idle_timeout。对所有 MASQUE 节点统一生效。选 Off 时取各节点中最长的 idle_timeout；若有节点未设置，则不限时。"
   },
   "File sharing is off in this tailnet.": {
     "value": "此 tailnet 已关闭文件共享。"
@@ -8293,5 +8293,443 @@
   },
   "Copy added below the subscription, turned off: %s": {
     "value": "副本已添加到订阅下方，处于关闭状态：%s"
+  },
+  "%1$s: line %2$d is not readable": {
+    "value": "%1$s：第 %2$d 行无法识别"
+  },
+  "Backup servers": {
+    "value": "备用服务器"
+  },
+  "CA certificate": {
+    "value": "CA 证书"
+  },
+  "Certificates and keys": {
+    "value": "证书和密钥"
+  },
+  "Checked against the server certificate (verify-x509-name). Empty = not checked": {
+    "value": "与服务器证书核对（verify-x509-name）。留空 = 不检查"
+  },
+  "Client certificate": {
+    "value": "客户端证书"
+  },
+  "Client private key": {
+    "value": "客户端私钥"
+  },
+  "Comma-separated, in order of preference. Empty = the core's own list": {
+    "value": "以逗号分隔，按优先顺序。留空 = 内核自带列表"
+  },
+  "Compression (comp-lzo)": {
+    "value": "压缩（comp-lzo）"
+  },
+  "Compression (compress)": {
+    "value": "压缩（compress）"
+  },
+  "Control channel protection": {
+    "value": "控制通道保护"
+  },
+  "Data ciphers": {
+    "value": "数据加密算法"
+  },
+  "Empty = from server; lower it if HTTPS stalls (%1$s…%2$s)": {
+    "value": "留空 = 由服务器决定；HTTPS 卡住时请调低（%1$s…%2$s）"
+  },
+  "Encryption": {
+    "value": "加密"
+  },
+  "Fallback cipher": {
+    "value": "后备加密算法"
+  },
+  "Fills the fields below from a profile": {
+    "value": "用配置文件填写下面的字段"
+  },
+  "For old servers that do not negotiate the cipher (cipher in .ovpn)": {
+    "value": "用于不协商加密算法的旧服务器（.ovpn 中的 cipher）"
+  },
+  "From file…": {
+    "value": "从文件…"
+  },
+  "Ignore routes from the server": {
+    "value": "忽略服务器下发的路由"
+  },
+  "Invalid OpenVPN profile": {
+    "value": "无效的 OpenVPN 配置文件"
+  },
+  "Key": {
+    "value": "密钥"
+  },
+  "Key direction": {
+    "value": "密钥方向"
+  },
+  "Leave both empty if the server signs in by username and password only": {
+    "value": "如果服务器仅用用户名和密码登录，两项均留空"
+  },
+  "Leave empty if the server signs in by certificate only": {
+    "value": "如果服务器仅用证书登录，请留空"
+  },
+  "Limits TCP packet size inside the tunnel. Empty = automatic": {
+    "value": "限制隧道内 TCP 数据包大小。留空 = 自动"
+  },
+  "Load .ovpn file…": {
+    "value": "加载 .ovpn 文件…"
+  },
+  "Must match the server. Leave off unless the server requires it": {
+    "value": "必须与服务器一致。除非服务器要求，否则保持关闭"
+  },
+  "OpenVPN client. TUN profiles only.": {
+    "value": "OpenVPN 客户端。仅支持 TUN 配置文件。"
+  },
+  "OpenVPN profile": {
+    "value": "OpenVPN 配置文件"
+  },
+  "OpenVPN profile: saved as is. The tag is stored separately.": {
+    "value": "OpenVPN 配置文件：按原样保存。标签单独存储。"
+  },
+  "Packet authentication": {
+    "value": "数据包认证"
+  },
+  "Protection": {
+    "value": "保护方式"
+  },
+  "Server certificate name": {
+    "value": "服务器证书名称"
+  },
+  "The form is off: Source is not a valid JSON object or OpenVPN profile.": {
+    "value": "表单已停用：来源不是有效的 JSON 对象或 OpenVPN 配置文件。"
+  },
+  "The profile asks for a username and password. Enter them below.": {
+    "value": "此配置文件需要用户名和密码。请在下方填写。"
+  },
+  "The profile was not loaded": {
+    "value": "配置文件未加载"
+  },
+  "This file is not an OpenVPN profile.": {
+    "value": "此文件不是 OpenVPN 配置文件。"
+  },
+  "Tried when the main one does not answer. One per line: address port protocol": {
+    "value": "主服务器无响应时尝试。每行一个：地址 端口 协议"
+  },
+  "route-nopull in .ovpn": {
+    "value": ".ovpn 中的 route-nopull"
+  },
+  "AI chat": {
+    "value": "AI 聊天"
+  },
+  "Ask for help with the setup": {
+    "value": "获取设置帮助"
+  },
+  "AI chat settings": {
+    "value": "AI 聊天设置"
+  },
+  "A site or an app does not open": {
+    "value": "网站或应用打不开"
+  },
+  "Access code": {
+    "value": "访问码"
+  },
+  "Activate": {
+    "value": "激活"
+  },
+  "Always on while the AI chat is active.": {
+    "value": "AI 聊天启用期间始终开启。"
+  },
+  "On while the AI chat is active. Turning it off also turns off the AI chat.": {
+    "value": "AI 聊天启用期间保持开启。关闭统计也会关闭 AI 聊天。"
+  },
+  "Apply all": {
+    "value": "全部应用"
+  },
+  "By activating I agree that this data is sent to and processed on the servers of L×Box and AI services.": {
+    "value": "激活即表示我同意将这些数据发送到 L×Box 和 AI 服务的服务器并在其上处理。"
+  },
+  "Bypass permissions": {
+    "value": "跳过权限询问"
+  },
+  "Cancelled": {
+    "value": "已取消"
+  },
+  "Change configuration": {
+    "value": "更改配置"
+  },
+  "Changes": {
+    "value": "更改"
+  },
+  "Changes that delete data": {
+    "value": "会删除数据的更改"
+  },
+  "Changes that need attention": {
+    "value": "需要注意的更改"
+  },
+  "Checks": {
+    "value": "检查"
+  },
+  "Checks, information about apps, device and network.": {
+    "value": "检查，以及应用、设备和网络信息。"
+  },
+  "Data request": {
+    "value": "数据请求"
+  },
+  "Decline": {
+    "value": "拒绝"
+  },
+  "Describe a problem or what you want to set up. The assistant reads the app settings and logs and makes the changes itself. Keys, passwords and subscription links are cut out of the settings. What it does without asking is set in the chat settings.": {
+    "value": "描述问题或您想设置的内容。助手会自行读取应用设置和日志并进行更改。设置中的密钥、密码和订阅链接会被移除。无需询问即可执行的操作可在聊天设置中指定。"
+  },
+  "Device": {
+    "value": "设备"
+  },
+  "Enter another code": {
+    "value": "输入其他访问码"
+  },
+  "Error log": {
+    "value": "错误日志"
+  },
+  "Explain what my rules do": {
+    "value": "解释我的规则的作用"
+  },
+  "I agree that this data is sent to and processed on the servers of L×Box and AI services.": {
+    "value": "我同意将这些数据发送到 L×Box 和 AI 服务的服务器并在其上处理。"
+  },
+  "Installed apps": {
+    "value": "已安装的应用"
+  },
+  "Learn more": {
+    "value": "了解更多"
+  },
+  "Limit used: %d%%": {
+    "value": "已用额度：%d%%"
+  },
+  "May contain addresses of sites and servers.": {
+    "value": "可能包含网站和服务器地址。"
+  },
+  "Message": {
+    "value": "消息"
+  },
+  "Messages are sent to L×Box servers and AI services.": {
+    "value": "消息会发送到 L×Box 服务器和 AI 服务。"
+  },
+  "Model, Android version, L×Box version, battery optimization.": {
+    "value": "型号、Android 版本、L×Box 版本、电池优化。"
+  },
+  "Names and package names.": {
+    "value": "名称和包名。"
+  },
+  "Network type, Wi-Fi name, VPN on or off, IPv4 and IPv6, addresses in the local network, DNS.": {
+    "value": "网络类型、Wi-Fi 名称、VPN 是否开启、IPv4 和 IPv6、本地网络地址、DNS。"
+  },
+  "New conversation": {
+    "value": "新对话"
+  },
+  "No connection to the chat server.": {
+    "value": "无法连接聊天服务器。"
+  },
+  "No connection to the chat server. The AI chat stays on.": {
+    "value": "无法连接聊天服务器。AI 聊天保持开启。"
+  },
+  "No connection to the chat server. Your message is not lost.": {
+    "value": "无法连接聊天服务器。您的消息没有丢失。"
+  },
+  "Not sent: %s": {
+    "value": "未发送：%s"
+  },
+  "One code works on one device.": {
+    "value": "一个访问码只能用于一台设备。"
+  },
+  "Read configs": {
+    "value": "读取配置"
+  },
+  "Read logs": {
+    "value": "读取日志"
+  },
+  "Report": {
+    "value": "举报"
+  },
+  "Report sent": {
+    "value": "举报已发送"
+  },
+  "Report this answer": {
+    "value": "举报此回答"
+  },
+  "Report this answer?": {
+    "value": "举报此回答？"
+  },
+  "Send one app through a certain country": {
+    "value": "让某个应用走指定国家"
+  },
+  "Sent: %s": {
+    "value": "已发送：%s"
+  },
+  "Servers with addresses, rules, subscriptions. Keys, passwords and subscription links are cut out.": {
+    "value": "带地址的服务器、规则、订阅。密钥、密码和订阅链接已移除。"
+  },
+  "Servers, rules, Directions, DNS, settings and VPN restart.": {
+    "value": "服务器、规则、出口方向、DNS、设置以及重启 VPN。"
+  },
+  "Servers, rules, subscriptions. Keys, passwords and subscription links are cut out.": {
+    "value": "服务器、规则、订阅。密钥、密码和订阅链接已移除。"
+  },
+  "The answer and your question will be sent to the L×Box developer.": {
+    "value": "该回答和您的问题将发送给 L×Box 开发者。"
+  },
+  "The assistant asks before what you have not allowed in the chat settings.": {
+    "value": "对于您未在聊天设置中允许的操作，助手会先询问。"
+  },
+  "The assistant did not answer. Your message is not lost.": {
+    "value": "助手没有回答。您的消息没有丢失。"
+  },
+  "The assistant does everything below without asking. It still asks before deleting data or sending a key to a new address.": {
+    "value": "助手无需询问即可执行以下所有操作。删除数据或将密钥发送到新地址前仍会询问。"
+  },
+  "The assistant does what is on below without asking. It asks in the chat about the rest.": {
+    "value": "助手会直接执行下方已开启的操作，其余操作会在聊天中询问。"
+  },
+  "The assistant has reached its limit for today. It will be back at %s.": {
+    "value": "助手今天的额度已用完，将于 %s 恢复。"
+  },
+  "The assistant has reached its limit for today. It will be back tomorrow at %s.": {
+    "value": "助手今天的额度已用完，将于明天 %s 恢复。"
+  },
+  "The assistant reads your settings and makes the changes itself. It asks before deleting data.": {
+    "value": "助手会自行读取您的设置并进行更改，删除数据前会询问。"
+  },
+  "The conversation is removed from this device, the code can be used again.": {
+    "value": "对话将从此设备移除，访问码可再次使用。"
+  },
+  "The conversation is removed from this device. On the server the conversation and the assistant's short notes about it are kept for up to 30 days. Your access code can be entered again on any device, but the assistant will not remember past conversations. You will be able to turn usage statistics off in App Settings.": {
+    "value": "对话将从此设备移除。对话及助手关于它的简短笔记在服务器上最多保留 30 天。您的访问码可以在任何设备上重新输入，但助手不会记得以往的对话。之后您可以在应用设置中关闭使用统计。"
+  },
+  "The limit of this access code is used up.": {
+    "value": "此访问码的额度已用完。"
+  },
+  "The report was not sent. Try again later.": {
+    "value": "举报未发送，请稍后重试。"
+  },
+  "This cannot be undone.": {
+    "value": "此操作无法撤销。"
+  },
+  "This code does not exist. Check the letters and numbers.": {
+    "value": "该访问码不存在，请检查字母和数字。"
+  },
+  "This code is already taken by another device. Look for another one.": {
+    "value": "该访问码已绑定到其他设备，请换一个。"
+  },
+  "This code was revoked.": {
+    "value": "该访问码已被撤销。"
+  },
+  "Too many attempts. Try again in an hour.": {
+    "value": "尝试次数过多，请一小时后再试。"
+  },
+  "Turn off AI chat": {
+    "value": "关闭 AI 聊天"
+  },
+  "Turn off the AI chat?": {
+    "value": "关闭 AI 聊天？"
+  },
+  "Use the app API": {
+    "value": "使用应用 API"
+  },
+  "What do you need help with?": {
+    "value": "您需要什么帮助？"
+  },
+  "What will be lost": {
+    "value": "将会丢失的内容"
+  },
+  "You have sent %1$d messages in an hour. You can write again at %2$s.": {
+    "value": "您在一小时内已发送 %1$d 条消息，可于 %2$s 再次发送。"
+  },
+  "Your access code was revoked. The chat is closed on this device.": {
+    "value": "您的访问码已被撤销，此设备上的聊天已关闭。"
+  },
+  "[key: %s]": {
+    "value": "[密钥：%s]"
+  },
+  "from your message": {
+    "value": "来自您的消息"
+  },
+  "local proxy": {
+    "value": "本地代理"
+  },
+  "saved in the app": {
+    "value": "保存在应用中"
+  },
+  "uses key: %1$s → %2$s": {
+    "value": "使用密钥：%1$s → %2$s"
+  },
+  "uses key: %s": {
+    "value": "使用密钥：%s"
+  },
+  "Intelligence": {
+    "value": "智能水平"
+  },
+  "Higher is smarter and uses up the limit faster.": {
+    "value": "级别越高越聪明，额度消耗也越快。"
+  },
+  "Low": {
+    "value": "低"
+  },
+  "Medium": {
+    "value": "中"
+  },
+  "High": {
+    "value": "高"
+  },
+  "Start a new conversation?": {
+    "value": "开始新对话？"
+  },
+  "This one will be removed from the phone. On the server it stays for up to 30 days together with the assistant's short note about it. The changes already made stay.": {
+    "value": "此对话将从手机中删除。它与助手的简短笔记会在服务器上保留最多 30 天。已完成的更改会保留。"
+  },
+  "The assistant asks before what is not allowed in the settings": {
+    "value": "对于设置中未允许的操作，助手会先询问"
+  },
+  "The assistant acts without asking": {
+    "value": "助手无需询问即可操作"
+  },
+  "Turn off statistics and the AI chat?": {
+    "value": "关闭统计和 AI 聊天？"
+  },
+  "The AI chat works only with statistics on. You will lose the conversation with the assistant and will not be able to use it until you enter an access code again.": {
+    "value": "AI 聊天仅在统计开启时可用。您将失去与助手的对话，在重新输入访问码之前无法使用助手。"
+  },
+  "You": {
+    "value": "您"
+  },
+  "Assistant": {
+    "value": "助手"
+  },
+  "Share conversation": {
+    "value": "分享对话"
+  },
+  "A text file: the messages and what the assistant did.": {
+    "value": "文本文件：消息以及助手执行的操作。"
+  },
+  "Your ID in the chat. If something is wrong, send it to the developer to find your conversations.": {
+    "value": "您在聊天中的编号。如有问题，请发送给开发者以便查找您的对话。"
+  },
+  "Not applied: it includes the tunnel's own address %s": {
+    "value": "未应用：其中包含隧道自身的地址 %s"
+  },
+  "Not applied: not an address range, e.g. 192.168.0.0/16": {
+    "value": "未应用：不是地址范围，例如 192.168.0.0/16"
+  },
+  "How was the conversation?": {
+    "value": "这次对话怎么样？"
+  },
+  "Good": {
+    "value": "好"
+  },
+  "Bad": {
+    "value": "不好"
+  },
+  "What went wrong? (optional)": {
+    "value": "哪里不好？（可选）"
+  },
+  "Thank you, the rating is sent": {
+    "value": "谢谢，评价已发送"
+  },
+  "The rating was not sent. Try again later.": {
+    "value": "评价未发送，请稍后重试。"
+  },
+  "asked later": {
+    "value": "稍后询问"
   }
 }

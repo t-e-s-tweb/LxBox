@@ -1,5 +1,6 @@
 import 'dart:math' show max;
 
+import '../../../controllers/subscription_controller.dart';
 import '../../../models/codec/node_link_record.dart';
 import '../../../models/direction.dart' show deleteReplacementTags;
 import '../../../models/node_link.dart';
@@ -7,8 +8,7 @@ import '../../../models/node_spec.dart' show NodeSpec;
 import '../../../models/node_warning.dart';
 import '../../../models/source_dialect.dart';
 import '../../../models/tls_policy.dart';
-import '../../../vpn/box_vpn_client.dart';
-import '../../builder/check_payload.dart' show checkPayloadFor;
+import '../../builder/check_payload.dart' show coreRejectionOf;
 import '../../core_duration.dart';
 import '../../parser/body_decoder.dart';
 import '../../parser/parse_all.dart';
@@ -18,6 +18,15 @@ import '../context.dart';
 import '../contract/errors.dart';
 import '../serializers/subs.dart' show serializeParseDrop;
 import '../transport/request.dart';
+
+/// Почему `generateConfig` ничего не собрал. Пустой причины не бывает: без
+/// ошибки сборку пропускают закрытый конфиг и контроллер прежних настроек.
+String buildFailure(SubscriptionController sub) =>
+    sub.lastError?.renderEn() ??
+    (sub.stale
+        ? 'the settings were replaced and the main screen has not reopened '
+            'with them yet; bring the app to the front and repeat'
+        : 'skipped: the config is locked (GET /state/config_locked)');
 
 /// `?rebuild=true` на любом CRUD-хендлере: после успешного write'а
 /// триггерит `SubscriptionController.generateConfig()` +
@@ -37,7 +46,7 @@ Future<Map<String, Object?>> maybeRebuild(DebugRequest req, DebugContext ctx) as
     if (json == null) {
       return {
         'rebuilt': false,
-        'rebuild_error': 'generate failed: ${sub.lastError?.renderEn() ?? ''}',
+        'rebuild_error': 'generate failed: ${buildFailure(sub)}',
       };
     }
     final saved = await home.saveParsedConfig(json);
@@ -279,11 +288,8 @@ Future<SourceItem> checkNodeRaw(
 /// уходит в конфиг дословно. Отказ ядра — 400; ядро не ответило — сохранение
 /// не блокируется.
 Future<void> _requireCoreAccepts(String raw, SourceDialect dialect) async {
-  if (!dialect.isJson) return;
-  final payload = checkPayloadFor(raw, dialect);
-  if (payload == null) return;
-  final check = await BoxVpnClient.I.checkConfig(payload);
-  if (check != null && !check.ok) {
-    throw BadRequest('raw rejected by the core: ${check.error}');
+  final rejection = await coreRejectionOf(raw, dialect);
+  if (rejection != null) {
+    throw BadRequest('raw rejected by the core: $rejection');
   }
 }

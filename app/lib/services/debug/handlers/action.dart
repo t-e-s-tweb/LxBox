@@ -13,6 +13,7 @@ import '../../diagnostics/path_mtu.dart';
 import '../../error_humanize.dart';
 import '../../../vpn/platform_channels.dart';
 import '../../../vpn/box_vpn_client.dart';
+import '../../../vpn/cc_channel.dart';
 import '../../rule_set_downloader.dart';
 import '../../settings_storage.dart';
 import '../../update_checker.dart';
@@ -56,6 +57,7 @@ Future<DebugResponse> actionHandler(
     '/action/set-transient-timeout' => _setTransientTimeout(req, ctx),
     '/action/set-core-hang-limit' => _setCoreHangLimit(req),
     '/action/reset-network' => _resetNetwork(ctx),
+    '/action/clear-dns-cache' => _clearDnsCache(),
     '/action/quic-knobs' => _quicKnobs(req),
     '/action/rebuild-config' => _rebuildConfig(ctx),
     '/action/refresh-subs' => _refreshSubs(req, ctx),
@@ -335,7 +337,8 @@ Future<DebugResponse> _stopVpn(DebugContext ctx) async {
 /// (тот же, что `GET/POST /core_reject/prompt`); `answer=keep` можно поставить
 /// в очередь до старта прогона.
 ///
-/// Без флага — прежний путь, байт в байт.
+/// Без флага — как плитка в шторке: отказ ядра чинит сама служба VPN
+/// (`StartRepairClient.kt`).
 Future<DebugResponse> _startVpnHeadless(
   DebugRequest req,
   DebugContext ctx,
@@ -550,6 +553,19 @@ int? _parsePositiveMs(String? raw, String name) {
 Future<DebugResponse> _resetNetwork(DebugContext ctx) async {
   final ok = await automation.actionResetNetwork(ctx);
   return _ok('reset-network', {'native_ok': ok});
+}
+
+/// `POST /action/clear-dns-cache` — «Clear DNS cache» экрана DNS: соединения не
+/// рвутся.
+Future<DebugResponse> _clearDnsCache() async {
+  try {
+    await CcChannel.instance.clearDnsCache();
+  } on PlatformException catch (e) {
+    throw Conflict(e.code == 'not_running'
+        ? 'VPN is not running'
+        : (e.message ?? e.code));
+  }
+  return _ok('clear-dns-cache', const {});
 }
 
 /// `POST /action/quic-knobs?gso=on|off[&ecn=on|off]` — §341: диагностические

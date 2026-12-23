@@ -878,8 +878,8 @@
   "MASQUE idle timeout": {
     "value": "MASQUE 空闲超时"
   },
-  "Close a MASQUE tunnel that carried no traffic for this long; it reconnects on next use. A node's own idle timeout wins.": {
-    "value": "在 MASQUE 隧道这么长时间没有流量后将其关闭；下次使用时重新连接。节点自身的空闲超时优先。"
+  "Close a MASQUE tunnel that carried no traffic for this long; it reconnects on next use. Applies to all MASQUE nodes. With Off, the longest of the nodes' own idle timeouts is used, or none if a node has none.": {
+    "value": "在 MASQUE 隧道这么长时间没有流量后将其关闭；下次使用时重新连接。适用于所有 MASQUE 节点。选 Off 时取各节点自身空闲超时中最长的一个；若有节点未设置，则不关闭隧道。"
   },
   "Sniff guard": {
     "value": "嗅探防护"

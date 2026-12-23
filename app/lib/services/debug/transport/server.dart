@@ -35,12 +35,17 @@ import '../handlers/subs.dart';
 import '../handlers/warp.dart';
 import '../handlers/warp_quick.dart';
 import '../handlers/wifi_history.dart';
+import '../handlers/workspaces.dart';
 import '../../usage_stats/usage_events.dart';
 import 'config.dart';
 import 'middleware/access_log.dart';
 import 'middleware/auth.dart';
 import 'middleware/error_mapper.dart';
 import 'middleware/host_check.dart';
+import '../handlers/build.dart';
+import '../handlers/catalog.dart';
+import '../handlers/connections.dart';
+import '../handlers/diagnostics.dart';
 import 'middleware/timeout.dart';
 import 'pipeline.dart';
 import 'request.dart';
@@ -266,6 +271,7 @@ class DebugServer {
         return next();
       },
       timeoutMiddleware(config.requestTimeout, perPath: {
+        ...kDiagnosticsRequestTimeouts,
         '/taildrop/send': config.requestTimeout > kTaildropSendRequestTimeout
             ? config.requestTimeout
             : kTaildropSendRequestTimeout,
@@ -345,6 +351,10 @@ Router buildDebugRouter() {
     ..mount('/action', actionHandler)
     ..mount('/files', filesHandler)
     ..mount('/diag', diagHandler)
+    ..mount('/diagnostics', diagnosticsHandler) // раздел Diagnostics
+    ..mount('/connections', connectionsHandler)
+    ..mount('/build', buildHandler) // что не вошло в конфиг
+    ..mount('/catalog', catalogHandler) // что бывает в настройках
     ..mount('/backup', backupHandler)
     ..mount('/rules', rulesHandler)
     ..mount('/subs', subsHandler)
@@ -353,6 +363,7 @@ Router buildDebugRouter() {
     ..mount('/directions', directionsHandler) // §238 — Направления роутинга §125
     ..mount('/chains', chainsHandler) // §393 C — источники-цепочки SPEC 110
     ..mount('/mixins', mixinsHandler) // §704 — миксины итогового конфига
+    ..mount('/workspaces', workspacesHandler) // копии рабочих пространств
     ..mount('/folders', foldersHandler) // §238 — папки серверов §234
     // Фича 478 — страховка «отказ ядра выключает узел»: фаза автомата,
     // вердикты, плашка и диалог предела наблюдаемы и управляемы снаружи.
@@ -365,6 +376,7 @@ Router buildDebugRouter() {
     ..mount('/profiler', profilerHandler)
     ..mount('/nudges', nudgesHandler) // §357 — тест nudges-ленты
     ..mount('/usage', usageHandler) // статистика использования
+    ..mount('/tailscale', tailscaleHandler) // сеть узла и проверка устройства
     ..mount('/taildrop', taildropHandler) // §707 итер. 5 — Taildrop узлов
     // §750 — функции ИИ-ассистента: проверка адреса, выходы, подключения.
     ..mount('/assistant', assistantHandler);

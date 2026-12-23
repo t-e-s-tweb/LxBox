@@ -83,6 +83,7 @@ code — about the logic and the order in which to set things up.
   - [A service closed in your country goes through its own direction](#a-service-closed-in-your-country-goes-through-its-own-direction)
 - [Get WARP adds a server without a subscription](#get-warp-adds-a-server-without-a-subscription)
 - [A Tailscale node adds the phone to your Tailscale network](#a-tailscale-node-adds-the-phone-to-your-tailscale-network)
+  - [Devices shows how the phone is connected to each device](#devices-shows-how-the-phone-is-connected-to-each-device)
 - [The server list filters, labels and copies servers as links](#the-server-list-filters-labels-and-copies-servers-as-links)
   - [Ping is a request through the node, not a TCP check](#ping-is-a-request-through-the-node-not-a-tcp-check)
 - [Regular expressions (regex)](#regular-expressions-regex)
@@ -285,7 +286,7 @@ sources; they look alike but behave differently:
 |---|---|---|---|---|
 | Standalone server | One server added by hand | 1 | Never: the entry is static | You have one config |
 | Subscription | A provider's list of servers behind a link | Many | On its own, on a schedule, or via Update | You have a link from a provider |
-| Folder | A group of servers assembled by hand under one name | As many as you put in | Never: you manage the contents | A set of your own `.conf` files and links you want to keep together: "my Mullvad" |
+| Folder | A group of servers assembled by hand under one name | As many as you put in | Never: you manage the contents | A set of your own `.conf` and `.ovpn` files and links you want to keep together: "my Mullvad" |
 
 Sources do not touch the traffic stages: they only supply servers, and
 directions carry the traffic (section below).
@@ -295,11 +296,12 @@ directions carry the traffic (section below).
 You add a standalone server by link (`vless://…`, `vmess://…`, `wg://…`),
 QR code or file. It has nothing to update: the entry is static.
 
-Links the app reads: `vless`, `vmess`, `trojan`, `ss`, `hysteria`/`hy`,
+Links the app reads: `vless`, `vmess`, `trojan`, `ss`,
 `hysteria2`/`hy2`, `tuic`, `anytls`, `ssh`, `masque`, `socks`/`socks5`,
 `proxy-http`/`proxy-https`, `naive+https`/`naive+quic`, `wireguard`/`wg`,
 `awg`/`amneziawg`, TrustTunnel `tt://` and Amnezia `vpn://`. WireGuard
-`.conf` files and sing-box or Xray JSON go in as text or a file. Service
+`.conf` files, OpenVPN `.ovpn` profiles and sing-box or Xray JSON go in as
+text or a file. Service
 lines such as `happ://routing/…` in a subscription are skipped. Other
 schemes are rejected with a note on the entry. A uTLS fingerprint like
 `hellochrome_120` is shortened to `chrome`; an unknown one becomes `chrome`
@@ -356,7 +358,7 @@ source and opens Source; the tag and the detour server stay as they are.
 
 The tabs of a server screen are **Node** (tag, detour, TLS and the other
 settings), a tab named after the protocol (**VLESS**, **WireGuard**,
-**OpenConnect**…) with the server's source, **JSON** and **Diagnostics**.
+**OpenConnect**, **OpenVPN**…) with the server's source, **JSON** and **Diagnostics**.
 On OpenConnect the protocol tab holds the connection form (server
 certificate and the rest) above the source text. Under **Pinned
 fingerprint**, **Fetch from server** connects to the server address, shows
@@ -380,8 +382,27 @@ in the browser, and after the sign-in the browser returns to the app. For a
 gateway type without browser sign-in the dialog reads
 `SSO for this gateway type is not supported yet`.
 
+An OpenVPN server is added from its `.ovpn` profile: pick the file, or paste
+the text of the profile. The other way is the **OpenVPN** tab of Add server:
+**Load .ovpn file…** fills the form from a profile, or fill it in yourself. If
+the profile asks for a login and password but does not hold them, the server is
+added with a warning; enter both on its **OpenVPN** tab. That tab holds the
+basic settings: address, login, certificates, control channel, encryption.
+Saving the form replaces the profile text with JSON. Not accepted: TAP
+profiles, a profile whose certificates or keys lie in separate files, a private
+key with a passphrase, PKCS#12, `scramble`, and servers that ask for a one-time
+code. The app names the reason. Scripts from a profile are never run.
+
+A profile with several `remote` lines gives one server. The lists and the
+server screen show the first address; the rest are in the **Backup servers**
+field, Advanced block of the form. The core goes through the addresses by itself
+when one does not answer.
+
+A subscription link may return an `.ovpn` profile instead of a list: the
+subscription then holds one server and updates as usual.
+
 The protocol tab of your own server and of a folder's server shows the
-text it came from: a link, a `.conf` or JSON. Comments in JSON — `//`,
+text it came from: a link, a `.conf`, an `.ovpn` profile or JSON. Comments in JSON — `//`,
 `/* */` and `#` to the end of the line — are kept with the text: your notes
 on a server stay on Source after pasting, saving and restoring a backup.
 If you paste a whole config, only its nodes (`outbounds`, `endpoints`) are
@@ -649,14 +670,18 @@ that server off, quotes the core's reply word for word and starts again. If
 several servers are bad, a banner on the main screen says how many, and the
 **Show** button lists them.
 
-This happens when you press **Start** in the app. If the core refuses the
-configuration at another moment, for example when the app restarts VPN after
-a subscription updated itself, or when VPN is turned on from the Quick
-Settings tile or an automation app, VPN turns off rather than staying on with
-no traffic. The notification gives the core's reply; open the app (a tap on
-the notification does it) and the same reason is shown at the top of the main
-screen. Press **Start**: the app switches off the server the core named, as
-described above.
+This works however VPN is started: with **Start** in the app, from the Quick
+Settings tile, when the phone boots, or from an automation app. With the app
+closed VPN stays in "Starting…" a little longer while the server is switched
+off, and the banner waits until you open the app. When a subscription updates
+itself, the app asks the core before restarting VPN, so a bad server does not
+interrupt it.
+
+If the core refuses the configuration for a reason other than a server, or
+switching servers off did not help within a minute, VPN turns off rather than
+staying on with no traffic. The notification gives the core's reply; open the
+app (a tap on the notification does it) and the same reason is shown at the
+top of the main screen.
 
 The same happens when the core does not come up in time — on a start, or on a
 restart after a settings or subscription change. The time allowed grows with
@@ -2089,8 +2114,8 @@ core. Traffic to these addresses goes without the VPN, and routing rules,
 DNS hijack and Statistics do not see it. Do not add networks you reach
 through a VPN server, the FakeIP pool (`198.18.0.0/15`) or the tunnel's own
 address: the app drops an entry that is not a CIDR or covers the tunnel
-address and warns about it in the build report. The list applies after a
-full VPN restart.
+address. Such an entry gets a warning sign under the field with the reason,
+and a line in the build report. The list applies after a full VPN restart.
 
 #### TLS Fragmentation splits the first hop's TLS handshake
 
@@ -2218,7 +2243,9 @@ the group.
 
 The **QUIC** card holds **MASQUE idle timeout**: a MASQUE tunnel that
 carried no traffic for this long closes and reconnects on next use. Options:
-Off (default), 2, 5, 15 and 30 minutes. A node's own idle timeout wins.
+Off (default), 2, 5, 15 and 30 minutes. It applies to all
+MASQUE nodes. With Off, the longest of the nodes' own idle timeouts is used; if a
+node has none, tunnels stay up.
 Where: VPN Settings → Core → QUIC.
 
 ### Mode selects the operating mode and tunnel options
@@ -2754,6 +2781,34 @@ network: `dns_shield` (default), `google_doh` or `cloudflare_dot`. Plain UDP
 servers go through the tunnel and do not fit there. If names resolve, check
 the ping itself:
 [Ping is a request through the node](#ping-is-a-request-through-the-node-not-a-tcp-check).
+
+**An OpenVPN profile is not accepted.**
+The app shows the reason; what to do depends on it:
+
+| Message | Cause | Action |
+|---|---|---|
+| `The profile refers to a separate file: …` | A certificate or key lies in a file next to the profile | Ask for a profile with the certificates inside, or fill in the **OpenVPN** tab of Add server and load each file with **From file…** |
+| `TAP profiles are not supported, only TUN` | The profile is for a TAP device | Ask the administrator for a TUN profile |
+| `The private key is protected by a passphrase` | The core cannot open such a key | Remove the passphrase: `openssl pkey -in client.key -out client-plain.key`, put the result into the `<key>` block |
+| `PKCS#12 keys are not supported` | The certificate and key are packed into one `.p12` or `.pfx` file | Unpack it with `openssl pkcs12 -nodes` and put the parts into the `<ca>`, `<cert>` and `<key>` blocks |
+| `The profile uses XOR obfuscation (scramble)` | The server expects masked packets, and the core cannot send them | Ask the provider for a profile without `scramble` |
+| `The profile asks for a one-time code` | The account has two-factor sign-in | Ask the administrator for a profile without a one-time code |
+| `This is a server profile, a client one is needed` | The server's settings file was taken | Take the client profile: it has the lines `client` and `remote` |
+| `The profile has more than one of tls-auth, tls-crypt and tls-crypt-v2` | The profile was put together from several | Leave the block the server uses, delete the rest |
+| `The profile is damaged: line …` | A block or a quote is not closed: the file was cut short | Copy or download the profile again |
+| `This file is not an OpenVPN profile.` | **Load .ovpn file…** was given another file | Pick the `.ovpn` file |
+
+**An OpenVPN server is added with the warning `The profile asks for a username and password`.**
+The profile does not hold them, and the server refuses the connection without
+them. Enter both on the server's **OpenVPN** tab. Many providers have a separate
+username and password for manual setup, different from the account ones. For a
+server from a subscription, first make your own copy with **Duplicate to
+servers**, enter them there and turn the copy on.
+
+**An OpenVPN server connects, but HTTPS pages stall.**
+The packets may be too large for the path. On the server's **OpenVPN** tab,
+Advanced block, set a lower **MTU** (576 to 1500; empty means the value from
+the server).
 
 **The VPN stops in the background on Xiaomi, Samsung, Oppo, Huawei and similar phones.**
 The manufacturer's firmware closes background apps on top of Android's battery
@@ -3307,6 +3362,44 @@ the port on which the node accepts relay connections from other Tailscale
 nodes. A Tailscale node with either port cannot stand at position 2 or
 further of a hop chain.
 
+### Devices shows how the phone is connected to each device
+
+The **Devices** list shows the path from the phone to each device of your
+Tailscale network: direct or through a relay. Where it is: long press on the
+Tailscale node → View details → Network → Devices. With the VPN off the tab
+says `Start VPN to see the network.`
+
+The path is the third line of a device:
+
+| Line | Meaning |
+|---|---|
+| Green bolt, `direct 1.2.3.4:41641` | Packets go straight between the devices over UDP, to the address shown. |
+| Orange cloud, `relay ams` | Packets go through a Tailscale relay server (DERP). The letters are the code of the region where this device's home relay is: `ams` is Amsterdam. |
+| `relay` | Packets go through a relay; the app does not know its region. |
+| `peer relay` | Packets go through another device of your Tailscale network. |
+| No line | The phone has sent nothing to this device: Tailscale opens the tunnel with the first packet. |
+| `last seen 33h ago` | The device is offline; the number is how long ago it was online. |
+
+`key expired` is added to the line when the device's key has expired.
+
+The exit in use in the **Exit node** block has the same path and the age of
+the last WireGuard handshake: `relay ams · handshake 5 min ago`.
+
+A tap on a device opens its page with the **Ping** button. Ping sends up to
+five requests and writes a line for each: `12 ms, direct, 1.2.3.4:41641`,
+`48 ms, relay ams`, or `No reply:` with the reason.
+
+The online dot of a device means that the control server sees it. Whether
+packets reach the device is what Ping shows. To talk to a device through a
+relay, the phone connects to that device's home relay. If the phone's network
+does not let it reach that relay, Ping answers `No reply:` and an exit through
+that device opens no sites, although the device is online. The check: the
+same Ping from another network.
+
+L×Box has no `tailscale status`, `tailscale netcheck` or `tailscale ping`
+commands: the Tailscale node runs inside the core, and no separate Tailscale
+program is installed. The Devices list and Ping give the same information.
+
 ---
 
 ## The server list filters, labels and copies servers as links
@@ -3544,7 +3637,7 @@ yet: connect to see the numbers.
 
 The L×Box tile in the shade (Quick Settings) turns the VPN on and off with the
 current configuration. Add the tile to the quick settings panel: shade → edit
-tiles (pencil). On the first tap the tile opens the app so that Android can
+tiles (pencil). A tap while VPN is starting cancels the start. On the first tap the tile opens the app so that Android can
 request the VPN permission.
 
 The app icon shortcut does the same: a long press on the icon shows

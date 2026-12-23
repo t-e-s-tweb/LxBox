@@ -6,6 +6,7 @@ import '../controllers/home_controller.dart';
 import '../controllers/subscription_controller.dart';
 import '../models/home_state.dart';
 import '../models/validation.dart';
+import '../services/ai_chat/chat_controller.dart';
 import '../services/background_update/background_update_bridge.dart';
 import '../services/source_update_notice.dart';
 import '../services/core_stop_notice.dart';
@@ -38,6 +39,7 @@ import 'subscriptions_screen.dart';
 import 'home/widgets/progress_banner.dart';
 import 'home/widgets/nodes_header.dart';
 import 'home/widgets/home_drawer.dart';
+import 'home/widgets/home_menu_button.dart';
 import 'home/widgets/home_controls.dart';
 import 'home/widgets/node_list.dart';
 import 'home/widgets/status_chip.dart';
@@ -374,6 +376,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
       // пришёл от native (connectedSince=null) → no-op; реальный показ
       // ловит _onControllerChange, когда придёт connected и сессия дорастёт.
       unawaited(_maybeShowNudge());
+      // 802 — разговор с прошлого запуска: вопросу чата могло прийти время.
+      unawaited(AiChatController.I.load());
       // §654 C — холодный старт тапом по «Sign-in required».
       unawaited(_controllerInit.then((_) {
         if (mounted) unawaited(_openConnectAuth.handleOpenRequest(context));
@@ -862,6 +866,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     _lifecycle = state;
     if (state == AppLifecycleState.resumed) {
       _controller.onAppResumed();
+      AiChatController.I.checkTimers(); // вопрос и оценка AI-чата
       // §654 C — тап по «Sign-in required» или челлендж, пришедший в фоне.
       unawaited(_openConnectAuth.handleOpenRequest(context));
       unawaited(_openTaildropRequest()); // §707
@@ -987,6 +992,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     if (a.action != 'route') return null;
     final segs = routeSegments(a);
     final tab = segs.length > 1 ? segs[1] : null;
+    final at = nudgeRouteTabIndex(segs.first, tab);
     switch (segs.first) {
       case 'servers':
         return SubscriptionsScreen(
@@ -998,11 +1004,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
         return RoutingScreen(
           subController: _subController,
           homeController: _controller,
-          initialTab: switch (tab) {
-            'presets' => RoutingTab.presets,
-            'dns' => RoutingTab.dns,
-            _ => RoutingTab.directions,
-          },
+          initialTab: RoutingTab.values[at],
         );
       case 'dns':
         // §655 — DNS стал вкладкой Routing; `route:dns` из уже
@@ -1016,24 +1018,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
         return SettingsScreen(
           subController: _subController,
           homeController: _controller,
+          initialTab: at,
         );
       case 'app-settings':
-        return AppSettingsScreen(
-          initialTab: switch (tab) {
-            'appearance' => 1,
-            'subscriptions' => 2,
-            'diagnostics' => 3,
-            'automation' => 4,
-            _ => 0,
-          },
-        );
+        return AppSettingsScreen(initialTab: at);
       case 'speedtest':
         return DiagnosticsScreen(
           homeController: _controller,
           initialTab: DiagnosticsTab.speedTest,
         );
       case 'diagnostics':
-        return DiagnosticsScreen(homeController: _controller);
+        return DiagnosticsScreen(
+          homeController: _controller,
+          initialTab: DiagnosticsTab.values[at],
+        );
       case 'stats':
         // Как пункт drawer: без поднятого туннеля данных нет — кнопку прячем.
         if (!_controller.state.tunnelUp) return null;
@@ -1041,11 +1039,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
           configRaw: _controller.state.activeConfigRaw,
           subController: _subController,
           homeController: _controller,
-          initialTab: switch (tab) {
-            'connections' => StatsTab.connections,
-            'live' => StatsTab.live,
-            _ => StatsTab.overview,
-          },
+          initialTab: StatsTab.values[at],
         );
       case 'config':
         return ConfigScreen(
@@ -1053,14 +1047,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
           subController: _subController,
         );
       case 'debug':
-        return DebugScreen(
-          initialTab: switch (tab) {
-            'crashes' => 1,
-            'oom' => 2,
-            'profiling' => 3,
-            _ => 0,
-          },
-        );
+        return DebugScreen(initialTab: at);
       case 'about':
         // `about/donate` — экран About с сразу открытым попапом способов
         // поддержки (донат — состояние экрана, а не отдельный экран).
@@ -1264,6 +1251,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
           // Задача 780 — в компактном режиме заголовок стоит в прокрутке под
           // полосой статус-бара (её даёт SafeArea тела).
           primary: !compact,
+          leading: const HomeMenuButton(),
           // l10n-exempt: brand name, идентичен во всех локалях
           title: const Text('L×Box'),
           // §417 — имя текущего workspace + попап Load / Save as.
@@ -1311,6 +1299,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
               controller: _controller,
               subController: _subController,
               autoUpdater: _autoUpdater,
+              buildRouteScreen: _buildNudgeScreen,
             ),
             body: SafeArea(
               top: compact,
