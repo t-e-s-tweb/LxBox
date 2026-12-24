@@ -1415,7 +1415,9 @@ class HomeController extends ChangeNotifier
     }
   }
 
-  Future<void> stop() async {
+  /// `true` — служба остановила туннель, ядро уже закрыто.
+  Future<bool> stop() async {
+    var ok = false;
     // Фича 478, ревью после v2.25.1 (M2): любой Stop — жест «туннель не
     // нужен», и идущий прогон страховки он гасит так же, как кнопка Start в
     // фазе тихого цикла. Иначе автомат доводил цикл до чистого `check` и
@@ -1428,7 +1430,7 @@ class HomeController extends ChangeNotifier
     AppLog.I.coreTeardown = true;
     _emit(_state.copyWith(busy: true, lastError: null));
     try {
-      final ok = await _stopInternal();
+      ok = await _stopInternal();
       if (!ok) {
         _emit(_state.copyWith(lastError: const ErrMsg(ErrKey.stopTimedOut)));
       }
@@ -1438,6 +1440,7 @@ class HomeController extends ChangeNotifier
     } finally {
       _emit(_state.copyWith(busy: false));
     }
+    return ok;
   }
 
   /// Можно ли сейчас триггерить in-place reload (cooldown-aware). UI bind'ит
@@ -1868,6 +1871,11 @@ class HomeController extends ChangeNotifier
   /// §311 — guard от параллельных захватов снапшота.
   bool _fetchingRunningConfig = false;
 
+  /// Захват, попрошенный новой сессией ядра, пока шёл прежний: без него снимок
+  /// оставался пустым до перезапуска приложения (возврат снапшота сразу после
+  /// пересоздания главного экрана).
+  ({String? stale})? _captureNext;
+
   /// §311 — пауза перед первым запросом снапшота после `reloadVpn`.
   /// `reloadVPN` шлёт broadcast и сразу возвращает управление; ядро в этот
   /// момент ещё STARTED со старым box'ом, поэтому мгновенный RPC отдал бы
@@ -1911,7 +1919,11 @@ class HomeController extends ChangeNotifier
   /// Шаги те же, что у groups-pull (SPEC015). Исчерпали попытки — остаёмся без
   /// снапшота: `activeModel` деградирует к saved-файлу (поведение до §311).
   Future<void> _captureRunningConfig({String? staleRaw}) async {
-    if (_disposed || _fetchingRunningConfig) return;
+    if (_disposed) return;
+    if (_fetchingRunningConfig) {
+      _captureNext = (stale: staleRaw);
+      return;
+    }
     if (!_state.tunnelUp) return;
     _fetchingRunningConfig = true;
     final epoch = _runningConfigEpoch;
@@ -1934,8 +1946,8 @@ class HomeController extends ChangeNotifier
         // §219 — dispose/ушли из connected за await → не эмитим.
         if (_disposed || !_state.tunnelUp) return;
         // §311 — сессия ядра сменилась за время RPC (reload/реконнект): ответ
-        // от СТАРОГО box'а, коммитить нельзя. Свой захват уже запущен новой
-        // сессией — эта петля просто уходит.
+        // от СТАРОГО box'а, коммитить нельзя. Захват новой сессии ждёт конца
+        // этой петли ([_captureNext]).
         if (epoch != _runningConfigEpoch) {
           _addDebug(DebugSource.app,
               '[cc] running config dropped (epoch $epoch → $_runningConfigEpoch)');
@@ -1987,6 +1999,11 @@ class HomeController extends ChangeNotifier
       }
     } finally {
       _fetchingRunningConfig = false;
+      final next = _captureNext;
+      _captureNext = null;
+      if (next != null && epoch != _runningConfigEpoch) {
+        unawaited(_captureRunningConfig(staleRaw: next.stale));
+      }
     }
   }
 

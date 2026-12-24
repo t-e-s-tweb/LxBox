@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/ai_chat/chat_store.dart';
+import '../../services/ai_chat/own_model.dart';
 import '../../services/l10n/locale_controller.dart';
 
 /// Значки, общие для верхней панели чата и его настроек.
@@ -12,6 +13,10 @@ String aiLevelLabel(AiLevel l) => switch (l) {
       AiLevel.medium => getLocalText.s("Medium"),
       AiLevel.high => getLocalText.s("High"),
     };
+
+/// Сила своей модели, какая действует: в выбранной группе может быть пусто.
+String aiOwnLevelLabel(AiOwnModel own) =>
+    aiLevelLabel(own.provider.nearest(own.level));
 
 /// Уровень ума шахматной фигурой: пешка, конь, ферзь.
 class AiLevelIcon extends StatelessWidget {
@@ -40,6 +45,36 @@ class AiOwnModelIcon extends StatelessWidget {
         size: const Size.square(24),
         painter: _LetterPainter(IconTheme.of(context).color ??
             Theme.of(context).colorScheme.onSurfaceVariant),
+      );
+}
+
+/// Сила своей модели: та же фигура, что у промокода, и маленькая G в углу —
+/// отвечает своя. Место в кнопке не меняется.
+class AiOwnLevelIcon extends StatelessWidget {
+  const AiOwnLevelIcon(this.own, {super.key});
+
+  final AiOwnModel own;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AiLevelIcon(own.provider.nearest(own.level)),
+          const _OwnMark(),
+        ],
+      );
+}
+
+class _OwnMark extends StatelessWidget {
+  const _OwnMark();
+
+  @override
+  Widget build(BuildContext context) => const Positioned(
+        right: -6,
+        bottom: -2,
+        width: 12,
+        height: 12,
+        child: AiOwnModelIcon(),
       );
 }
 

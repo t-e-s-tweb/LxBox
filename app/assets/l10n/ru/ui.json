@@ -8822,12 +8822,6 @@
   "Changes": {
     "value": "Изменения"
   },
-  "Changes that delete data": {
-    "value": "Изменения с удалением данных"
-  },
-  "Changes that need attention": {
-    "value": "Изменения, требующие внимания"
-  },
   "Checks": {
     "value": "Проверки"
   },
@@ -8840,8 +8834,8 @@
   "Decline": {
     "value": "Отклонить"
   },
-  "Describe a problem or what you want to set up. The assistant reads the app settings and logs and makes the changes itself. Keys, passwords and subscription links are cut out of the settings. What it does without asking is set in the chat settings.": {
-    "value": "Опишите проблему или что хотите настроить. AI-помощь сама читает настройки и журнал приложения и вносит изменения. Ключи, пароли и ссылки подписок из настроек вырезаются. Что она делает без вопросов, задаётся в настройках чата."
+  "Describe a problem or what you want to set up. The assistant reads the app settings and logs and makes the changes itself. Keys, passwords and the secret part of subscription links are cut out of the settings. What it does without asking is set in the chat settings.": {
+    "value": "Опишите проблему или что хотите настроить. AI-помощь сама читает настройки и журнал приложения и вносит изменения. Ключи, пароли и секретная часть ссылок на подписки из настроек вырезаются. Что она делает без вопросов, задаётся в настройках чата."
   },
   "Device": {
     "value": "Устройство"
@@ -8924,14 +8918,14 @@
   "Sent: %s": {
     "value": "Отправлено: %s"
   },
-  "Servers with addresses, rules, subscriptions. Keys, passwords and subscription links are cut out.": {
-    "value": "Серверы с адресами, правила, подписки. Ключи, пароли и ссылки подписок вырезаны."
+  "Servers with addresses, rules, subscriptions. Keys, passwords and the secret part of subscription links are cut out.": {
+    "value": "Серверы с адресами, правила, подписки. Ключи, пароли и секретная часть ссылок на подписки вырезаются."
   },
   "Servers, rules, Directions, DNS, settings and VPN restart.": {
     "value": "Серверы, правила, направления, DNS, настройки и перезапуск VPN."
   },
-  "Servers, rules, subscriptions. Keys, passwords and subscription links are cut out.": {
-    "value": "Серверы, правила, подписки. Ключи, пароли и ссылки подписок вырезаны."
+  "Servers, rules, subscriptions. Keys, passwords and the secret part of subscription links are cut out.": {
+    "value": "Серверы, правила, подписки. Ключи, пароли и секретная часть ссылок на подписки вырезаются."
   },
   "The answer and your question will be sent to the L×Box developer.": {
     "value": "Ответ и ваш вопрос уйдут разработчику L×Box."
@@ -8942,8 +8936,8 @@
   "The assistant did not answer. Your message is not lost.": {
     "value": "AI-помощь не ответила. Сообщение не потеряно."
   },
-  "The assistant does everything below without asking. It still asks before deleting data or sending a key to a new address.": {
-    "value": "AI-помощь делает всё перечисленное ниже без вопросов. Перед удалением данных и отправкой ключа на новый адрес она всё же спросит."
+  "The assistant does everything below without asking. It still asks before deleting data.": {
+    "value": "AI-помощь делает всё перечисленное ниже без вопросов. Перед удалением данных она всё же спросит."
   },
   "The assistant does what is on below without asking. It asks in the chat about the rest.": {
     "value": "Включённое ниже AI-помощь делает без вопросов. Об остальном спрашивает в чате."
@@ -8964,7 +8958,7 @@
     "value": "Жалоба не отправлена. Попробуйте позже."
   },
   "This cannot be undone.": {
-    "value": "Это нельзя отменить."
+    "value": "Вернуть будет нельзя."
   },
   "This code does not exist. Check the letters and numbers.": {
     "value": "Такого кода нет. Проверьте буквы и цифры."
@@ -9179,14 +9173,239 @@
   "Your Google API key, no promo code.": {
     "value": "Ваш API-ключ Google, промокод не нужен."
   },
+  "open the settings of your model": {
+    "value": "открыть настройки своей модели"
+  },
+  "Lines shown: %1$s of %2$s": {
+    "value": "Показано строк: %1$s из %2$s"
+  },
+  "The answer was not saved.": {
+    "value": "Ответ не сохранён."
+  },
+  "No answer yet.": {
+    "value": "Ответа ещё нет."
+  },
+  "Not run: the step before it failed.": {
+    "value": "Не выполнено: предыдущий шаг завершился ошибкой."
+  },
+  "Not run.": {
+    "value": "Не выполнено."
+  },
+  "Copy all": {
+    "value": "Копировать целиком"
+  },
+  "Request body": {
+    "value": "Тело запроса"
+  },
+  "%1$s, key %2$s": {
+    "value": "%1$s, ключ %2$s"
+  },
+  "You can bring it back with “Undo all”.": {
+    "value": "Вернуть можно кнопкой «Откатить всё»."
+  },
+  "The changes stopped on an error. The app turned the VPN back on.": {
+    "value": "Изменения остановились на ошибке. Приложение снова включило VPN."
+  },
+  "The VPN did not turn back on: %s": {
+    "value": "VPN не включился снова: %s"
+  },
+  "A deletion comes next, it will be asked about separately.": {
+    "value": "Потом — удаление, о нём спросим отдельно."
+  },
+  "A change that needs attention comes next, it will be asked about separately.": {
+    "value": "Потом — изменение, которое требует внимания, о нём спросим отдельно."
+  },
+  "Then %d more to do.": {
+    "value": {
+      "one": "Потом — ещё %d действие.",
+      "few": "Потом — ещё %d действия.",
+      "many": "Потом — ещё %d действий.",
+      "other": "Потом — ещё %d действия."
+    }
+  },
+  "Send keys to new addresses": {
+    "value": "Отправлять ключ на новый адрес"
+  },
+  "The key of a server or a subscription, where it is not used yet.": {
+    "value": "Ключ сервера или подписки, который там ещё не используется."
+  },
+  "%s model": {
+    "value": "Модель %s"
+  },
+  "%s s": {
+    "value": "%s с"
+  },
+  "%s: answers": {
+    "value": "%s: отвечает"
+  },
+  "%s: checking…": {
+    "value": "%s: проверяю…"
+  },
+  "%s: could not be checked": {
+    "value": "%s: проверить не удалось"
+  },
+  "%s: no connection": {
+    "value": "%s: нет связи"
+  },
+  "%s: not checked, no connection to the L×Box server": {
+    "value": "%s: не проверена, нет связи с сервером L×Box"
+  },
+  "%s: refused": {
+    "value": "%s: отказ"
+  },
+  "A routing rule blocks %s.": {
+    "value": "Правило маршрутизации блокирует %s."
+  },
+  "A routing rule sends it past the VPN: choose a Direction in it.": {
+    "value": "Правило маршрутизации ведёт мимо VPN: выберите в нём направление."
+  },
+  "Change the routing rule.": {
+    "value": "Измените правило маршрутизации."
+  },
+  "Check connection": {
+    "value": "Проверить связь"
+  },
+  "Choose another server in the Direction %s.": {
+    "value": "Выберите другой сервер в направлении %s."
+  },
+  "Choose another server.": {
+    "value": "Выберите другой сервер."
+  },
+  "Delete the key": {
+    "value": "Удалить ключ"
+  },
+  "Delete the key?": {
+    "value": "Удалить ключ?"
+  },
+  "It cannot perform actions.": {
+    "value": "Действий выполнять она не сможет."
+  },
+  "L×Box server: checking…": {
+    "value": "Сервер L×Box: проверяю…"
+  },
+  "L×Box server: connected": {
+    "value": "Сервер L×Box: есть связь"
+  },
+  "L×Box server: connected by the backup address": {
+    "value": "Сервер L×Box: есть связь через запасной адрес"
+  },
+  "L×Box server: no connection": {
+    "value": "Сервер L×Box: нет связи"
+  },
+  "No connection to %1$s through “%2$s” (Direction %3$s). Choose another server.": {
+    "value": "Нет связи с %1$s через «%2$s» (направление %3$s). Выберите другой сервер."
+  },
+  "No connection to %1$s through “%2$s”. Choose another server.": {
+    "value": "Нет связи с %1$s через «%2$s». Выберите другой сервер."
+  },
+  "No connection to %s directly, without the VPN. A routing rule says so: choose a Direction in it.": {
+    "value": "Нет связи с %s напрямую, без VPN. Так велит правило маршрутизации: выберите в нём направление."
+  },
+  "No connection to %s directly, without the VPN. The VPN does not carry L×Box now: check the VPN mode and the app list.": {
+    "value": "Нет связи с %s напрямую, без VPN. Сейчас VPN не пропускает через себя L×Box: проверьте режим VPN и список приложений."
+  },
+  "No connection to %s through the VPN. Choose another server.": {
+    "value": "Нет связи с %s через VPN. Выберите другой сервер."
+  },
+  "No connection to %s.": {
+    "value": "Нет связи с %s."
+  },
+  "No connection to %s. Try turning on the VPN.": {
+    "value": "Нет связи с %s. Попробуйте включить VPN."
+  },
+  "Open %s": {
+    "value": "Открыть %s"
+  },
+  "Open VPN settings": {
+    "value": "Открыть настройки VPN"
+  },
+  "Open rules": {
+    "value": "Открыть правила"
+  },
+  "The VPN does not carry L×Box now: check the VPN mode and the app list.": {
+    "value": "Сейчас VPN не пропускает через себя L×Box: проверьте режим VPN и список приложений."
+  },
+  "The chat will go on with the promo code, the conversation stays.": {
+    "value": "Чат продолжит работать на промокоде, разговор останется."
+  },
+  "Try turning on the VPN.": {
+    "value": "Попробуйте включить VPN."
+  },
+  "Without the key the AI chat turns off and the conversation is erased from this device. On the server the conversation is kept for up to 30 days.": {
+    "value": "Без ключа AI-чат выключится, а разговор сотрётся с этого устройства. На сервере разговор хранится до 30 дней."
+  },
+  "blocked by a rule": {
+    "value": "заблокировано правилом"
+  },
+  "past the VPN": {
+    "value": "мимо VPN"
+  },
+  "path unknown": {
+    "value": "путь неизвестен"
+  },
+  "without VPN": {
+    "value": "без VPN"
+  },
+  "%sM tokens": {
+    "value": "%s млн токенов"
+  },
+  "%sK tokens": {
+    "value": "%s тыс. токенов"
+  },
+  "Today: %s": {
+    "value": "Сегодня: %s"
+  },
+  "Model usage": {
+    "value": "Расход модели"
+  },
+  "This conversation": {
+    "value": "Этот разговор"
+  },
+  "Today": {
+    "value": "Сегодня"
+  },
+  "Today by model": {
+    "value": "Сегодня по моделям"
+  },
+  "Only this chat is counted here. The numbers in your %s account may differ.": {
+    "value": "Здесь только этот чат. В кабинете %s цифры могут отличаться."
+  },
+  "1 request": {
+    "value": "1 запрос"
+  },
+  "%d requests": {
+    "value": {
+      "one": "%d запрос",
+      "few": "%d запроса",
+      "many": "%d запросов",
+      "other": "%d запроса"
+    }
+  },
+  "%d tokens": {
+    "value": {
+      "one": "%d токен",
+      "few": "%d токена",
+      "many": "%d токенов",
+      "other": "%d токена"
+    }
+  },
+  "Deletion": {
+    "value": "Удаление"
+  },
+  "Needs attention": {
+    "value": "Требует внимания"
+  },
+  "It brings back what was deleted too.": {
+    "value": "Вернёт и удалённое."
+  },
+  "It brings back everything except what cannot be brought back.": {
+    "value": "Вернёт всё, кроме того, что вернуть нельзя."
+  },
   "Own model": {
     "value": "Своя модель"
   },
   "Provider": {
     "value": "Поставщик"
-  },
-  "Model": {
-    "value": "Модель"
   },
   "API key": {
     "value": "API-ключ"
@@ -9205,9 +9424,6 @@
   },
   "The model could not be checked. Try again later.": {
     "value": "Не удалось проверить модель. Попробуйте позже."
-  },
-  "The model answers but cannot perform actions. Choose another model.": {
-    "value": "Модель отвечает, но действий выполнять не сможет. Выберите другую."
   },
   "You can try again now.": {
     "value": "Можно повторить."
@@ -9236,23 +9452,14 @@
   "The conversation is removed from this device. On the server the conversation and the assistant's short notes about it are kept for up to 30 days. You will be able to turn usage statistics off in App Settings.": {
     "value": "Разговор удалится с этого устройства. На сервере разговор и краткие заметки AI-помощи о нём хранятся до 30 дней. Статистику потом можно выключить в настройках приложения."
   },
-  "Choose another model": {
-    "value": "Выбрать другую модель"
-  },
   "You do not need to set up payment (Set up billing).": {
     "value": "Оплату (Set up billing) подключать не нужно."
   },
   "Your limits at %s": {
     "value": "Ваши лимиты в %s"
   },
-  "Check model": {
-    "value": "Проверить"
-  },
-  "Tap “Check model”.": {
-    "value": "Нажмите «Проверить»."
-  },
-  "The model answers. Tap “Connect”.": {
-    "value": "Модель отвечает. Нажмите «Подключить»."
+  "Tap “Check connection”.": {
+    "value": "Нажмите «Проверить связь»."
   },
   "Use the promo code": {
     "value": "Перейти на промокод"

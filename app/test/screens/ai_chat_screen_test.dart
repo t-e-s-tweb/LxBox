@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart' hide Router;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +21,7 @@ import 'package:lxbox/services/ai_chat/batch_runner.dart';
 import 'package:lxbox/services/ai_chat/chat_client.dart';
 import 'package:lxbox/services/ai_chat/chat_controller.dart';
 import 'package:lxbox/services/ai_chat/chat_store.dart';
+import 'package:lxbox/services/ai_chat/own_model.dart';
 import 'package:lxbox/services/ai_chat/secret_labels.dart';
 import 'package:lxbox/services/ai_chat/step_guard.dart';
 import 'package:lxbox/services/debug/debug_registry.dart';
@@ -51,7 +54,48 @@ class _NoSnapshots extends AiStepSystem {
   Future<String> fingerprint() async => '';
 }
 
+WidgetTester? tester0;
+
 void main() {
+  /// Стрелка стоит сразу за последним словом текста, на его строке.
+  void arrowAfter(WidgetTester tester, Finder text) {
+    final box = tester.renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)).first);
+    final end = box.text.toPlainText().indexOf('\u2060');
+    final word = box
+        .getBoxesForSelection(
+            TextSelection(baseOffset: end - 3, extentOffset: end))
+        .last
+        .toRect()
+        .shift(box.localToGlobal(Offset.zero));
+    final arrow = tester.getRect(find.descendant(
+        of: text,
+        matching: find.byWidgetPredicate((w) =>
+            w is Icon &&
+            (w.icon == Icons.expand_more || w.icon == Icons.expand_less))));
+    expect(arrow.left - word.right, inInclusiveRange(0, 6));
+    expect((arrow.center.dy - word.center.dy).abs(), lessThan(5));
+  }
+
+  setUp(() {
+    final g = kAiProviders.first;
+    aiProviders = [
+      AiProvider(
+          id: g.id,
+          name: g.name,
+          baseUrl: g.baseUrl,
+          groups: const {
+            AiLevel.high: ['big'],
+            AiLevel.medium: ['mid'],
+            AiLevel.low: ['lite-1', 'lite-2'],
+          },
+          keyPage: g.keyPage,
+          limitsPage: g.limitsPage,
+          keySteps: g.keySteps),
+    ];
+  });
+  tearDown(() => aiProviders = kAiProviders);
+
   late List<Map<String, Object?>> replies;
   late AiChatController chat;
   late Directory dir;
@@ -59,7 +103,8 @@ void main() {
 
   setUpAll(loadTestRegistry);
 
-  Future<void> start(WidgetTester tester, {AiPermissions? permissions}) async {
+  Future<void> start(WidgetTester tester,
+      {AiPermissions? permissions, AiOwnModel? own, String? code}) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
@@ -69,7 +114,8 @@ void main() {
       final store = AiChatStore(dir);
       if (permissions != null) {
         await store.write(AiChatDeviceState(
-            token: 't' * 43, active: true, permissions: permissions));
+            token: 't' * 43, active: true, permissions: permissions,
+            own: own, code: code, ownOnly: own != null && code == null));
       }
       replies = [];
       DebugRegistry.I.home = HomeController();
@@ -93,7 +139,10 @@ void main() {
           router: Router()
             ..mount('/state', (_, _) async => const JsonResponse({}))
             ..mount('/subs', (_, _) async => JsonResponse(subs))
-            ..mount('/rules', (_, _) async => const JsonResponse({})),
+            ..mount('/rules', (_, _) async => const JsonResponse({}))
+            ..mount('/directions', (_, _) async => const JsonResponse({}))
+            ..mount('/workspaces', (_, _) async => const JsonResponse({}))
+            ..mount('/action', (_, _) async => const JsonResponse({})),
         ),
       );
       await chat.open();
@@ -189,21 +238,25 @@ void main() {
       await settle();
     }
 
-    await tap('Check model');
+    expect(find.text('Delete the key'), findsNothing);
+    await tap('Check connection');
+    expect(find.textContaining('L×Box server: connected · '), findsOneWidget);
     expect(find.textContaining('cannot perform actions'), findsOneWidget);
-    await tap('Check model');
-    expect(find.text('The model answers. Tap “Connect”.'), findsOneWidget);
+    await tap('Check connection');
+    expect(find.textContaining('cannot perform actions'), findsNothing);
+    expect(find.textContaining('Google model: answers'), findsOneWidget);
     await tap('Connect');
     expect([chat.active, chat.hasPromo, chat.ownModel!.key],
         [true, false, 'AIza-12345678']);
 
-    // Вместо фигуры — буква со списком моделей; строки лимита нет.
-    expect(find.byType(AiLevelIcon), findsNothing);
+    // Фигура с буквой, по нажатию — список; строки лимита нет.
+    expect(chat.ownModel!.level, AiLevel.low);
+    expect(find.byType(AiOwnLevelIcon), findsOneWidget);
     expect(find.textContaining('Limit used'), findsNothing);
-    await tester.tap(find.byType(AiOwnModelIcon));
+    await tester.tap(find.byType(AiOwnLevelIcon));
     await tester.pumpAndSettle();
-    await tap('gemini-3.1-flash-lite');
-    expect(chat.ownModel!.model, 'gemini-3.1-flash-lite');
+    await tap('Medium');
+    expect(chat.ownModel!.level, AiLevel.medium);
 
     replies = [
       {
@@ -220,14 +273,12 @@ void main() {
     expect(find.textContaining('You can try again in 5'), findsOneWidget);
     expect(find.text('Your limits at Google'), findsOneWidget);
     expect(find.text('Use the promo code'), findsNothing);
-    // Выбрал другую — вопрос уходит ей.
+    expect(find.text('Choose another model'), findsNothing);
     replies = [
       {'error': {'code': 'own_model_key', 'message': 'Key'}},
     ];
-    await tap('Choose another model');
-    await tap('gemini-3.5-flash-lite');
+    await tap('Try again');
     expect(find.text('Key'), findsOneWidget);
-    expect(find.text('Choose another model'), findsNothing);
     // Промокод: обычный режим и тот же вопрос.
     await tap('Enter promo code');
     expect(find.text('Share anonymous usage statistics'), findsNothing);
@@ -247,11 +298,455 @@ void main() {
     // В настройках оба способа, выбор — переключателем.
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('Google, gemini-3.5-flash-lite'), findsOneWidget);
+    expect(find.text('Google, Medium'), findsOneWidget);
     await tap('Own model');
     expect(chat.ownOn, isTrue);
     await tap('Promo code');
     expect(chat.ownOn, isFalse);
+  });
+
+  testWidgets('своя модель: введённое сохраняется само, до Connect — черновиком',
+      (tester) async {
+    await start(tester,
+        permissions: const AiPermissions(),
+        own: AiOwnModel(
+            provider: aiProviders.first,
+            key: 'AIza-12345678',
+            level: AiLevel.low));
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await act(tester,
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    final screen = find.text('How to get a Google key');
+    Future<void> open() async {
+      await tester.longPress(find.byType(AiOwnLevelIcon));
+      await tester.pumpAndSettle();
+      expect(screen, findsOneWidget);
+    }
+
+    Future<void> pick(String model) async {
+      await tester.ensureVisible(find.text(model).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(model).last);
+      await settle();
+    }
+
+    /// Что лежит на диске. Каждый шаг записи ждёт кадра теста.
+    Future<void> expectSaved(List<String> want) async {
+      var got = const <String>[];
+      for (var i = 0; i < 30 && got.join() != want.join(); i++) {
+        await act(tester, () async {
+          final own = (await AiChatStore(dir).read()).own!;
+          got = [own.level.name, own.key];
+        });
+      }
+      expect(got, want);
+    }
+
+    // Короткое нажатие — список, долгое — экран; TalkBack называет оба.
+    final g = tester
+        .getSemantics(find.ancestor(
+            of: find.byType(AiOwnLevelIcon),
+            matching: find.byType(MergeSemantics)).first)
+        .getSemanticsData();
+    expect(g.tooltip, 'Intelligence: Low, Own model');
+    expect([for (final a in [SemanticsAction.tap, SemanticsAction.longPress]) g.hasAction(a)],
+        [true, true]);
+    expect([
+      for (final id in g.customSemanticsActionIds ?? const <int>[])
+        CustomSemanticsAction.getAction(id)?.hint,
+    ], ['open the settings of your model']);
+    expect(find.byTooltip('Intelligence: Low, Own model'), findsOneWidget);
+    await tester.tap(find.byType(AiOwnLevelIcon));
+    await tester.pumpAndSettle();
+    expect(screen, findsNothing);
+    // Те же названия и порядок, что у промокода; под ними — модели группы.
+    final rows = [
+      for (final l in ['Low', 'Medium', 'High'])
+        tester.getTopLeft(find.text(l)).dy,
+    ];
+    expect(rows, [...rows]..sort());
+    expect(find.text('lite-1\nlite-2'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 100));
+    await tester.pumpAndSettle();
+
+    Future<void> leave() async {
+      await tester.pageBack();
+      await settle();
+      expect(screen, findsNothing);
+    }
+
+    final field = find.byType(TextField);
+
+    // Сменил модель и вышел назад.
+    await open();
+    await pick('Medium');
+    await expectSaved(['medium', 'AIza-12345678']);
+    await leave();
+    expect(chat.ownModel!.level, AiLevel.medium);
+
+    // Ключ: на каждую букву не сохраняется, при выходе — да.
+    await open();
+    await tester.enterText(field.last, 'AIza-second');
+    await settle();
+    expect(chat.ownModel!.key, 'AIza-12345678');
+    await leave();
+    await expectSaved(['medium', 'AIza-second']);
+
+    // «Готово» на клавиатуре.
+    await open();
+    await tester.enterText(field.last, ' AIza-\nthird ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await expectSaved(['medium', 'AIza-third']);
+    // Приложение свернули.
+    await tester.enterText(field.last, 'AIza-fourth');
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await expectSaved(['medium', 'AIza-fourth']);
+
+    // Пустое поле прежний ключ не стирает и видно его снова.
+    await tester.enterText(field.last, '');
+    await tester.pump();
+    await leave();
+    await expectSaved(['medium', 'AIza-fourth']);
+    await open();
+    expect(tester.widget<TextField>(field.last).controller!.text, 'AIza-fourth');
+
+    // «Проверить» сохраняет и проверяет введённое; негодный ключ не держит.
+    replies = [
+      {'error': {'code': 'own_model_key', 'message': 'Bad key'}},
+    ];
+    await tester.enterText(field.last, 'AIza-bad');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Check connection'));
+    await tester.pumpAndSettle();
+    await act(tester, () => tester.tap(find.text('Check connection')));
+    await settle();
+    expect(find.text('Bad key'), findsOneWidget);
+    await expectSaved(['medium', 'AIza-bad']);
+    expect(chat.ownOn, isTrue);
+    expect(find.text('Connect'), findsNothing);
+
+    // «Удалить ключ» без промокода: чат выключается, об этом сказано.
+    Future<void> tap(String text) async {
+      await tester.ensureVisible(find.text(text).last);
+      await tester.pumpAndSettle();
+      await act(tester, () => tester.tap(find.text(text).last));
+      await settle();
+    }
+
+    await tap('Delete the key');
+    expect(find.textContaining('Without the key the AI chat turns off'),
+        findsOneWidget);
+    await tap('Cancel');
+    expect(chat.ownModel, isNotNull);
+    replies = [{'ok': true}];
+    await tap('Delete the key');
+    await tap('Delete');
+    expect([chat.active, chat.ownModel, chat.ownDraft], [false, null, null]);
+    expect(find.text('Connect your own model'), findsOneWidget);
+    final left = (await tester.runAsync(() => AiChatStore(dir).read()))!;
+    expect([left.own, left.ownDraft], [null, null]);
+  });
+
+  testWidgets('удалить ключ при промокоде: чат идёт на нём, разговор цел; '
+      '«Проверить связь» — одна строка', (tester) async {
+    await start(tester,
+        permissions: const AiPermissions(),
+        own: AiOwnModel(
+            provider: aiProviders.first,
+            key: 'AIza-12345678',
+            level: AiLevel.low),
+        code: 'AB2C-3D4E-5FGH');
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await act(tester, () => tester.tap(f));
+      for (var i = 0; i < 4; i++) {
+        await act(tester,
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    replies = [
+      {'items': [{'type': 'text', 'text': 'Hello'}], 'done': true},
+    ];
+    await act(tester, () => chat.send('hi'));
+    // Расход — строкой, нажатие открывает подробности.
+    await tester.tap(find.textContaining('Today: '));
+    await tester.pumpAndSettle();
+    expect(find.text('Model usage'), findsOneWidget);
+    expect(find.text('This conversation'), findsOneWidget);
+    expect(find.text('Your limits at Google'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byType(AiOwnLevelIcon));
+    await tester.pumpAndSettle();
+    await tap(find.text('Delete the key'));
+    expect(find.textContaining('go on with the promo code'), findsOneWidget);
+    await tap(find.text('Delete'));
+    expect([chat.active, chat.hasPromo, chat.ownModel, chat.ownOn],
+        [true, true, null, false]);
+    // Снова на экране чата, разговор на месте.
+    expect(find.textContaining('Hello', findRichText: true), findsWidgets);
+    await tap(find.byIcon(Icons.settings_outlined));
+    await tap(find.text('Check connection'));
+    expect(find.textContaining('L×Box server: connected · '), findsOneWidget);
+    expect(find.textContaining('Google model'), findsNothing);
+  });
+
+  testWidgets('своя модель до Connect: введённое — черновик', (tester) async {
+    await start(tester);
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await act(tester,
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<TextField> open() async {
+      await tester.tap(find.text('Connect your own model'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      return tester.widget<TextField>(find.byType(TextField));
+    }
+
+    await open();
+    await tester.enterText(find.byType(TextField), 'AIza-draft');
+    await tester.pump();
+    await tester.pageBack();
+    await settle();
+    // Чат этим не включился.
+    expect([chat.active, chat.ownModel, chat.ownOn, chat.ownDraft?.key],
+        [false, null, false, 'AIza-draft']);
+    late AiChatDeviceState disk;
+    for (var i = 0; i < 20; i++) {
+      await act(tester, () async => disk = await AiChatStore(dir).read());
+      if (disk.ownDraft != null) break;
+    }
+    expect([disk.ownDraft?.key, disk.own], ['AIza-draft', null]);
+    expect((await open()).controller!.text, 'AIza-draft');
+    // Черновик стирается полем: другого места для этого нет.
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    await tester.pageBack();
+    await settle();
+    expect(chat.ownDraft?.key, '');
+    expect((await open()).controller!.text, '');
+  });
+
+  testWidgets('шаг раскрывается: ответ, ошибка, длинный ответ, после '
+      'перезапуска; ключа нет ни на экране, ни в скопированном', (tester) async {
+    await start(tester, permissions: const AiPermissions());
+    const secret = '11111111-2222-4333-8444-555555555555';
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') {
+        copied.add('${(c.arguments as Map)['text']}');
+      }
+      return null;
+    });
+    subs = {
+      'kind': 'server',
+      'name': 'Spain',
+      'raw': 'vless://$secret@es.example.com:443#Spain',
+    };
+    Map<String, Object?> reads(String id, List<Object?> calls) => {
+          'items': [
+            {'type': 'run', 'id': id, 'calls': calls},
+          ],
+          'done': false,
+        };
+    const done = {
+      'items': [{'type': 'text', 'text': 'Done'}],
+      'done': true,
+    };
+    replies = [
+      reads('b1', [
+        {'label': 'Read servers', 'method': 'GET', 'api': '/subs'},
+        {'label': 'Read nothing', 'method': 'GET', 'api': '/none'},
+      ]),
+      done,
+    ];
+    await act(tester, () => chat.send('look'));
+
+    Finder line(String text) => find.textContaining('$text · ');
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pump();
+      await act(tester, () => tester.tap(f));
+      for (var i = 0; i < 10; i++) {
+        await act(tester,
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+    }
+
+    String shown() => [
+          for (final t in tester.widgetList<SelectableText>(
+              find.byType(SelectableText)))
+            t.data ?? '',
+        ].join('\n');
+
+    // Свёрнута: кнопка на всю ширину, не ниже 36 dp, стрелка сразу за кодом.
+    expect(find.text('GET /subs'), findsNothing);
+    final box = find.ancestor(
+        of: line('Read servers'), matching: find.byType(InkWell)).first;
+    expect(tester.getSize(box).height, inInclusiveRange(36, 40));
+    expect(tester.getSize(box).width, greaterThan(300));
+    arrowAfter(tester, line('Read servers'));
+    final semantics = find.ancestor(
+        of: line('Read servers'), matching: find.byType(MergeSemantics)).first;
+    expect(tester.getSemantics(semantics),
+        isSemantics(isButton: true, hasExpandedState: true, isExpanded: false));
+
+    await tap(line('Read servers'));
+    expect(tester.getSemantics(semantics),
+        isSemantics(isButton: true, hasExpandedState: true, isExpanded: true));
+    expect(find.text('GET /subs'), findsOneWidget);
+    expect(find.text('Answer · 200'), findsOneWidget);
+    expect(shown(), contains('vless://[key: Spain]@es.example.com:443'));
+    expect(shown(), isNot(contains(secret)));
+    await tap(find.text('Copy'));
+    expect(copied.last, contains('"name": "Spain"'));
+    expect(copied.last, isNot(contains(secret)));
+    await tap(line('Read servers'));
+    expect(find.text('GET /subs'), findsNothing);
+
+    await tap(line('Read nothing'));
+    expect(find.text('Answer · 404'), findsOneWidget);
+    expect(shown(), contains('"error"'));
+    await tap(line('Read nothing'));
+
+    // Длинный ответ: начало на экране, целиком — в буфере.
+    subs = {
+      'list': [for (var i = 0; i < 9000; i++) 'item-$i'],
+    };
+    replies = [
+      reads('b2', [
+        {'label': 'Read all', 'method': 'GET', 'api': '/subs'},
+      ]),
+      done,
+    ];
+    await act(tester, () => chat.send('all'));
+    await tap(line('Read all'));
+    expect(find.text('Lines shown: 20 of 9004'), findsOneWidget);
+    expect(shown(), isNot(contains('item-100"')));
+    await tap(find.text('Copy all'));
+    expect(copied.last, contains('item-8999'));
+
+    // Перезапуск: ответы читаются с диска.
+    int files() => dir
+        .listSync(recursive: true)
+        .where((f) => f.path.endsWith('.gz'))
+        .length;
+    for (var i = 0; i < 50 && files() < 2; i++) {
+      await act(tester,
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+    }
+    expect(files(), 2);
+    await tester.pumpWidget(const SizedBox());
+    final again = (await tester.runAsync(() async {
+      final c = AiChatController(
+          client: AiChatClient(
+              client: () => MockClient((_) async => http.Response('', 404))),
+          store: () async => AiChatStore(dir),
+          system: _NoSnapshots(),
+          turnStatisticsOn: () async {});
+      await c.open();
+      return c;
+    }))!;
+    addTearDown(again.dispose);
+    final runs = again.entries.whereType<AiRunEntry>().toList();
+    expect(runs.first.fromDisk, isTrue);
+    final texts = (await tester.runAsync(() async => [
+          await again.stepAnswer(runs.first, 0),
+          await again.stepAnswer(runs.first, 1),
+          await again.stepAnswer(runs.last, 0),
+        ]))!;
+    expect(texts[0], contains('es.example.com'));
+    expect(texts[1], contains('error'));
+    expect(texts[2], contains('item-8999'));
+    for (final f in dir.listSync(recursive: true).whereType<File>()) {
+      if (!f.path.endsWith('.gz')) continue;
+      expect(utf8.decode(gzip.decode(f.readAsBytesSync())),
+          isNot(contains(secret)));
+    }
+    // Новый разговор стирает ответы прежнего; у шага без файла — пометка.
+    await tester.runAsync(() async {
+      Directory('${dir.path}/answers').deleteSync(recursive: true);
+    });
+    expect(await tester.runAsync(() => again.stepAnswer(runs.first, 0)), isNull);
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
+  testWidgets('карточка: стрелка у пути до выполнения, после, при ошибке и '
+      'отмене; узкий экран, крупный шрифт', (tester) async {
+    await start(tester, permissions: const AiPermissions(bypass: false, change: false));
+    tester.view.physicalSize = const Size(640, 1600);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const long = '/rules/98226fa2-c6cb-4559-962e-6e24e1987dc4?rebuild=true';
+    replies = [
+      {
+        'items': [
+          {'type': 'run', 'id': 'b1', 'calls': [
+            {'label': 'Add a rule', 'method': 'POST', 'api': '/rules', 'body': {'a': 1}},
+            {'label': 'Change a rule', 'method': 'PATCH', 'api': long, 'body': {'a': 2}},
+            {'label': 'Fail', 'method': 'POST', 'api': '/none', 'body': {'a': 3}},
+          ]},
+        ],
+        'done': false,
+      },
+    ];
+    await act(tester, () => chat.send('go'));
+    final more = find.byIcon(Icons.expand_more);
+    void visible(int n) {
+      expect(more, findsNWidgets(n));
+      for (final e in more.evaluate()) {
+        final r = tester.getRect(find.byWidget(e.widget));
+        expect([r.left > 0, r.right < 320], [true, true]);
+      }
+    }
+
+    visible(3);
+    replies = [
+      {'items': [{'type': 'text', 'text': 'Done'}], 'done': true},
+    ];
+    final e = chat.entries.whereType<AiRunEntry>().single;
+    await act(tester, () => chat.approveRun(e));
+    await tester.pumpAndSettle();
+    visible(3);
+    // Путь в две строки и больше: стрелка сразу за кодом, на его строке.
+    final path = find.textContaining('PATCH $long');
+    expect(tester.getSize(path).height, greaterThan(40));
+    arrowAfter(tester, path);
+    expect([for (final r in e.results) r!.status], [200, 200, 404]);
+    expect(find.byIcon(Icons.check), findsAtLeastNWidgets(2));
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    e.undone = true;
+    await act(tester, () => chat.setLevel(AiLevel.medium)); // перерисовать
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.undo), findsAtLeastNWidgets(2));
+    visible(3);
+    // Срок «Откатить всё» после ухода с экрана.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 11));
   });
 
   testWidgets('таблица ответа — строками без разметки', (tester) async {
@@ -287,8 +782,9 @@ void main() {
       },
     ];
     await act(tester, () => chat.send('Remove it'));
-    expect(find.text('Read the state · 200'), findsOneWidget);
-    expect(find.text('Changes that delete data'), findsOneWidget);
+    expect(find.textContaining('Read the state · 200'), findsOneWidget);
+    expect(find.text('Changes'), findsOneWidget);
+    expect(find.text('Deletion'), findsOneWidget);
     expect(find.text('The link and 14 servers.'), findsOneWidget);
     expect(find.text('DELETE /subs/old'), findsOneWidget);
     expect(find.text('Open Routing'), findsOneWidget);
@@ -298,7 +794,7 @@ void main() {
     ];
     await act(tester,
         () => chat.approveRun(chat.entries.whereType<AiRunEntry>().last));
-    expect(find.text('DELETE /subs/old · 200'), findsOneWidget);
+    expect(find.textContaining('DELETE /subs/old · 200'), findsOneWidget);
     expect(find.text('Delete'), findsNothing);
 
     // «Откатить всё»: подтверждение, серый знак, строка в переписке.
@@ -317,6 +813,218 @@ void main() {
     // Знак у вызова и у строки.
     expect(find.byIcon(Icons.undo), findsNWidgets(2));
     expect(aiChatTranscript(chat), contains('All changes were undone.'));
+  });
+
+  testWidgets('можно ли вернуть удалённое: правда на каждый случай',
+      (tester) async {
+    await start(tester, permissions: const AiPermissions());
+    const can = 'You can bring it back with “Undo all”.';
+    const cannot = 'This cannot be undone.';
+    const brings = 'It brings back what was deleted too.';
+    Future<AiRunEntry> ask(String id, String method, String api,
+        [String? lost]) async {
+      replies = [
+        {
+          'items': [
+            {'type': 'run', 'id': id, 'lost': ?lost, 'calls': [
+              {'label': 'Do $id', 'method': method, 'api': api},
+            ]},
+          ],
+          'done': false,
+        },
+      ];
+      await act(tester, () => chat.send('x'));
+      await tester.pumpAndSettle();
+      return chat.entries.whereType<AiRunEntry>().last;
+    }
+
+    const done = {
+      'items': [{'type': 'text', 'text': 'Done'}],
+      'done': true,
+    };
+    void seen(int back, int gone, int lost) => expect([
+          find.text(can).evaluate().length,
+          find.text(cannot).evaluate().length,
+          find.text('What will be lost').evaluate().length,
+        ], [back, gone, lost]);
+
+    // Модель не сказала, что пропадёт: заголовка нет, о возврате — правда.
+    final first = await ask('b1', 'DELETE', '/subs/old');
+    seen(1, 0, 0);
+    replies = [done];
+    await act(tester, () => chat.cancelRun(first));
+    seen(0, 0, 0);
+
+    final second = await ask('b2', 'DELETE', '/subs/old', 'The link.');
+    seen(1, 0, 1);
+    replies = [done];
+    await act(tester, () => chat.approveRun(second));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo all'), findsOneWidget);
+    expect(find.text(brings), findsOneWidget);
+    seen(0, 0, 0); // «What will be lost» — только пока решают
+
+    final third = await ask('b3', 'DELETE', '/workspaces/Home', 'The copy.');
+    seen(0, 1, 1);
+    replies = [done];
+    await act(tester, () => chat.cancelRun(third));
+    seen(0, 0, 0);
+    // Не удаление по методу, но вернуть нельзя: сказано и без слов модели.
+    final fourth = await ask('b4', 'POST', '/logs/clear');
+    expect(find.text(cannot), findsOneWidget);
+    expect(find.text('Needs attention'), findsOneWidget);
+    replies = [done];
+    await act(tester, () => chat.cancelRun(fourth));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 11));
+  });
+
+  group('пачка — одна карточка, удаления блоком внутри', () {
+    Map<String, Object?> call(String route) {
+      final [m, api] = route.split(' ');
+      return {'label': 'Do $route', 'method': m, 'api': api};
+    }
+
+    const done = {
+      'items': [{'type': 'text', 'text': 'Done'}],
+      'done': true,
+    };
+    Future<void> ask(WidgetTester tester, List<String> calls) async {
+      await start(tester, permissions: const AiPermissions());
+      replies = [
+        {
+          'items': [
+            {'type': 'run', 'id': 'b1', 'calls': [for (final c in calls) call(c)]},
+          ],
+          'done': false,
+        },
+      ];
+      await act(tester, () => chat.send('x'));
+      await tester.pumpAndSettle();
+    }
+
+    AiRunEntry last() => chat.entries.whereType<AiRunEntry>().last;
+    int n(String text) => find.text(text).evaluate().length;
+    double y(String text) {
+      final exact = find.text(text);
+      return tester0!
+          .getTopLeft(exact.evaluate().isEmpty
+              ? find.textContaining(text).first
+              : exact.first)
+          .dy;
+    }
+    Future<void> end(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 11));
+    }
+
+    testWidgets('пачка владельца: ждёт, выполнена, откачена', (tester) async {
+      tester0 = tester;
+      await ask(tester, [
+        'DELETE /rules/a', 'DELETE /rules/b', 'DELETE /directions/vpn-2',
+        'POST /action/reload-vpn', 'GET /state', //
+      ]);
+      expect([n('Changes'), n('Deletion'), n('Delete'), n('Undo all')],
+          [1, 1, 1, 0]);
+      expect(n('Then 2 more to do.'), 1);
+      expect(n('You can bring it back with “Undo all”.'), 1);
+      final at = y('Do DELETE /rules/a');
+      replies = [done];
+      await act(tester, () => chat.approveRun(last()));
+      await tester.pumpAndSettle();
+      expect(chat.entries.whereType<AiRunEntry>(), hasLength(2));
+      expect([n('Changes'), n('Deletion'), n('Delete'), n('Undo all')],
+          [1, 1, 0, 1]);
+      expect(n('It brings back what was deleted too.'), 1);
+      expect(find.byIcon(Icons.check), findsAtLeastNWidgets(5));
+      for (final (i, x) in ['1', '2', '3', '4', '5'].indexed) {
+        expect(n(x), 1, reason: '$i');
+      }
+      expect(y('Do DELETE /directions'), lessThan(y('Do POST /action')));
+      expect(y('Do POST /action'), lessThan(y('Undo all')));
+      expect(at, isNonNegative);
+
+      await tester.tap(find.text('Undo all'));
+      await tester.pumpAndSettle();
+      await act(tester, () async => tester.tap(find.text('Undo all').last));
+      await act(tester,
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+      expect([n('Undo all'), n('It brings back what was deleted too.')], [0, 0]);
+      expect(find.byIcon(Icons.undo), findsNWidgets(6)); // и строка внизу
+      await end(tester);
+    });
+
+    testWidgets('отказ от удаления: остальное не выполнено', (tester) async {
+      await ask(tester, ['DELETE /rules/a', 'POST /rules', 'GET /state']);
+      replies = [done];
+      await act(tester, () => chat.cancelRun(last()));
+      await tester.pumpAndSettle();
+      expect([n('Changes'), n('Cancelled'), n('Undo all')], [1, 1, 0]);
+      expect(find.byIcon(Icons.remove), findsNWidgets(3));
+      expect(n('3'), 1);
+      await end(tester);
+    });
+
+    testWidgets('обычное, потом удаление: отказ, «Откатить всё» без слов об '
+        'удалённом', (tester) async {
+      await ask(tester, ['POST /rules', 'DELETE /rules/a']);
+      expect([n('Changes'), n('Deletion'), n('Undo all')], [1, 1, 0]);
+      replies = [done];
+      await act(tester, () => chat.cancelRun(last()));
+      await tester.pumpAndSettle();
+      expect([n('Cancelled'), n('Undo all')], [1, 1]);
+      expect(find.textContaining('It brings back'), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('часть удалённого не вернуть', (tester) async {
+      await ask(tester, ['DELETE /rules/a', 'DELETE /workspaces/Home']);
+      expect(n('This cannot be undone.'), 1);
+      replies = [done];
+      await act(tester, () => chat.approveRun(last()));
+      await tester.pumpAndSettle();
+      expect(
+          n('It brings back everything except what cannot be brought back.'), 1);
+      expect(n('This cannot be undone.'), 0);
+      await end(tester);
+    });
+
+    testWidgets('удаление между выключением и включением VPN: блок внутри, '
+        'кнопки под карточкой', (tester) async {
+      tester0 = tester;
+      await ask(tester, [
+        'POST /action/stop-vpn', 'DELETE /rules/a',
+        'POST /action/start-vpn-headless', //
+      ]);
+      expect([n('Changes'), n('Deletion'), n('Apply all'), n('Delete')],
+          [1, 1, 1, 0]);
+      expect(y('stop-vpn'), lessThan(y('Deletion')));
+      expect(y('Do DELETE'), lessThan(y('Do POST /action/start')));
+      expect(y('Do POST /action/start'), lessThan(y('Apply all')));
+      await end(tester);
+    });
+
+    testWidgets('раскрытая строка остаётся раскрытой, когда пачка идёт дальше',
+        (tester) async {
+      await ask(tester, ['POST /rules', 'DELETE /rules/a', 'GET /state']);
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await act(tester,
+              () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        }
+      }
+
+      await act(tester, () => tester.tap(find.textContaining('POST /rules ·')));
+      await settle();
+      expect(find.byIcon(Icons.expand_less), findsOneWidget);
+      replies = [done];
+      await act(tester, () => chat.approveRun(last()));
+      await settle();
+      expect(find.byIcon(Icons.expand_less), findsOneWidget);
+      expect(n('Answer · 200'), 1);
+      await end(tester);
+    });
   });
 
   testWidgets('карточка удаления с «Выключить» на узком экране',
@@ -340,14 +1048,14 @@ void main() {
     ];
     await act(tester, () => chat.send('x'));
     expect(
-        find.text('You can disable it instead and enable it again later. '
-            'The other changes will be applied.'),
+        find.text('You can disable it instead and enable it again later.'),
         findsOneWidget);
+    expect(find.text('Then 1 more to do.'), findsOneWidget);
     await act(tester, () async => tester.tap(find.text('Disable')));
     await act(tester,
         () => Future<void>.delayed(const Duration(milliseconds: 150)));
-    expect(find.text('Disabled · PATCH /subs/s · 200'), findsOneWidget);
-    expect(find.text('Changes that delete data'), findsNothing);
+    expect(find.textContaining('Disabled · PATCH /subs/s · 200'), findsOneWidget);
+    expect(find.text('Deletion'), findsNothing);
     expect(find.text('What will be lost'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     chat.entered(); // снять таймер ухода с экрана
@@ -509,6 +1217,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(chat.supportId, matches(RegExp(r'^LX-[0-9A-F]{4}-[0-9A-F]{4}$')));
     expect(find.text(chat.supportId!), findsOneWidget);
+    await tester.ensureVisible(find.byIcon(Icons.copy_outlined).last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.copy_outlined).last);
     await tester.pumpAndSettle();
     expect(copied, ['AB2C-3D4E-5FGH', chat.supportId!]);

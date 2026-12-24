@@ -201,9 +201,12 @@ class AiBatchRunner {
   }
 
   /// Что можно выключить вместо удаления: подписка, свой сервер, сервер в
-  /// папке, правило. Ответ — где прочесть, включено ли оно.
+  /// папке, правило, направление, цепочка, правка конфига, DNS-сервер, правило
+  /// DNS. Ответ — где прочесть, включено ли оно.
   static final _switchable = RegExp(
-      r'^/(?:(subs|rules)/([^/]+)|folders/([^/]+)/members/(\d+))$');
+      r'^/(?:(subs|rules)/([^/]+)|folders/([^/]+)/members/(\d+)|'
+      r'(settings/dns_options/(?:servers|rules)|directions|chains|mixins)/'
+      r'([^/]+))$');
 
   /// Предложить ли «Выключить» вместо [c]: вещь есть, её можно выключить, и
   /// она включена. Не узнали — нет.
@@ -214,6 +217,14 @@ class AiBatchRunner {
       final folder = m[3];
       final body = await read(folder == null ? c.path : '/folders/$folder');
       if (body is! Map) return false;
+      if (m[5] != null) {
+        // Запись пресета держит сам пресет, главное направление не выключить.
+        return body['enabled'] == true &&
+            !(m[5] == 'directions' && m[6] == 'vpn-1') &&
+            body['kind'] != 'preset' &&
+            (body['turn_off_needs_target'] != true ||
+                Uri.parse(c.api).queryParameters.containsKey('target'));
+      }
       if (folder == null) {
         final preset = body['preset'];
         if (preset is Map && preset['locked'] == true) return false;
@@ -262,12 +273,14 @@ class AiBatchRunner {
   /// Выполнить пачку по порядку. Изменения выполняются только с [approved]
   /// — человек нажал кнопку на карточке; такая пачка останавливается на
   /// первой ошибке. [disable] — единственное удаление пачки заменить
-  /// выключением. [onResult] — для статусов на карточке.
+  /// выключением. [onResult] — для статусов на карточке. [asBuilt] — старт VPN
+  /// на готовом конфиге, даже если изменения в него не вошли.
   Future<List<AiCallResult>> run(
     List<AiCall> calls, {
     required Set<AiDataKind> consent,
     required bool approved,
     bool disable = false,
+    bool asBuilt = false,
     void Function(int index, AiCallResult result)? onResult,
   }) async {
     if (needsCard(calls) && !approved) {
@@ -301,7 +314,8 @@ class AiBatchRunner {
         continue;
       }
 
-      if (_kRestarts.contains(c.path) &&
+      if (!asBuilt &&
+          _kRestarts.contains(c.path) &&
           (rebuildDue || await _staleConfig())) {
         final r = await _rebuild();
         rebuildDue = false;
@@ -330,7 +344,13 @@ class AiBatchRunner {
       final AiCallResult result;
       if (disable && c.method == 'DELETE') {
         final r = await _execute(
-            AiCall(method: 'PATCH', api: c.path, body: const {'enabled': false}),
+            AiCall(
+                method: 'PATCH',
+                // Замена (`target`) нужна DNS-серверу и при выключении.
+                api: c.path.startsWith('/settings/dns_options/')
+                    ? c.api
+                    : c.path,
+                body: const {'enabled': false}),
             approved: approved);
         result = AiCallResult.disabled((status: r.status, body: r.body));
       } else {

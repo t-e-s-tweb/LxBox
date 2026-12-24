@@ -8,9 +8,8 @@ and what comes back. It describes protocol version 1.
 The AI chat is an optional screen. It works only after the person enters a promo code or connects their own model. The person writes a request;
 a language model on the L×Box chat server answers in text, asks for data it needs, or proposes actions. Every piece of
 data goes out as a visible line or card in the chat. What the assistant may do without asking is set in the chat
-settings: by default it reads and changes the settings by itself, and it always asks before deleting data or sending
-a stored key to a new address. Keys, passwords and subscription links are cut out of the settings and configs: the app replaces them with
-labels before sending. Logs are sent as they are. The server never executes anything on the phone; it only returns
+settings: by default it reads and changes the settings by itself, and it always asks before deleting data. Keys and passwords are cut out of the settings and configs, also from inside server and subscription links: the app
+replaces them with labels before sending. Logs are sent as they are. The server never executes anything on the phone; it only returns
 text and a list of calls, and the app decides what to do with them.
 
 ## What leaves the phone, and when
@@ -20,8 +19,8 @@ text and a list of calls, and the app decides what to do with them.
 | The chat is never opened, or it is not turned on | Nothing. The chat makes no request, in the foreground or in the background | — |
 | The person opens the chat screen | One request to GitHub for the current address of the chat server. No identifier is sent | GitHub |
 | The person presses **Activate** | The promo code, a random token the app has just created, the app version | Chat server |
-| The person presses **Check model** or **Connect** on the *Own model* screen | A random token the app has just created, the app version, the name of the model. **Not the key** | Chat server |
-| The same **Check model**, and every step of a conversation with an own model | The request the chat server has prepared: the conversation with labels instead of secrets | The provider the person has chosen, with their key, directly from the phone |
+| The person presses **Check connection** or **Connect** on the *Own model* screen | A random token the app has just created, the app version, the name of the model. **Not the key** | Chat server |
+| The same **Check connection**, and every step of a conversation with an own model | The request the chat server has prepared: the conversation with labels instead of secrets | The provider the person has chosen, with their key, directly from the phone |
 | The person sends a message | The text of the message, with secrets replaced by labels, the chosen level and permissions | Chat server, then the AI service |
 | The assistant asks for data and the kind is allowed in the chat settings, or the person presses **Send** on the data card | Only the kinds of data named in the chat | Chat server, then the AI service |
 | The person presses **Decline** | Nothing | — |
@@ -49,13 +48,13 @@ after two cuts in a row. A new conversation starts with the direct way.
 ### Kinds of data
 
 The person agrees to sending when the code is activated. The chat settings have a switch for each group of actions:
-*Read logs*, *Read configs*, *Change configuration*, *Use the app API* (checks, apps, device, network), and *Bypass
-permissions*, which turns all four on. A switch that is off makes the app ask with a card; a kind agreed to on a card
+*Read logs*, *Read configs*, *Change configuration*, *Use the app API* (checks, apps, device, network), *Send keys to
+new addresses* (off at first), and *Bypass permissions*, which turns all five on. A switch that is off makes the app ask with a card; a kind agreed to on a card
 stays agreed until the end of the conversation.
 
 | Kind | What it contains |
 |---|---|
-| `config` | App settings: servers with addresses, rules, subscriptions, DNS. Keys, passwords and subscription links are replaced by labels |
+| `config` | App settings: servers with addresses, rules, subscriptions, DNS. Keys and passwords are replaced by labels, also inside links; of a subscription link only the host is sent |
 | `logs` | The error log, as it is. It may contain addresses of sites and servers |
 | `apps` | Installed apps: package name and title |
 | `device` | Device model, Android version, app and core version, battery optimisation state |
@@ -64,8 +63,21 @@ stays agreed until the end of the conversation.
 ### Secrets
 
 Before settings, configs or a message leave the phone, the app collects every secret it knows (server credentials and private keys,
-subscription links, account data, its own API token) and replaces each with a label such as `⟦q7x⟧KEY1⟦q7x⟧`. The table
-that maps labels back to values lives only in the app's memory, for one conversation.
+account data, its own API token) and replaces each with a label such as `⟦q7x⟧KEY1⟦q7x⟧`. The table that maps labels
+back to values stays on the phone, for one conversation.
+
+Links keep everything that is not a key:
+
+| What | What is sent |
+|---|---|
+| Server link (`vless`, `trojan`, `ss`, `hysteria2`, `tuic`, `anytls`, `wireguard`, `masque`, `ssh`, `socks`, `http`, `naive`) | `vless://<label>@host:443?…&sni=…#name`: the keys are labels, the rest is visible. In `ss` and `socks` a base64 part before `@` is one label |
+| A link with the host inside base64 too (`vmess`, `tt`, `vpn`, the fully encoded `ss`, base64 forms of the others), a link the app cannot read | one label for the whole link |
+| WireGuard and AmneziaWG INI | labels for `PrivateKey`, `PresharedKey`, `HeaderProtectionKey` |
+| Subscription link; in a message, any web link with a path or parameters | `https://host/<label>`: the path and the parameters are one label |
+
+What counts as a key is set by the protocol registry; the public key of REALITY and WireGuard is not one. A link with
+labels can be changed — another host, port, SNI or name — and sent back in a call: the app puts the keys in, encoded for a
+URL. The card names the host each key goes to, as the app itself reads the link.
 
 Labels are turned back into real values in one case only: inside a change the person has approved on the change card. A link the person pasted in the chat is the exception: it
 is added without a card if changes are allowed and it goes to its own address.
@@ -110,11 +122,11 @@ Authorization: Bearer <token>
   "several_asks": true,
   "progress_steps": true,
   "follow_ups": true,
-  "delete_choice": true,
+  "delete_choice": "all",
   "snapshots": true,
   "recent": ["c_71hd02kq"],
   "level": "high",
-  "permissions": {"all": true, "logs": true, "config": true, "change": true, "api": true},
+  "permissions": {"all": true, "logs": true, "config": true, "change": true, "api": true, "keys": true},
   "events": [ … ]
 }
 ```
@@ -124,7 +136,9 @@ returns the earlier answer and does not call the model again. `delimiter` is the
 conversation. `several_asks` says that the app takes several `request` and `run` items in one answer; without it the
 server gives them one by one. `progress_steps` says that the app takes a long step in parts, see `status` below. `follow_ups` says that the app can
 ask a question later, see `later`. `delete_choice` says that on a card with one deletion the person
-may choose to disable the thing instead, see `results`. `snapshots` says that the app puts its
+may choose to disable the thing instead, see `results`: `"all"` — anything that has a switch (a subscription, a server,
+a rule, a Direction except `vpn-1`, a chain, a mixin, a DNS server, a DNS rule); `true`, from earlier builds —
+subscriptions, servers and rules only. `snapshots` says that the app puts its
 settings back when a batch of changes cuts it off from the server, takes `no_rollback` in a batch (see `run`), `wait` in the calls that
 bring the VPN up, and has `/snapshots`. `recent` — up to five past
 conversations of this phone, the newest first: the server gives the assistant its short notes about these and no others. `level` (`low`, `medium`, `high`) and `permissions` are the chat settings; they come with every step and only
@@ -138,7 +152,7 @@ tell the server what to expect, the app decides by itself.
 | `message` | `text` | the person wrote a message |
 | `data` | one field per kind: `config`, `logs`, `apps`, `device`, `network` | the kinds are allowed in the settings, or the person pressed **Send** |
 | `data_declined` | `what[]` | the person pressed **Decline** |
-| `results` | `run`, `results[]` — one `{status, body}` per call, in order; `{status:0, skipped:true}` for calls not run; `{status:0, skipped:true, user_choice:"disable", deleted:false, disable:{status, body}}` in place of a deletion when the person chose **Disable**. After changes also `rolled_back` (`true`, `false`), `rollback_reason` (`no_connection` — the server stopped answering; `was_offline` — it did not answer before the batch either, nothing was put back), `rollback_error` | a batch was run |
+| `results` | `run`, `results[]` — one `{status, body}` per call, in order; `{status:0, skipped:true}` for calls not run; `{status:0, skipped:true, user_choice:"disable", deleted:false, disable:{status, body}}` in place of a deletion when the person chose **Disable**. After changes also `rolled_back` (`true`, `false`), `rollback_reason` (`no_connection` — the server stopped answering; `was_offline` — it did not answer before the batch either, nothing was put back), `rollback_error`. When a batch turned the VPN off and stopped on an error before its own start call, the app runs that call: `connection_restored` (`true`, `false`), `connection_restore_error`; the call itself stays `skipped`. `declined: true` — the app shows a batch in parts, and the person refused a later one: the calls before it were run, the rest is `skipped` | a batch was run |
 | `undone_all` | `runs[]`, `error` | the person pressed **Undo all**: the settings are as before the first change of the conversation. With `reason: "no_connection"` — the app itself put back only the listed runs, later than their `results` were sent. Goes with the next step, before the messages |
 | `run_cancelled` | `run` | the person pressed **Cancel** on a card |
 | `rating` | `value` (`good`, `bad`), `note` | the person rated the conversation; the app asks once, after 30 minutes of silence |
@@ -189,7 +203,9 @@ The person may use their own key of a provider (now Google). The server still ke
 requests, but the phone sends them to the provider by itself. The server receives the name of the model and the answers,
 never the key.
 
-1. Every step carries `"own_model": {"model": "gemini-3.5-flash-lite"}`.
+1. Every step carries `"own_model": {"model": "<the first of the queue>", "auto": true}`, the same for the whole step.
+   The phone asks its models one after another, only `model` in `body` differs, and sends the good answer or the
+   refusal of the last one.
 2. Instead of an answer the server may return
    `{"items":[], "done":false, "model_requests":[{"id":"m1_ab12cd34", "path":"chat/completions", "timeout_ms":120000, "body":{…}}]}`.
 3. The phone sends all of them at once: `POST <address of the provider>/<path>`, `Authorization: Bearer <key>`, `body` as it is.
@@ -207,7 +223,7 @@ never the key.
 | `own_model_failed` | 424 | the model did not answer; `model_status`, `detail` — the provider's words |
 | `model_lost` | 409 | the server has dropped the step; the app sends it again without `model_results` |
 
-**Check model** is a separate one-time conversation with the event `check_model`; the answer is
+**Check connection** is a separate one-time conversation with the event `check_model`; the answer is
 `"check":{"ok":true, "tools":true}`. `tools: false` means that the model cannot call functions, so it cannot act.
 
 ### Who decides what a call may do
@@ -218,8 +234,17 @@ The app, not the model. Every call in a `run` is a call to the app's own local A
 | Class | Examples | Runs |
 |---|---|---|
 | Read | every `GET`; checks that store nothing | at once if *Use the app API* is on, otherwise after **Allow** |
-| Change | everything that writes | at once if *Change configuration* is on, otherwise after **Apply all**; always after a card if it sends a stored key to an address its server does not have yet |
+| Change | everything that writes | at once if *Change configuration* is on, otherwise after **Apply all**; also after a card if it sends a stored key to an address its server does not have yet and neither *Send keys to new addresses* nor *Bypass permissions* is on. The card and the finished step name the address |
 | Dangerous change | deletions, whole-state writes, anything that sends data off the phone | always after a red card that says what will be lost |
+
+`start-vpn` and `start-vpn-headless` always answer `already_running`: `true` — the VPN was on before the call, nothing was
+started and a changed config is not applied. If a connection was still in progress: `false` and `already_connecting: true`.
+`stop-vpn` answers when the VPN has stopped (up to 10 s, `wait=<1..60>` changes that), with `already_stopped` and
+`waited_ms`; not in time — 504 `not_stopped`. A call that needs the VPN off can be the next one in the same batch.
+
+To change one DNS server or one DNS rule the model uses the calls for one record (`POST`, `PATCH`, `DELETE`,
+`…/move` under `/settings/dns_options/servers` and `/settings/dns_options/rules`). A `PUT` of the whole list deletes every
+record that is not in the body; its reply names them in `removed`.
 
 The label on a card line is written by the model; the method and path under it are written by the app from the call it
 is about to run.

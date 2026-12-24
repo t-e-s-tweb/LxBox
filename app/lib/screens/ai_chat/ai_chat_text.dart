@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../services/ai_chat/chat_controller.dart';
 import '../../services/ai_chat/secret_labels.dart';
 import '../../services/format_utils.dart' show formatDayMonthTime, formatTimeHm;
 import '../../services/l10n/locale_controller.dart';
 
 /// Имя ключа для человека: чей он.
 String aiSecretName(AiSecret s) => switch (s.origin) {
+      AiSecretOrigin.named when s.keyNo > 0 =>
+        getLocalText.s("%1\$s, key %2\$s", s.ownerName, s.keyNo),
       AiSecretOrigin.named => s.ownerName,
       AiSecretOrigin.warp => 'WARP',
       AiSecretOrigin.debugApi => 'Debug API',
@@ -14,9 +17,17 @@ String aiSecretName(AiSecret s) => switch (s.origin) {
       AiSecretOrigin.other => getLocalText.s("saved in the app"),
     };
 
+/// Строка «VPN включило приложение».
+String aiVpnBackText(AiVpnBackEntry e) => e.error == null
+    ? getLocalText.s("The changes stopped on an error. The app turned the VPN back on.")
+    : getLocalText.s("The VPN did not turn back on: %s", e.error!);
+
 /// Текст с метками → текст для экрана.
 String aiPresent(AiSecretLabels labels, String text) => labels.present(
-    text, (s) => getLocalText.s("[key: %s]", aiSecretName(s)));
+    text,
+    (s) => s.keyNo > 0
+        ? '[${aiSecretName(s)}]'
+        : getLocalText.s("[key: %s]", aiSecretName(s)));
 
 final _inlineRe = RegExp(r'\*\*(.+?)\*\*|`([^`\n]+)`');
 

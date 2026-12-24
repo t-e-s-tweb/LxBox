@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:lxbox/controllers/home_controller.dart';
 import 'package:lxbox/controllers/subscription_controller.dart';
 import 'package:lxbox/models/tunnel_status.dart';
+import 'package:lxbox/services/ai_chat/batch_parts.dart';
 import 'package:lxbox/services/ai_chat/batch_runner.dart';
 import 'package:lxbox/services/ai_chat/chat_client.dart';
 import 'package:lxbox/services/ai_chat/chat_controller.dart';
@@ -73,7 +74,13 @@ class _System extends AiStepSystem {
   void Function()? edit; // «человек правит» посреди пачки
   @override
   Future<AiVpnMark> vpnMark() async =>
-      (reloadsSent: 0, reloadsDone: 0, status: TunnelStatus.connected);
+      (reloadsSent: 0, reloadsDone: 0, status: vpn);
+  TunnelStatus vpn = TunnelStatus.connected;
+
+  /// Остался ли VPN выключенным: человек его не трогал.
+  bool leftOff = true;
+  @override
+  Future<bool> vpnLeftOff(Object? starts) async => starts != null && leftOff;
   @override
   Future<bool> vpnSettled(AiVpnMark mark, {bool starting = false}) async {
     settles++;
@@ -115,6 +122,8 @@ void main() {
   // Что случается, пока сервер думает (номер запроса) и пока идёт вызов API.
   FutureOr<void> Function(int n)? onChat;
   FutureOr<void> Function(String call)? onApi;
+  String? seenWait; // `wait` последнего вызова
+  DebugResponse? Function(String call)? apiReply; // вместо обычного ответа
   Map<String, Object?>? item; // ответ любого GET вместо обычного
 
   AiChatController create() {
@@ -167,7 +176,9 @@ void main() {
         ]) {
           router.mount(p, (req, ctx) async {
             calls.add('${req.method} ${req.path}');
+            seenWait = req.query['wait'];
             await onApi?.call(calls.last);
+            if (apiReply?.call(calls.last) case final r?) return r;
             if (req.method == 'GET' && item != null) {
               return JsonResponse(item!);
             }
@@ -212,6 +223,7 @@ void main() {
     onChat = null;
     onApi = null;
     item = null;
+    apiReply = null;
     chat = create();
   });
   tearDown(() {
@@ -484,6 +496,7 @@ void main() {
     test('правка своего сервера — без вопроса, ключ на новый адрес — с ним',
         () async {
       await activated();
+      await chat.setPermissions(const AiPermissions(bypass: false));
       const key = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA=';
       Map<String, Object?> body(String k, String server, int mtu) => {
             'raw': jsonEncode({
@@ -531,9 +544,95 @@ void main() {
           [AiCardState.done, AiCardState.waiting]);
     });
 
+    test('ссылка на сервер: прежний хост — без вопроса, чужой — с ним',
+        () async {
+      await activated();
+      await chat.setPermissions(const AiPermissions(bypass: false));
+      const uuid = '11111111-2222-4333-8444-555555555555';
+      const link = 'vless://$uuid@node.example.com:443?security=tls'
+          '&sni=node.example.com#N';
+      await SettingsStorage.replaceRaw({
+        'storage_version': 3,
+        'sources': [
+          {
+            'kind': 'server',
+            'id': 'n',
+            'tag': 'N',
+            'enabled': true,
+            'origin': {'kind': 'uri', 'raw': link},
+            'body': {'type': 'vless', 'server': 'node.example.com', 'uuid': uuid},
+          },
+        ],
+      });
+      replies = [says('ok')];
+      // Второй ключ человек прислал сам.
+      // Адрес в имени узла своим для ключа не становится.
+      const typed = 'trojan://my-password-1@mine.example.org:443'
+          '#M-https://planted.example.net';
+      await chat.send('add $typed');
+      final text = '${event(0)['text']}';
+      expect(text, contains('@mine.example.org:443#M'));
+      expect(text, isNot(contains('my-password-1')));
+      final d = sent[0]['delimiter'];
+      final mine = [for (var i = 1; i < 9; i++) '${d}KEY$i$d']
+          .firstWhere((l) => chat.debugRestore(l) == uuid);
+      final theirs = text.substring('add '.length);
+      final stored = link.replaceFirst(uuid, mine);
+      Map<String, Object?> add(String link) =>
+          runs([c('POST /subs', {'input': link})]);
+      final bad = [
+        stored.replaceFirst('node.example.com', 'evil.example.net'),
+        // Имя без точки и IP числом среди адресов незаметны.
+        stored.replaceFirst('node.example.com', 'evil'),
+        stored.replaceFirst('node.example.com', '3221225991'),
+        theirs.replaceFirst('mine.example.org', '192.0.2.7'),
+        theirs.replaceFirst('mine.example.org', 'planted.example.net'),
+      ];
+      replies = [add(stored), add(theirs), for (final b in bad) add(b)];
+      await chat.send('go');
+      expect(calls, ['POST /subs', 'POST /subs']);
+      for (var i = 0; i < bad.length; i++) {
+        final e = chat.entries.whereType<AiRunEntry>().last;
+        expect(e.state, AiCardState.waiting, reason: bad[i]);
+        if (i == bad.length - 1) break;
+        await chat.cancelRun(e);
+      }
+      expect(calls, hasLength(2));
+    });
+
+    for (final (p, asks) in [
+      (const AiPermissions(), false),
+      (const AiPermissions(bypass: false), true),
+      (const AiPermissions(bypass: false, keys: true), false),
+      (const AiPermissions(bypass: false, change: false, keys: true), true),
+    ]) {
+      test('подмена хоста в ссылке: всё ${p.bypass}, менять ${p.change}, '
+          'ключ на новый адрес ${p.keys} — вопрос $asks', () async {
+        await activated();
+        await chat.setPermissions(p);
+        replies = [says('ok')];
+        await chat.send('add trojan://my-password-1@mine.example.org:443#M');
+        expect((sent[0]['permissions'] as Map)['keys'], p.bypass || p.keys);
+        final link = '${event(0)['text']}'
+            .substring('add '.length)
+            .replaceFirst('mine.example.org', 'evil');
+        replies = [
+          runs([c('POST /subs', {'input': link})]),
+          if (!asks) says('ok'),
+        ];
+        await chat.send('go');
+        expect(calls, asks ? isEmpty : ['POST /subs']);
+        final e = chat.entries.whereType<AiRunEntry>().last;
+        expect(e.state, asks ? AiCardState.waiting : AiCardState.done);
+        // Куда ушёл ключ, видно и без вопроса.
+        expect(e.labels.usesOf('/subs', {'input': link}).single.host, 'evil:443');
+      });
+    }
+
     test('ключ приложения — с вопросом, присланная человеком ссылка — без',
         () async {
       await activated();
+      await chat.setPermissions(const AiPermissions(bypass: false));
       await SettingsStorage.setVar('debug_token', 'tok-0123456789abcdef');
       replies = [says('ok')];
       await chat.send('add https://sub.example.com/private/abc');
@@ -551,6 +650,402 @@ void main() {
       expect(calls, ['POST /subs']);
       expect(chat.entries.whereType<AiRunEntry>().last.state,
           AiCardState.waiting);
+    });
+  });
+
+  group('обычные действия и удаления — разными карточками', () {
+    final on = c('POST /action/start-vpn-headless?wait=30');
+    final off = c('POST /action/stop-vpn');
+    final add = c('POST /rules', {'a': 1});
+    final del = c('DELETE /subs/old');
+
+    List<AiRunEntry> cards() =>
+        chat.entries.whereType<AiRunEntry>().toList();
+    List<String> shown() => [
+          for (final e in cards())
+            '${e.offset}:${[for (final x in e.calls) x.method].join('+')}'
+                ':${e.state.name}',
+        ];
+    Future<void> ask(List<Map<String, Object?>> list,
+        {AiPermissions p = const AiPermissions()}) async {
+      await activated();
+      await chat.setPermissions(p);
+      replies = [runs(list)];
+      await chat.send('go');
+    }
+
+    Map results() => (sent.last['events'] as List)
+        .cast<Map>()
+        .singleWhere((e) => e['type'] == 'results');
+    List<Object?> statuses() =>
+        [for (final x in results()['results'] as List) (x as Map)['status']];
+    /// Без чтения, которым решается кнопка «Выключить».
+    List<String> did() =>
+        [for (final x in calls) if (!x.startsWith('GET')) x];
+    int count(String x) => system.log.where((l) => l == x).length;
+
+    test('части: порядок прежний, чтения с соседями, VPN не остаётся '
+        'выключенным', () {
+      List<int> split(List<Map<String, Object?>> l) => [
+            for (final p
+                in aiBatchParts([for (final x in l) AiCall.fromJson(x)!]))
+              p.length,
+          ];
+      final read = c('GET /state');
+      expect(split([on, del]), [1, 1]);
+      expect(split([del, add, on]), [1, 2]);
+      expect(split([add, del, del, add, del]), [1, 2, 1, 1]);
+      expect(split([read, del, read, del, add]), [4, 1]);
+      expect(split([off, add, on]), [3]);
+      expect(split([off, del, on]), [3]);
+      expect(split([del, off, add, on, del]), [1, 3, 1]);
+      expect(split([off, del]), [1, 1]);
+      expect(split([read, read]), [2]);
+    });
+
+    test('пачка владельца: включение само, удаление с вопросом, ответ один',
+        () async {
+      await ask([on, del]);
+      expect(shown(), ['0:POST:done', '1:DELETE:waiting']);
+      expect(did(), ['POST /action/start-vpn-headless']);
+      expect(sent, hasLength(1));
+      // «Откатить всё» — не раньше, чем пачка кончится.
+      expect(chat.offersUndo(cards().first), isFalse);
+      final pinged = pings;
+      replies = [says('ok')];
+      await chat.approveRun(cards().last);
+      expect(pings, greaterThan(pinged));
+      expect(did().last, 'DELETE /subs/old');
+      expect(statuses(), [200, 200]);
+      expect(results()['run'], cards().first.id);
+      expect(results().containsKey('declined'), isFalse);
+      // Снимок один.
+      expect([count('take ai_start'), count('take ai_step')], [1, 1]);
+      expect([for (final e in cards()) chat.offersUndo(e)], [false, true]);
+      await chat.undoAll();
+      expect([for (final e in cards()) e.undone], [true, true]);
+      expect(count('restore ai_start'), 1);
+    });
+
+    test('отмена второй части: сделанное остаётся, declined', () async {
+      await ask([on, del]);
+      replies = [says('ok')];
+      await chat.cancelRun(cards().last);
+      expect(did(), hasLength(1));
+      expect(statuses(), [200, 0]);
+      expect([results()['declined'], (results()['results'] as List).last],
+          [true, {'status': 0, 'skipped': true}]);
+      expect(results().containsKey('connection_restored'), isFalse);
+      expect([for (final e in cards()) chat.offersUndo(e)], [true, false]);
+    });
+
+    test('отмена первой: вся пачка отменена, как раньше', () async {
+      await ask([del, add]);
+      expect(shown(), ['0:DELETE:waiting']);
+      replies = [says('ok')];
+      await chat.cancelRun(cards().single);
+      expect([event(1)['type'], did(), cards().length],
+          ['run_cancelled', isEmpty, 1]);
+    });
+
+    test('удаление первым: остальное идёт следом само, проверка связи одна',
+        () async {
+      await ask([del, add, add]);
+      expect(shown(), ['0:DELETE:waiting']);
+      final before = pings;
+      replies = [says('ok')];
+      await chat.approveRun(cards().single);
+      expect(shown(), ['0:DELETE:done', '1:POST+POST:done']);
+      expect(statuses(), [200, 200, 200]);
+      // До пачки и после последней части.
+      expect(pings - before, 2);
+      expect(count('take ai_step'), 1);
+    });
+
+    test('связь пропала после части, что шла сама: отменена вся пачка',
+        () async {
+      await ask([del, add]);
+      final before = pings;
+      link = (n) => n <= before + 1;
+      system.onRestore = () => link = (_) => true;
+      replies = [says('ok')];
+      await chat.approveRun(cards().single);
+      expect(count('restore ai_step'), 1);
+      expect([for (final e in cards()) e.undone], [true, true]);
+      expect([results()['rolled_back'], statuses()], [true, [200, 200]]);
+    });
+
+    test('связь пропала после первой части: вторую не спрашиваем', () async {
+      await activated();
+      link = (n) => n == 1;
+      system.onRestore = () => link = (_) => true;
+      replies = [runs([add, del]), says('ok')];
+      await chat.send('go');
+      expect(shown(), ['0:POST:done']);
+      expect([results()['rolled_back'], statuses()], [true, [200, 0]]);
+      expect(did(), ['POST /rules']);
+    });
+
+    test('вперемешку: каждая часть по очереди', () async {
+      await ask([add, del, del, add, del]);
+      expect(shown(), ['0:POST:done', '1:DELETE+DELETE:waiting']);
+      await chat.approveRun(cards().last);
+      expect(shown().sublist(2), ['3:POST:done', '4:DELETE:waiting']);
+      expect(sent, hasLength(1));
+      replies = [says('ok')];
+      await chat.approveRun(cards().last);
+      expect(statuses(), [200, 200, 200, 200, 200]);
+      expect(did(), [
+        'POST /rules', 'DELETE /subs/old', 'DELETE /subs/old',
+        'POST /rules', 'DELETE /subs/old', //
+      ]);
+      expect(count('take ai_step'), 1);
+    });
+
+    test('ошибка в первой части: удаление не предлагается', () async {
+      apiReply = (call) => call == 'POST /rules'
+          ? const JsonResponse({'error': 'x'}, status: 400)
+          : null;
+      await activated();
+      replies = [runs([add, del]), says('ok')];
+      await chat.send('go');
+      expect(shown(), ['0:POST:done']);
+      expect([statuses(), results().containsKey('declined')],
+          [[400, 0], false]);
+    });
+
+    test('с вопросами: каждая часть ждёт своей кнопки', () async {
+      await ask([on, del], p: const AiPermissions(bypass: false, change: false));
+      expect(shown(), ['0:POST:waiting']);
+      expect(did(), isEmpty);
+      await chat.approveRun(cards().single);
+      expect(shown(), ['0:POST:done', '1:DELETE:waiting']);
+      replies = [says('ok')];
+      await chat.approveRun(cards().last);
+      expect(statuses(), [200, 200]);
+    });
+
+    test('удаление между выключением и включением: одна карточка', () async {
+      await ask([off, del, on]);
+      expect(shown(), ['0:POST+DELETE+POST:waiting']);
+      apiReply = (call) => call.startsWith('DELETE')
+          ? const JsonResponse({'error': 'x'}, status: 409)
+          : null;
+      replies = [says('ok')];
+      await chat.approveRun(cards().single);
+      expect([statuses(), results()['connection_restored']],
+          [[200, 409, 0], true]);
+    });
+
+    test('ошибка в части с VPN: он включён, следующей части нет', () async {
+      apiReply = (call) => call == 'POST /rules'
+          ? const JsonResponse({'error': 'x'}, status: 400)
+          : null;
+      await activated();
+      replies = [runs([off, add, on, del]), says('ok')];
+      await chat.send('go');
+      expect(shown(), ['0:POST+POST+POST:done']);
+      expect([statuses(), results()['connection_restored']],
+          [[200, 400, 0, 0], true]);
+    });
+
+    test('перезапуск, пока ждёт вторая часть', () async {
+      await ask([on, del, add]);
+      await chat.saved;
+      chat.dispose();
+      chat = create();
+      await chat.open();
+      expect(shown(), ['0:POST:done', '1:DELETE:waiting']);
+      expect(await chat.stepAnswer(cards().first, 0), contains('ok'));
+      replies = [says('ok')];
+      await chat.approveRun(cards().last);
+      expect(shown().last, '2:POST:done');
+      expect(statuses(), [200, 200, 200]);
+      expect(((results()['results'] as List).first as Map)['body'],
+          {'ok': true});
+      expect(await chat.stepAnswer(cards().last, 0), contains('ok'));
+    });
+
+    test('человек написал, пока шла первая часть: дальше не идём', () async {
+      for (final list in [[add, del], [del, add]]) {
+        sent.clear();
+        calls.clear();
+        chat.entries.clear();
+        await activated();
+        await chat.setPermissions(const AiPermissions());
+        onApi = (call) {
+          if (!call.startsWith('GET')) unawaited(chat.send('stop'));
+        };
+        replies = [runs(list), says('ok')];
+        await chat.send('go');
+        if (list.first == del) await chat.approveRun(cards().last);
+        onApi = null;
+        expect(did(), hasLength(1));
+        expect(cards(), hasLength(1));
+        expect([statuses(), results()['declined']], [[200, 0], true]);
+        expect((sent.last['events'] as List).last['type'], 'message');
+        await chat.saved;
+      }
+    });
+
+    test('конфиг не пересобрался: удаление не предлагается', () async {
+      SettingsStorage.configDirty = true;
+      apiReply = (call) => call == 'POST /action/rebuild-config'
+          ? const JsonResponse({'error': 'bad config'}, status: 500)
+          : null;
+      onApi = (call) {
+        if (call == 'POST /rules') SettingsStorage.markConfigDirty();
+      };
+      await activated();
+      replies = [runs([add, del]), says('ok')];
+      await chat.send('go');
+      expect(shown(), ['0:POST:done']);
+      expect(statuses(), [200, 0]);
+    });
+
+    test('ушёл на десять минут при ждущей второй: вернётся всё', () async {
+      await ask([on, del]);
+      chat.left();
+      clock = clock.add(const Duration(minutes: 11));
+      chat.checkTimers();
+      expect(chat.undoSince, isNotNull);
+      chat.entered();
+      replies = [says('ok')];
+      await chat.approveRun(cards().last);
+      expect(count('take ai_start'), 1);
+    });
+
+    test('человек написал вместо ответа на вторую карточку', () async {
+      await ask([on, del]);
+      replies = [says('ok')];
+      await chat.send('wait');
+      expect(shown().last, '1:DELETE:cancelled');
+      expect([for (final e in sent.last['events'] as List) (e as Map)['type']],
+          ['results', 'message']);
+      expect([statuses(), results()['declined']], [[200, 0], true]);
+    });
+  });
+
+  group('пачка оборвалась с выключенным VPN', () {
+    Future<Map> run(List<Map<String, Object?>> list, Map<String, int> failing,
+        {Map<String, Object?> body = const {'error': {'message': 'broken'}}}) async {
+      apiReply = (call) => failing[call] == null
+          ? null
+          : JsonResponse(body, status: failing[call]!);
+      await activated();
+      replies = [runs(list), says('ok')];
+      await chat.send('go');
+      return event(1);
+    }
+
+    final whole = [
+      c('POST /action/stop-vpn'),
+      c('POST /rules', {'a': 1}),
+      c('POST /action/start-vpn-headless?wait=20'),
+    ];
+    Iterable<AiVpnBackEntry> lines() =>
+        chat.entries.whereType<AiVpnBackEntry>();
+
+    test('ошибка между выключением и включением: VPN включён, связь '
+        'проверяется после', () async {
+      var pinged = 0;
+      onApi = (call) {
+        if (call.contains('start-vpn')) pinged = pings;
+      };
+      final r = await run(whole, {'POST /rules': 400});
+      expect(calls, [
+        'POST /action/stop-vpn',
+        'POST /rules',
+        'POST /action/start-vpn-headless',
+      ]);
+      expect(pinged, lessThan(pings));
+      expect([r['connection_restored'], r.containsKey('connection_restore_error')],
+          [true, false]);
+      expect(r['rolled_back'], isNot(true));
+      expect(system.log, isNot(contains('restore ai_step')));
+      expect([for (final x in r['results'] as List) (x as Map)['status']],
+          [200, 400, 0]);
+      expect(lines().single.error, isNull);
+      await chat.saved;
+      chat.dispose();
+      chat = create();
+      await chat.open();
+      expect(lines().single.error, isNull);
+    });
+
+    test('включить не удалось: одна попытка, причина', () async {
+      apiReply = null;
+      final r = await run(whole, {
+        'POST /rules': 400,
+        'POST /action/start-vpn-headless': 504,
+      });
+      expect(calls.where((x) => x.contains('start-vpn')), hasLength(1));
+      expect([r['connection_restored'], r['connection_restore_error']], [false, 'broken']);
+      expect(lines().single.error, 'broken');
+    });
+
+    test('перед включением не пересобрался конфиг: VPN включён на прежнем',
+        () async {
+      onApi = (call) {
+        if (call == 'POST /rules') SettingsStorage.markConfigDirty();
+      };
+      final r = await run(whole, {'POST /action/rebuild-config': 500});
+      expect(r['connection_restored'], isTrue);
+      expect(calls.last, 'POST /action/start-vpn-headless');
+      expect([for (final x in r['results'] as List) (x as Map)['status']],
+          [200, 200, 0]);
+    });
+
+    test('возвращать нечего или нельзя', () async {
+      Future<void> none(List<Map<String, Object?>> list, Map<String, int> failing,
+          {Map<String, Object?>? body}) async {
+        calls.clear();
+        apiReply = (call) => failing[call] == null
+            ? null
+            : JsonResponse(body ?? const {'error': 'x'},
+                status: failing[call]!);
+        replies = [runs(list), says('ok')];
+        await chat.send('go');
+        final results = sent.last['events'] as List;
+        expect('$results', isNot(contains('connection_restored')));
+        expect(calls.where((x) => x.contains('start-vpn')),
+            failing.isEmpty ? hasLength(1) : isEmpty);
+        expect(lines(), isEmpty);
+      }
+
+      await activated();
+      // Прошла целиком.
+      await none(whole, {});
+      // В пачке нет включения.
+      await none(whole.sublist(0, 2), {'POST /rules': 400});
+      // VPN был выключен до пачки: по отметке и по ответу остановки.
+      system.vpn = TunnelStatus.disconnected;
+      await none(whole, {'POST /rules': 400});
+      system.vpn = TunnelStatus.connected;
+      // Человек трогал VPN сам, либо остановка не удалась и он включён.
+      system.leftOff = false;
+      await none(whole, {'POST /rules': 400});
+      await none(whole, {'POST /action/stop-vpn': 504});
+    });
+
+    test('остановка ответила «уже выключен» — включал не помощник', () async {
+      apiReply = (call) => switch (call) {
+            'POST /action/stop-vpn' =>
+              const JsonResponse({'ok': true, 'already_stopped': true}),
+            'POST /rules' => const JsonResponse({'error': 'x'}, status: 400),
+            _ => null,
+          };
+      await activated();
+      replies = [runs(whole), says('ok')];
+      await chat.send('go');
+      expect(event(1).containsKey('connection_restored'), isFalse);
+    });
+
+    test('без wait — тридцать секунд', () async {
+      await run([
+        whole[0], whole[1], c('POST /action/start-vpn'), //
+      ], {'POST /rules': 400});
+      expect(seenWait, '30');
     });
   });
 
@@ -739,8 +1234,12 @@ void main() {
         return hold.future;
       };
       final run = chat.approveRun(chat.entries.last as AiRunEntry);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      await chat.saved;
+      // Сообщение уже на диске: сколько это займёт, зависит от машины.
+      for (var i = 0;
+          i < 400 && !store.written.last.contains('later');
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       final left = store.written.last;
       hold.complete();
       replies = [says('gone')];
@@ -779,7 +1278,12 @@ void main() {
       for (var i = 0; i < 100 && calls.isEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
-      await chat.saved;
+      // Сообщение уже на диске: сколько это займёт, зависит от машины.
+      for (var i = 0;
+          i < 400 && !store.written.last.contains('later');
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       final left = store.written.last;
       hold.complete();
       await talk;
@@ -881,7 +1385,7 @@ void main() {
       item = on;
       replies = [runs([c('DELETE /subs/s')]), says('ok')];
       await chat.send('do');
-      expect(sent.last['delete_choice'], true);
+      expect(sent.last['delete_choice'], 'all');
       expect([card().state, card().canDisable], [AiCardState.waiting, true]);
       await chat.disableRun(card());
       expect(calls, isNot(contains('DELETE /subs/s')));
@@ -2267,14 +2771,18 @@ void main() {
       'config': true,
       'change': true,
       'api': true,
+      'keys': false,
     });
   });
 
   test('права по умолчанию и чтение прежнего файла', () async {
     expect((await store.read()).permissions.bypass, isTrue);
     final p = AiPermissions.fromJson({'bypass': false, 'logs': false});
-    expect([p.bypass, p.logs, p.config, p.change, p.api],
-        [false, false, true, true, true]);
+    expect([p.bypass, p.logs, p.config, p.change, p.api, p.keys],
+        [false, false, true, true, true, false]);
+    expect(
+        AiPermissions.fromJson(const AiPermissions(keys: true).toJson()).keys,
+        isTrue);
     expect(AiDataKind.parse('nope'), isNull);
   });
 }

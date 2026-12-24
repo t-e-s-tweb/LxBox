@@ -4,7 +4,12 @@ import 'dart:math';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'ai_level.dart';
+import 'model_usage.dart';
 import 'own_model.dart';
+import 'step_answer.dart';
+
+export 'ai_level.dart';
 
 /// Что бот делает без вопросов. [bypass] — всё; иначе включённое делает сам,
 /// а о выключенном спрашивает карточкой.
@@ -15,6 +20,7 @@ class AiPermissions {
     this.config = true,
     this.change = true,
     this.api = true,
+    this.keys = false,
   });
 
   final bool bypass;
@@ -25,12 +31,16 @@ class AiPermissions {
   /// Проверки и чтения через API; сведения о приложениях, устройстве и сети.
   final bool api;
 
+  /// Отправлять ключ сервера или подписки туда, где он ещё не используется.
+  final bool keys;
+
   AiPermissions copyWith({
     bool? bypass,
     bool? logs,
     bool? config,
     bool? change,
     bool? api,
+    bool? keys,
   }) =>
       AiPermissions(
         bypass: bypass ?? this.bypass,
@@ -38,6 +48,7 @@ class AiPermissions {
         config: config ?? this.config,
         change: change ?? this.change,
         api: api ?? this.api,
+        keys: keys ?? this.keys,
       );
 
   Map<String, Object?> toJson() => {
@@ -46,6 +57,7 @@ class AiPermissions {
         'config': config,
         'change': change,
         'api': api,
+        'keys': keys,
       };
 
   factory AiPermissions.fromJson(Object? j) {
@@ -56,20 +68,10 @@ class AiPermissions {
       config: on('config'),
       change: on('change'),
       api: on('api'),
+      // Нет в файле прежней сборки — спрашивать.
+      keys: j is Map && j['keys'] == true,
     );
   }
-}
-
-/// Уровень бота: какая модель отвечает. Выше — умнее и дороже для лимита.
-enum AiLevel {
-  low,
-  medium,
-  high;
-
-  static AiLevel parse(Object? name) => values.firstWhere(
-        (l) => l.name == name,
-        orElse: () => high,
-      );
 }
 
 /// Состояние чата на устройстве.
@@ -86,6 +88,8 @@ class AiChatDeviceState {
     this.recent = const [],
     this.ownOnly = false,
     this.own,
+    this.ownDraft,
+    this.usage = const AiModelUsage(),
   });
 
   /// Токен устройства. Есть и до активации: потерянный ответ сервера
@@ -116,6 +120,12 @@ class AiChatDeviceState {
   /// «Своя модель» с ключом человека; `null` — не подключали.
   final AiOwnModel? own;
 
+  /// Введено на экране «Своя модель», но ещё не подключено.
+  final AiOwnModel? ownDraft;
+
+  /// Сколько запросов и токенов ушло своей модели.
+  final AiModelUsage usage;
+
   /// Сколько номеров хранить: пять прошлых и текущий.
   static const kRecent = 6;
 
@@ -131,6 +141,8 @@ class AiChatDeviceState {
     List<String>? recent,
     bool? ownOnly,
     AiOwnModel? own,
+    AiOwnModel? ownDraft,
+    AiModelUsage? usage,
   }) =>
       AiChatDeviceState(
         token: token ?? this.token,
@@ -144,6 +156,25 @@ class AiChatDeviceState {
         recent: recent ?? this.recent,
         ownOnly: ownOnly ?? this.ownOnly,
         own: own ?? this.own,
+        // Подключённому черновик не нужен.
+        ownDraft: own != null || this.own != null
+            ? null
+            : ownDraft ?? this.ownDraft,
+        usage: usage ?? this.usage,
+      );
+
+  /// Без ключа своей модели: отвечает снова промокод.
+  AiChatDeviceState withoutOwn() => AiChatDeviceState(
+        token: token,
+        code: code,
+        active: active,
+        permissions: permissions,
+        server: server,
+        relay: relay,
+        usedPct: usedPct,
+        level: level,
+        recent: recent,
+        usage: usage,
       );
 
   Map<String, Object?> toJson() => {
@@ -158,6 +189,8 @@ class AiChatDeviceState {
         if (recent.isNotEmpty) 'recent': recent,
         if (ownOnly) 'own_only': true,
         'own_model': ?own?.toJson(),
+        'own_draft': ?ownDraft?.toJson(),
+        if (usage.day.isNotEmpty) 'own_usage': usage.toJson(),
       };
 
   factory AiChatDeviceState.fromJson(Map<String, dynamic> j) {
@@ -175,6 +208,8 @@ class AiChatDeviceState {
       level: AiLevel.parse(j['level']),
       ownOnly: j['own_only'] == true,
       own: AiOwnModel.fromJson(j['own_model']),
+      ownDraft: AiOwnModel.fromJson(j['own_draft'], draft: true),
+      usage: AiModelUsage.fromJson(j['own_usage']),
       recent: [
         if (j['recent'] case final List l)
           for (final x in l.take(kRecent))
@@ -194,6 +229,8 @@ class AiChatStore {
   final Directory dir;
 
   File get file => File('${dir.path}/state.json');
+
+  late final answers = AiAnswerFiles(dir);
 
   /// Подмена для тестов.
   static AiChatStore? debugOverride;

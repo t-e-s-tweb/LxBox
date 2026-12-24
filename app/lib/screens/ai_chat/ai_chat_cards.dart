@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../services/ai_chat/api_call_class.dart';
+import '../../services/ai_chat/batch_parts.dart';
 import '../../services/ai_chat/batch_runner.dart';
 import '../../services/ai_chat/chat_controller.dart';
 import '../../services/ai_chat/data_kinds.dart';
+import '../../services/ai_chat/own_model.dart';
 import '../../services/ai_chat/secret_labels.dart';
 import '../../services/ai_chat/step_guard.dart' show AiGuardPhase;
 import '../../services/format_utils.dart' show formatTimeHm;
@@ -13,7 +15,8 @@ import '../../services/l10n/locale_controller.dart';
 import '../../services/project_links.dart';
 import '../../services/url_launcher.dart' as ul;
 import 'ai_chat_code_view.dart';
-import 'ai_chat_own_model_screen.dart';
+import 'ai_chat_path_text.dart';
+import 'ai_chat_step.dart';
 import 'ai_chat_text.dart';
 
 /// Рамка карточки чата.
@@ -88,7 +91,7 @@ class AiDataCard extends StatelessWidget {
         AiDataKind.config => (
             Icons.settings_outlined,
             getLocalText.s("App settings"),
-            getLocalText.s("Servers with addresses, rules, subscriptions. Keys, passwords and subscription links are cut out."),
+            getLocalText.s("Servers with addresses, rules, subscriptions. Keys, passwords and the secret part of subscription links are cut out."),
           ),
         AiDataKind.logs => (
             Icons.article_outlined,
@@ -171,13 +174,14 @@ class AiDataCard extends StatelessWidget {
 }
 
 /// Служебная строка: что бот сделал сам — чтение, проверка, отправка данных.
-class AiServiceLine extends StatelessWidget {
+class AiServiceLine extends StatefulWidget {
   const AiServiceLine({
     super.key,
     required this.text,
     required this.state,
     this.ok = true,
     this.status,
+    this.details,
   });
 
   final String text;
@@ -185,36 +189,122 @@ class AiServiceLine extends StatelessWidget {
   final bool ok;
   final int? status;
 
+  /// Раскрывается нажатием.
+  final Widget? details;
+
+  @override
+  State<AiServiceLine> createState() => _AiServiceLineState();
+}
+
+class _AiServiceLineState extends State<AiServiceLine> {
+  bool _open = false;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = theme.colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      child: Row(children: [
-        SizedBox(
-          width: 16,
-          height: 16,
-          child: state == AiCardState.running
-              ? const Padding(
-                  padding: EdgeInsets.all(2),
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(ok ? Icons.check : Icons.close,
-                  size: 16, color: ok ? Colors.green : theme.colorScheme.error),
+    final cs = theme.colorScheme;
+    final color = cs.onSurfaceVariant;
+    final text = widget.text;
+    final status = widget.status;
+    final line = Row(children: [
+      SizedBox(
+        width: 16,
+        height: 16,
+        child: widget.state == AiCardState.running
+            ? const Padding(
+                padding: EdgeInsets.all(2),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Icon(widget.ok ? Icons.check : Icons.close,
+                size: 16, color: widget.ok ? Colors.green : cs.error),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: _withArrow(
+          context,
+          status == null ? text : '$text · $status',
+          theme.textTheme.bodySmall?.copyWith(color: color),
+          widget.details == null ? null : _open,
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(status == null ? text : '$text · $status',
-              style: theme.textTheme.bodySmall?.copyWith(color: color)),
+      ),
+    ]);
+    final details = widget.details;
+    if (details == null) {
+      return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: line);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _Unfolds(
+        open: _open,
+        onTap: () => setState(() => _open = !_open),
+        child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4), child: line),
+      ),
+      if (_open)
+        Container(
+          margin: const EdgeInsets.only(left: 28, bottom: 8),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: details,
         ),
-      ]),
-    );
+    ]);
   }
 }
 
-/// Пачка вызовов: чтения, сделанные без вопроса, — служебными строками,
-/// остальное — карточкой.
+/// Стрелка раскрытия сразу после текста; длинный переносится, она остаётся.
+/// [open] нет — раскрывать нечего.
+Widget _withArrow(BuildContext context, String text, TextStyle? style, bool? open) =>
+    open == null
+        ? Text(text, style: style)
+        : Text.rich(
+            TextSpan(style: style, children: [
+              // Неразрывно с последним словом: и на второй строке — за ним.
+              TextSpan(text: '$text\u2060'),
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: Icon(open ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ]),
+          );
+
+/// Строка, которая раскрывается нажатием: TalkBack называет её кнопкой и
+/// говорит, свёрнута ли она. Чтений подряд бывает много — 36 dp.
+class _Unfolds extends StatelessWidget {
+  const _Unfolds({required this.open, required this.onTap, required this.child});
+
+  final bool open;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: Semantics(
+          button: true,
+          expanded: open,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 36),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
 /// «Откатить всё» — после подтверждения.
 Future<void> _undoAll(BuildContext context, AiChatController chat) async {
   final since = chat.undoSince;
@@ -239,15 +329,79 @@ Future<void> _undoAll(BuildContext context, AiChatController chat) async {
   if (ok == true) await chat.undoAll();
 }
 
-class AiRunCard extends StatelessWidget {
-  const AiRunCard({super.key, required this.entry, required this.chat});
+/// Продолжает ли [e] пачку, показанную карточкой выше.
+bool aiIsLaterPart(AiChatController chat, AiRunEntry e) =>
+    e.offset > 0 && !identical(aiPartsOf(chat, e).first, e);
 
-  final AiRunEntry entry;
+/// Части пачки, к которой относится [e], по порядку.
+List<AiRunEntry> aiPartsOf(AiChatController chat, AiRunEntry e) => [
+      for (final x in chat.entries)
+        if (x is AiRunEntry && x.id == e.id && identical(x.labels, e.labels)) x,
+    ];
+
+/// Пачка вызовов: чтения, сделанные без вопроса, — служебными строками,
+/// остальное — одной карточкой, удаления в ней красным блоком на своём месте.
+class AiRunCard extends StatelessWidget {
+  const AiRunCard({super.key, required this.parts, required this.chat});
+
+  /// Часть за частью: следующая появляется, когда выполнена прошлая.
+  final List<AiRunEntry> parts;
   final AiChatController chat;
+
+  static bool _risky(AiCall c) => AiBatchRunner.isDangerous([c]);
+
+  /// Опасное, что спросят отдельно: блоком с кнопками.
+  static bool _red(AiRunEntry e) => e.dangerous && !e.disabled;
+
+  /// Опасное вперемешку с обычным: VPN выключают ради удаления. Ответ — обо
+  /// всём сразу, кнопки под карточкой.
+  static bool _mixed(AiRunEntry e) =>
+      _red(e) && e.calls.any((c) => AiBatchRunner.needsCard([c]) && !_risky(c));
+
+  /// Пачка последней частью не кончается: что будет потом.
+  static String? _then(AiRunEntry e) {
+    if (e.rest.isEmpty ||
+        e.state != AiCardState.waiting && e.state != AiCardState.running) {
+      return null;
+    }
+    final next = aiBatchParts(e.rest).first;
+    if (next.any((c) => c.method == 'DELETE')) {
+      return getLocalText.s("A deletion comes next, it will be asked about separately.");
+    }
+    return AiBatchRunner.isDangerous(next)
+        ? getLocalText.s("A change that needs attention comes next, it will be asked about separately.")
+        : getLocalText.plural("Then %d more to do.", e.rest.length);
+  }
+
+  /// Можно ли вернуть потерянное — пока решают. Об отменённом и уже
+  /// возвращённом не говорится, о сделанном сказано у «Откатить всё».
+  static String? _return(AiRunEntry e) {
+    if (e.state == AiCardState.cancelled || e.undone) return null;
+    if (!e.undoReturns) return getLocalText.s("This cannot be undone.");
+    return e.state == AiCardState.done
+        ? null
+        : getLocalText.s("You can bring it back with “Undo all”.");
+  }
+
+  /// Что «Откатить всё» сделает с удалённым; `null` — удалённого нет или
+  /// вернуть из него нечего.
+  String? _undoNote() {
+    final gone = [
+      for (final e in parts)
+        for (final (i, c) in e.calls.indexed)
+          if (_risky(c) && (e.results[i]?.ok ?? false) && e.results[i]?.disable == null)
+            c,
+    ];
+    final back = gone.where((c) => aiUndoReturns(c.method, c.path)).length;
+    if (back == 0) return null;
+    return back == gone.length
+        ? getLocalText.s("It brings back what was deleted too.")
+        : getLocalText.s("It brings back everything except what cannot be brought back.");
+  }
 
   @override
   Widget build(BuildContext context) {
-    final e = entry;
+    final e = parts.first;
     if (!e.changes && e.state != AiCardState.waiting) {
       return Column(children: [
         for (final (i, c) in e.calls.indexed)
@@ -260,54 +414,32 @@ class AiRunCard extends StatelessWidget {
                   : AiCardState.done,
               ok: e.results[i]?.ok ?? false,
               status: e.results[i]?.status,
+              details: AiStepDetails(entry: e, index: i, chat: chat),
             ),
       ]);
     }
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final danger = e.dangerous && !e.disabled;
-    // Три кнопки с обычными полями в строку на узком экране не входят.
-    const tight = EdgeInsets.symmetric(horizontal: 16);
-    return _CardFrame(danger: danger, children: [
+    final small = Theme.of(context)
+        .textTheme
+        .bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    final last = parts.last;
+    final ended =
+        last.state == AiCardState.done || last.state == AiCardState.cancelled;
+    final undo = parts.any(chat.offersUndo);
+    return _CardFrame(children: [
       _title(
-        context,
-        danger
-            ? e.deletes
-                ? getLocalText.s("Changes that delete data")
-                : getLocalText.s("Changes that need attention")
-            : e.changes
-                ? getLocalText.s("Changes")
-                : getLocalText.s("Checks"),
-        danger: danger,
-      ),
-      for (final (i, c) in e.calls.indexed)
-        _CallRow(
-          number: i + 1,
-          call: c,
-          result: e.results[i],
-          labels: e.labels,
-          state: e.state,
-          undone: e.undone,
-        ),
-      if (danger && (e.deletes || e.lost.isNotEmpty)) ...[
-        const Divider(),
-        Text(getLocalText.s("What will be lost"),
-            style: const TextStyle(fontWeight: FontWeight.w500)),
-        Text(
-          e.lost.isEmpty
-              ? getLocalText.s("This cannot be undone.")
-              : aiPresent(e.labels, e.lost),
-          style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-        ),
-      ],
-      if (e.state == AiCardState.cancelled)
+          context,
+          parts.any((e) => e.changes)
+              ? getLocalText.s("Changes")
+              : getLocalText.s("Checks")),
+      for (final e in parts) ..._part(context, e),
+      if (ended && last.rest.isNotEmpty)
+        ..._rows(_skipped(last), 0, last.rest.length),
+      if (_then(last) case final text?)
         Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(getLocalText.s("Cancelled"),
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: cs.onSurfaceVariant)),
-        ),
-      if (chat.offersUndo(e))
+            padding: const EdgeInsets.only(top: 8), child: Text(text, style: small)),
+      if (!_red(last) || _mixed(last)) ..._answer(context, last),
+      if (undo) ...[
         _buttons([
           TextButton.icon(
             icon: const Icon(Icons.undo, size: 18),
@@ -315,7 +447,121 @@ class AiRunCard extends StatelessWidget {
             onPressed: chat.canUndo ? () => _undoAll(context, chat) : null,
           ),
         ]),
-      if (e.state == AiCardState.waiting && e.canDisable)
+        if (_undoNote() case final text?)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(text, textAlign: TextAlign.end, style: small),
+          ),
+      ],
+    ]);
+  }
+
+  /// До этих вызовов дело не дошло.
+  static AiRunEntry _skipped(AiRunEntry e) =>
+      AiRunEntry(e.id, e.rest, '', e.labels, AiCardState.cancelled)
+        ..offset = e.offset + e.calls.length;
+
+  /// Строки вызовов с [from] до [to]. Ключ — номер в пачке: раскрытая строка
+  /// остаётся собой, когда карточка дописывается.
+  List<Widget> _rows(AiRunEntry e, int from, int to) => [
+        for (var i = from; i < to; i++)
+          _CallRow(
+              key: ValueKey(e.offset + i),
+              index: i,
+              call: e.calls[i],
+              entry: e,
+              chat: chat),
+      ];
+
+  List<Widget> _part(BuildContext context, AiRunEntry e) {
+    if (!_red(e)) return _rows(e, 0, e.calls.length);
+    if (!_mixed(e)) {
+      return [
+        _block(context, e, 0, e.calls.length, [
+          ..._loss(context, e),
+          ..._answer(context, e),
+        ]),
+      ];
+    }
+    final out = <Widget>[];
+    final end = e.calls.lastIndexWhere(_risky);
+    for (var i = 0; i < e.calls.length;) {
+      var to = i + 1;
+      while (to < e.calls.length && _risky(e.calls[to]) == _risky(e.calls[i])) {
+        to++;
+      }
+      if (_risky(e.calls[i])) {
+        out.add(_block(
+            context, e, i, to, [if (to > end) ..._loss(context, e)]));
+      } else {
+        out.addAll(_rows(e, i, to));
+      }
+      i = to;
+    }
+    return out;
+  }
+
+  Widget _block(BuildContext context, AiRunEntry e, int from, int to,
+          List<Widget> tail) =>
+      Padding(
+        key: ValueKey('red ${e.offset + from}'),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: _CardFrame(danger: true, children: [
+          _title(
+            context,
+            e.calls.sublist(from, to).any((c) => c.method == 'DELETE')
+                ? getLocalText.s("Deletion")
+                : getLocalText.s("Needs attention"),
+            danger: true,
+          ),
+          ..._rows(e, from, to),
+          ...tail,
+        ]),
+      );
+
+  /// Что пропадёт и вернётся ли оно. Что пропадёт — только пока решают; о
+  /// сделанном говорит строка у «Откатить всё», здесь — лишь когда её нет.
+  List<Widget> _loss(BuildContext context, AiRunEntry e) {
+    final asks = e.state == AiCardState.waiting;
+    final back = asks || _undoNote() == null ? _return(e) : null;
+    final lost = asks ? e.lost : '';
+    if (lost.isEmpty && back == null) return const [];
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme.bodyMedium;
+    return [
+      const Divider(),
+      if (lost.isNotEmpty) ...[
+        Text(getLocalText.s("What will be lost"),
+            style: const TextStyle(fontWeight: FontWeight.w500)),
+        Text(aiPresent(e.labels, lost),
+            style: text?.copyWith(color: cs.onSurfaceVariant)),
+      ],
+      if (back != null)
+        Text(back,
+            style: text?.copyWith(
+                color: e.undoReturns ? cs.onSurfaceVariant : cs.error)),
+    ];
+  }
+
+  /// Вопрос о части [e] и кнопки — или что ответили.
+  List<Widget> _answer(BuildContext context, AiRunEntry e) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    if (e.state == AiCardState.cancelled) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(getLocalText.s("Cancelled"),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant)),
+        ),
+      ];
+    }
+    if (e.state != AiCardState.waiting) return const [];
+    // Три кнопки с обычными полями в строку на узком экране не входят.
+    const tight = EdgeInsets.symmetric(horizontal: 12);
+    return [
+      if (e.canDisable)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text([
@@ -324,42 +570,40 @@ class AiRunCard extends StatelessWidget {
               getLocalText.s("The other changes will be applied."),
           ].join(' ')),
         ),
-      if (e.state == AiCardState.waiting && e.noRollback && e.changes)
+      if (e.noRollback && e.changes)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
               getLocalText.s("If the connection to the assistant is lost after this, the changes will not be undone automatically."),
-              style:
-                  theme.textTheme.bodyMedium?.copyWith(color: cs.error)),
+              style: theme.textTheme.bodyMedium?.copyWith(color: cs.error)),
         ),
-      if (e.state == AiCardState.waiting)
-        _buttons([
-          TextButton(
-            onPressed: () => chat.cancelRun(e),
-            child: Text(getLocalText.s("Cancel")),
+      _buttons([
+        TextButton(
+          onPressed: () => chat.cancelRun(e),
+          child: Text(getLocalText.s("Cancel")),
+        ),
+        if (e.canDisable)
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(padding: tight),
+            onPressed: () => chat.disableRun(e),
+            child: Text(getLocalText.s("Disable")),
           ),
-          if (e.canDisable)
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(padding: tight),
-              onPressed: () => chat.disableRun(e),
-              child: Text(getLocalText.s("Disable")),
-            ),
-          FilledButton(
-            style: danger
-                ? FilledButton.styleFrom(
-                    backgroundColor: cs.error,
-                    foregroundColor: cs.onError,
-                    padding: e.canDisable ? tight : null)
-                : null,
-            onPressed: () => chat.approveRun(e),
-            child: Text(e.deletesOnly
-                ? getLocalText.s("Delete")
-                : e.changes
-                    ? getLocalText.s("Apply all")
-                    : getLocalText.s("Allow")),
-          ),
-        ]),
-    ]);
+        FilledButton(
+          style: _red(e)
+              ? FilledButton.styleFrom(
+                  backgroundColor: cs.error,
+                  foregroundColor: cs.onError,
+                  padding: e.canDisable ? tight : null)
+              : null,
+          onPressed: () => chat.approveRun(e),
+          child: Text(e.deletesOnly
+              ? getLocalText.s("Delete")
+              : e.changes
+                  ? getLocalText.s("Apply all")
+                  : getLocalText.s("Allow")),
+        ),
+      ]),
+    ];
   }
 }
 
@@ -415,22 +659,24 @@ class AiUndoneLine extends StatelessWidget {
 
 class _CallRow extends StatefulWidget {
   const _CallRow({
-    required this.number,
+    super.key,
+    required this.index,
     required this.call,
-    required this.result,
-    required this.labels,
-    required this.state,
-    required this.undone,
+    required this.entry,
+    required this.chat,
   });
 
-  final int number;
+  final int index;
   final AiCall call;
-  final AiCallResult? result;
-  final AiSecretLabels labels;
-  final AiCardState state;
+  final AiRunEntry entry;
+  final AiChatController chat;
+
+  AiCallResult? get result => entry.results[index];
+  AiSecretLabels get labels => entry.labels;
+  AiCardState get state => entry.state;
 
   /// Изменение отменено откатом: галочка говорила бы «действует».
-  final bool undone;
+  bool get undone => entry.undone;
 
   @override
   State<_CallRow> createState() => _CallRowState();
@@ -465,14 +711,11 @@ class _CallRowState extends State<_CallRow> {
         ?_errorOf(r.disable?.status ?? r.status, r.disable?.body ?? r.body),
       if (r?.rebuild case final b?) ?_errorOf(b.status, b.body),
     ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: InkWell(
-        onTap: c.body == null ? null : () => setState(() => _open = !_open),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final any = AiStepDetails.any(widget.entry, widget.index);
+    final row = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
               width: 26,
-              child: Text('${widget.number}',
+              child: Text('${widget.entry.offset + widget.index + 1}',
                   style: TextStyle(color: cs.onSurfaceVariant))),
           Expanded(
             child: Column(
@@ -481,7 +724,8 @@ class _CallRowState extends State<_CallRow> {
                 Text(c.label.isEmpty
                     ? '${c.method} ${c.path}'
                     : aiPresent(widget.labels, c.label)),
-                Text(
+                _withArrow(
+                  context,
                   // Выключили вместо удаления — так и написано.
                   r?.disable != null
                       ? [
@@ -491,21 +735,13 @@ class _CallRowState extends State<_CallRow> {
                         ].join(' · ')
                       : '${c.method} ${aiPresent(widget.labels, c.api)}'
                           '${r == null || r.skipped ? '' : ' · ${r.status}'}',
-                  style: gray,
+                  gray,
+                  any ? _open : null,
                 ),
                 for (final u in uses) Text(u, style: gray?.copyWith(color: cs.error)),
                 for (final x in errors)
                   Text(aiPresent(widget.labels, x),
                       style: gray?.copyWith(color: cs.error)),
-                if (_open)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: SelectableText(
-                      aiPresent(widget.labels,
-                          const JsonEncoder.withIndent('  ').convert(c.body)),
-                      style: gray?.copyWith(fontFamily: 'monospace'),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -516,17 +752,35 @@ class _CallRowState extends State<_CallRow> {
                     ? Icon(Icons.undo, size: 20, color: cs.onSurfaceVariant)
                     : Icon(r.ok ? Icons.check : Icons.close,
                         size: 20, color: r.ok ? Colors.green : cs.error)
+          else if (widget.state == AiCardState.cancelled)
+            Icon(Icons.remove, size: 20, color: cs.onSurfaceVariant)
           else if (widget.state == AiCardState.running)
             const SizedBox(
                 width: 16,
                 height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2))
-          else if (c.body != null)
-            Icon(_open ? Icons.expand_less : Icons.expand_more,
-                size: 22, color: cs.onSurfaceVariant),
-        ]),
+                child: CircularProgressIndicator(strokeWidth: 2)),
+        ]);
+    if (!any) {
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5), child: row);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _Unfolds(
+        open: _open,
+        onTap: () => setState(() => _open = !_open),
+        child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5), child: row),
       ),
-    );
+      if (_open)
+        Padding(
+          padding: const EdgeInsets.only(left: 26, bottom: 6),
+          child: AiStepDetails(
+              entry: widget.entry,
+              index: widget.index,
+              chat: widget.chat,
+              path: false),
+        ),
+    ]);
   }
 }
 
@@ -576,6 +830,10 @@ class AiNoticeCard extends StatelessWidget {
       AiNoticeKind.revoked => (
           Icons.key_off_outlined,
           getLocalText.s("Your promo code was revoked. The chat is closed on this device."),
+        ),
+      AiNoticeKind.ownModel when e.noConnection => (
+          Icons.cloud_off_outlined,
+          aiNoLinkText(_provider, e.path),
         ),
       AiNoticeKind.ownModel => (
           Icons.error_outline,
@@ -646,6 +904,13 @@ class AiNoticeCard extends StatelessWidget {
             Text(text, style: TextStyle(color: fg)),
             if (e.kind == AiNoticeKind.ownModel)
               if (e.retryAt case final at?) _RetryIn(at),
+            if (e.noConnection)
+              if (aiPathOpen(e.path) case final o?)
+                TextButton(
+                  style: link,
+                  onPressed: () => o.go(context),
+                  child: Text(o.label),
+                ),
             if (action != null)
               TextButton(
                 style: link.copyWith(
@@ -662,11 +927,6 @@ class AiNoticeCard extends StatelessWidget {
                 child: Text(getLocalText.s("Undo all")),
               ),
             if (e.modelLimit && chat.ownOn) ...[
-              TextButton(
-                style: link,
-                onPressed: chat.busy ? null : () => _otherModel(context),
-                child: Text(getLocalText.s("Choose another model")),
-              ),
               TextButton(
                 style: link,
                 onPressed: () => ul.UrlLauncher.open(
@@ -693,10 +953,8 @@ class AiNoticeCard extends StatelessWidget {
     );
   }
 
-  /// Лимит у каждой модели свой: вопрос уходит выбранной.
-  Future<void> _otherModel(BuildContext context) async {
-    if (await pickAiModel(context, chat)) await chat.retry();
-  }
+  String get _provider =>
+      (chat.ownModel?.provider ?? aiProviders.first).name;
 
   /// Промокод открывает обычный режим: вопрос уходит уже в нём.
   Future<void> _enterPromo(BuildContext context) async {

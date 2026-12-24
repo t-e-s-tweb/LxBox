@@ -10,6 +10,13 @@
 
 ### Changed
 
+- **The hung-stop snapshot in the debug report is dated.** Its first line now
+  says when it was written and which app and core versions wrote it. The file
+  outlives app updates, so an old hang used to look like a fresh one. (RU:
+  Снимок зависшей остановки в отладочном отчёте получил дату. Первая строка
+  говорит, когда он записан и какими версиями приложения и ядра. Файл
+  переживает обновления, и старое зависание выглядело свежим.)
+
 - **A tap on a link adds a subscription or a server.** `lxbox://sub/…` and
   `lxbox://node/…` open L×Box and show the full subscription address or the list
   of servers; nothing is added or downloaded until you tap Add. The same links
@@ -167,6 +174,16 @@
   применяют новый конфиг; плашка называет выключенные узлы.)
 
 ### Added
+
+- **Proxy mode: a subscription that cannot be downloaded directly is tried through
+  the app's own proxy.** One more attempt, only while the VPN is connected and only
+  when the server could not be reached; the subscription provider then sees the
+  address of the VPN server. It does not work when the local proxy is set to SOCKS
+  only. (RU: Режим Proxy: подписку, которую не удалось скачать напрямую, приложение
+  пробует скачать через собственный прокси. Одна дополнительная попытка, только при
+  включённом подключении и только если сервер недоступен; провайдер подписки при
+  этом видит адрес VPN-сервера. Не работает, если локальный прокси настроен только
+  на SOCKS.)
 
 - **Debug API: snapshots.** `/snapshots` remembers the whole state of the app under
   a name — settings, sources, rules, the built config, the selected servers, VPN on
@@ -592,6 +609,13 @@
   десктопном лаунчере этого пока нет.)
 
 ### Fixed
+
+- **No needless «Config changed — restart VPN to apply».** After two restarts of
+  the VPN within a few seconds the app no longer knew which config the core was
+  running, and any saved change asked for a restart until the next one. (RU:
+  Лишней подсказки «Config changed — restart VPN to apply» больше нет. После двух
+  перезапусков VPN с разницей в несколько секунд приложение не знало, на каком
+  конфиге работает ядро, и любое сохранение просило перезапуск.)
 
 - **Replace existing no longer leaves the main direction without servers.** When
   the chosen outbound is the main direction and this choice would send every

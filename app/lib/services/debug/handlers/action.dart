@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../../../models/custom_rule.dart';
+import '../../../models/tunnel_status.dart';
 import '../../app_log.dart';
 import '../../automation/handlers.dart' as automation;
 import '../../core_reject/core_reject_runner.dart';
@@ -50,7 +51,7 @@ Future<DebugResponse> actionHandler(
     '/action/start-vpn' => _startVpn(req, ctx),
     '/action/start-vpn-headless' => _startVpnHeadless(req, ctx),
     '/action/check-config' => _checkConfig(req, ctx),
-    '/action/stop-vpn' => _stopVpn(ctx),
+    '/action/stop-vpn' => _stopVpn(req, ctx),
     '/action/reconnect' => _reconnect(req, ctx),
     '/action/reload-vpn' => _reloadVpn(req, ctx),
     '/action/clear-error' => _clearError(ctx),
@@ -312,20 +313,33 @@ Future<DebugResponse> _setGroup(DebugRequest req, DebugContext ctx) async {
 
 Future<DebugResponse> _startVpn(DebugRequest req, DebugContext ctx) async {
   final wait = vpnWaitOf(req);
+  final before = await _vpnBeforeStart();
   if (wait != null) {
     final home = ctx.requireHome();
-    return _ok('start-vpn', await waitVpnStart(home, wait, () async {
+    final waited = await waitVpnStart(home, wait, () async {
       await home.start();
       return home.startProblem;
-    }));
+    });
+    return _ok('start-vpn', {...before, ...waited});
   }
   await automation.actionStartVpn(ctx);
-  return _ok('start-vpn');
+  return _ok('start-vpn', before);
 }
 
-Future<DebugResponse> _stopVpn(DebugContext ctx) async {
-  await automation.actionStopVpn(ctx);
-  return _ok('stop-vpn');
+/// Был ли VPN включён до команды старта: тогда она ничего не запускает и
+/// изменённый конфиг не применяет. Подключение, которое ещё идёт, — отдельный
+/// случай: команда присоединяется к нему. Спрашиваем службу: экран мог отстать.
+Future<Map<String, Object?>> _vpnBeforeStart() async {
+  final status = await BoxVpnClient().getVpnStatus();
+  return {
+    'already_running': status == TunnelStatus.connected,
+    if (status == TunnelStatus.connecting) 'already_connecting': true,
+  };
+}
+
+Future<DebugResponse> _stopVpn(DebugRequest req, DebugContext ctx) async {
+  final wait = vpnWaitOf(req) ?? const Duration(seconds: kVpnStopSeconds);
+  return _ok('stop-vpn', await waitVpnStop(ctx.requireHome(), wait));
 }
 
 /// `POST /action/start-vpn-headless` — §165. Поднять VPN БЕЗ Activity/consent —
@@ -353,6 +367,7 @@ Future<DebugResponse> _startVpnHeadless(
   DebugContext ctx,
 ) async {
   final wait = vpnWaitOf(req);
+  final before = await _vpnBeforeStart();
   if (!req.qBool('guard')) {
     if (wait != null) {
       final waited = await waitVpnStart(ctx.requireHome(), wait, () async {
@@ -364,6 +379,7 @@ Future<DebugResponse> _startVpnHeadless(
         'started': true,
         'needs_consent': false,
         'guard': false,
+        ...before,
         ...waited,
       });
     }
@@ -372,6 +388,7 @@ Future<DebugResponse> _startVpnHeadless(
       'started': r.started,
       'needs_consent': r.needsConsent,
       'guard': false,
+      ...before,
     });
   }
   if (CoreRejectState.I.guardActive) {
@@ -383,7 +400,7 @@ Future<DebugResponse> _startVpnHeadless(
     final waited = await waitVpnGuard(home, wait,
         () => runCoreRejectGuard(home: home, sub: sub, headless: true));
     return _ok('start-vpn-headless',
-        {'guard': true, 'started': true, 'async': true, ...waited});
+        {'guard': true, 'started': true, 'async': true, ...before, ...waited});
   }
   // Однопоточный HTTP-сервер не должен висеть на всём прогоне: стартуем
   // асинхронно, состояние читается через GET /core_reject. Ошибку ловим
@@ -399,6 +416,7 @@ Future<DebugResponse> _startVpnHeadless(
     'guard': true,
     'started': true,
     'async': true,
+    ...before,
   });
 }
 

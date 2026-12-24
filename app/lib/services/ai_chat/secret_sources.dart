@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import '../../controllers/subscription_controller.dart';
 import '../../models/node_spec.dart';
+import '../../models/server_list.dart';
 import '../../models/template_vars.dart';
 import '../debug/debug_registry.dart';
 import '../settings_storage.dart';
@@ -20,6 +22,18 @@ class AiSecretCollector {
   final Set<NodeSpec> _seen = Set.identity();
 
   Future<void> collect() async {
+    // Подписки раньше: ключ, который есть и в них, и отдельно, — их.
+    for (final e in _registry.sub?.entries ?? const <SubscriptionEntry>[]) {
+      final list = e.list;
+      if (list is! SubscriptionServers) continue;
+      final name = e.displayName;
+      labels.collect({'kind': 'subscription', 'name': name, 'url': list.url});
+      for (final n in list.nodes) {
+        if (!_seen.add(n)) continue;
+        labels.collectSubscriptionNode(
+            name, n.emit(TemplateVars.empty).map, n.rawSource);
+      }
+    }
     labels.collect(await SettingsStorage.exportRaw());
     for (final e in _registry.sub?.entries ?? const []) {
       for (final NodeSpec n in e.list.nodes) {
@@ -35,16 +49,6 @@ Map<String, Object?> aiNodeJson(NodeSpec n) => {
       ...n.emit(TemplateVars.empty).map,
       if (n.rawSource.isNotEmpty) 'raw': n.rawSource,
     };
-
-final _addressRe = RegExp(
-    r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![a-z0-9-])'
-    r'|\d{1,3}(?:\.\d{1,3}){3}'
-    r'|(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}',
-    caseSensitive: false);
-
-/// Все адреса в тексте: имена, IPv4, IPv6.
-Set<String> aiAddressesIn(String text) =>
-    {for (final m in _addressRe.allMatches(text)) m[0]!.toLowerCase()};
 
 /// Адреса рядом с ключом [secret] — из записи сервера или подписки, которой
 /// он принадлежит; `null` — ключ не из них.

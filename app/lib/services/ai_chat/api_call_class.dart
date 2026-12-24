@@ -115,6 +115,12 @@ const Map<String, AiCallClass> kAiCallClasses = {
   'PUT /settings/vars/{key}': AiCallClass.change,
   'PUT /settings/dns_options/servers': AiCallClass.change,
   'PUT /settings/dns_options/rules': AiCallClass.change,
+  'POST /settings/dns_options/servers': AiCallClass.change,
+  'PATCH /settings/dns_options/servers/{tag}': AiCallClass.change,
+  'POST /settings/dns_options/servers/move': AiCallClass.change,
+  'POST /settings/dns_options/rules': AiCallClass.change,
+  'PATCH /settings/dns_options/rules/{key}': AiCallClass.change,
+  'POST /settings/dns_options/rules/move': AiCallClass.change,
   'POST /settings/rebuild-config': AiCallClass.change,
   'PUT /settings/core_logs_enabled': AiCallClass.change,
   'PUT /settings/core_logs_verbose': AiCallClass.change,
@@ -122,6 +128,29 @@ const Map<String, AiCallClass> kAiCallClasses = {
   'PUT /settings/vpn/keep_on_exit': AiCallClass.change,
   'PUT /settings/vpn/background_mode': AiCallClass.change,
 };
+
+/// Чего «Откатить всё» не вернёт: этого нет в снимке настроек.
+const Set<String> _kBeyondUndo = {
+  'DELETE /snapshots/{name}',
+  'DELETE /workspaces/{name}',
+  'POST /logs/clear',
+  'POST /usage/send',
+  'POST /taildrop/send',
+  'POST /taildrop/inbox/delete',
+};
+
+/// Вернёт ли снимок настроек то, что вызов удалит.
+bool aiUndoReturns(String method, String path) => !_kBeyondUndo.any((r) {
+      final at = r.indexOf(' ');
+      final want = _segments(r.substring(at + 1));
+      final got = _segments(path);
+      return r.substring(0, at) == method &&
+          want.length == got.length &&
+          [
+            for (var i = 0; i < want.length; i++)
+              want[i].startsWith('{') || want[i] == got[i],
+          ].every((x) => x);
+    });
 
 /// Переменные самого Debug API: их запись — опасное изменение.
 const Set<String> kAiDangerousVars = {

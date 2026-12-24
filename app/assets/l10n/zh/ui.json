@@ -8477,12 +8477,6 @@
   "Changes": {
     "value": "更改"
   },
-  "Changes that delete data": {
-    "value": "会删除数据的更改"
-  },
-  "Changes that need attention": {
-    "value": "需要注意的更改"
-  },
   "Checks": {
     "value": "检查"
   },
@@ -8495,8 +8489,8 @@
   "Decline": {
     "value": "拒绝"
   },
-  "Describe a problem or what you want to set up. The assistant reads the app settings and logs and makes the changes itself. Keys, passwords and subscription links are cut out of the settings. What it does without asking is set in the chat settings.": {
-    "value": "描述问题或您想设置的内容。助手会自行读取应用设置和日志并进行更改。设置中的密钥、密码和订阅链接会被移除。无需询问即可执行的操作可在聊天设置中指定。"
+  "Describe a problem or what you want to set up. The assistant reads the app settings and logs and makes the changes itself. Keys, passwords and the secret part of subscription links are cut out of the settings. What it does without asking is set in the chat settings.": {
+    "value": "描述问题或您想设置的内容。助手会自行读取应用设置和日志并进行更改。设置中的密钥、密码和订阅链接的机密部分会被移除。无需询问即可执行的操作可在聊天设置中指定。"
   },
   "Device": {
     "value": "设备"
@@ -8579,14 +8573,14 @@
   "Sent: %s": {
     "value": "已发送：%s"
   },
-  "Servers with addresses, rules, subscriptions. Keys, passwords and subscription links are cut out.": {
-    "value": "带地址的服务器、规则、订阅。密钥、密码和订阅链接已移除。"
+  "Servers with addresses, rules, subscriptions. Keys, passwords and the secret part of subscription links are cut out.": {
+    "value": "带地址的服务器、规则、订阅。密钥、密码和订阅链接的机密部分已移除。"
   },
   "Servers, rules, Directions, DNS, settings and VPN restart.": {
     "value": "服务器、规则、出口方向、DNS、设置以及重启 VPN。"
   },
-  "Servers, rules, subscriptions. Keys, passwords and subscription links are cut out.": {
-    "value": "服务器、规则、订阅。密钥、密码和订阅链接已移除。"
+  "Servers, rules, subscriptions. Keys, passwords and the secret part of subscription links are cut out.": {
+    "value": "服务器、规则、订阅。密钥、密码和订阅链接的机密部分已移除。"
   },
   "The answer and your question will be sent to the L×Box developer.": {
     "value": "该回答和您的问题将发送给 L×Box 开发者。"
@@ -8597,8 +8591,8 @@
   "The assistant did not answer. Your message is not lost.": {
     "value": "助手没有回答。您的消息没有丢失。"
   },
-  "The assistant does everything below without asking. It still asks before deleting data or sending a key to a new address.": {
-    "value": "助手无需询问即可执行以下所有操作。删除数据或将密钥发送到新地址前仍会询问。"
+  "The assistant does everything below without asking. It still asks before deleting data.": {
+    "value": "助手无需询问即可执行以下所有操作。删除数据前仍会询问。"
   },
   "The assistant does what is on below without asking. It asks in the chat about the rest.": {
     "value": "助手会直接执行下方已开启的操作，其余操作会在聊天中询问。"
@@ -8834,14 +8828,230 @@
   "Your Google API key, no promo code.": {
     "value": "使用您的 Google API 密钥，无需优惠码。"
   },
+  "open the settings of your model": {
+    "value": "打开自己的模型设置"
+  },
+  "Lines shown: %1$s of %2$s": {
+    "value": "已显示行数：%1$s / %2$s"
+  },
+  "The answer was not saved.": {
+    "value": "回答未保存。"
+  },
+  "No answer yet.": {
+    "value": "尚无回答。"
+  },
+  "Not run: the step before it failed.": {
+    "value": "未执行：上一步失败。"
+  },
+  "Not run.": {
+    "value": "未执行。"
+  },
+  "Copy all": {
+    "value": "全部复制"
+  },
+  "Request body": {
+    "value": "请求内容"
+  },
+  "%1$s, key %2$s": {
+    "value": "%1$s，密钥 %2$s"
+  },
+  "You can bring it back with “Undo all”.": {
+    "value": "可以用“全部撤销”恢复。"
+  },
+  "The changes stopped on an error. The app turned the VPN back on.": {
+    "value": "更改因错误而停止。应用已重新开启 VPN。"
+  },
+  "The VPN did not turn back on: %s": {
+    "value": "VPN 未能重新开启：%s"
+  },
+  "A deletion comes next, it will be asked about separately.": {
+    "value": "接下来是删除操作，将单独询问。"
+  },
+  "A change that needs attention comes next, it will be asked about separately.": {
+    "value": "接下来是需要注意的更改，将单独询问。"
+  },
+  "Then %d more to do.": {
+    "value": {
+      "other": "之后还有 %d 项操作。"
+    }
+  },
+  "Send keys to new addresses": {
+    "value": "将密钥发送到新地址"
+  },
+  "The key of a server or a subscription, where it is not used yet.": {
+    "value": "服务器或订阅的密钥，发往尚未使用它的地址。"
+  },
+  "%s model": {
+    "value": "%s 模型"
+  },
+  "%s s": {
+    "value": "%s 秒"
+  },
+  "%s: answers": {
+    "value": "%s：有回答"
+  },
+  "%s: checking…": {
+    "value": "%s：正在检查…"
+  },
+  "%s: could not be checked": {
+    "value": "%s：无法检查"
+  },
+  "%s: no connection": {
+    "value": "%s：无连接"
+  },
+  "%s: not checked, no connection to the L×Box server": {
+    "value": "%s：未检查，无法连接 L×Box 服务器"
+  },
+  "%s: refused": {
+    "value": "%s：被拒绝"
+  },
+  "A routing rule blocks %s.": {
+    "value": "路由规则阻止了 %s。"
+  },
+  "A routing rule sends it past the VPN: choose a Direction in it.": {
+    "value": "路由规则使其绕过 VPN：请在规则中选择方向。"
+  },
+  "Change the routing rule.": {
+    "value": "请更改路由规则。"
+  },
+  "Check connection": {
+    "value": "检查连接"
+  },
+  "Choose another server in the Direction %s.": {
+    "value": "请在方向 %s 中选择其他服务器。"
+  },
+  "Choose another server.": {
+    "value": "请选择其他服务器。"
+  },
+  "Delete the key": {
+    "value": "删除密钥"
+  },
+  "Delete the key?": {
+    "value": "删除密钥？"
+  },
+  "It cannot perform actions.": {
+    "value": "它无法执行操作。"
+  },
+  "L×Box server: checking…": {
+    "value": "L×Box 服务器：正在检查…"
+  },
+  "L×Box server: connected": {
+    "value": "L×Box 服务器：已连接"
+  },
+  "L×Box server: connected by the backup address": {
+    "value": "L×Box 服务器：已通过备用地址连接"
+  },
+  "L×Box server: no connection": {
+    "value": "L×Box 服务器：无连接"
+  },
+  "No connection to %1$s through “%2$s” (Direction %3$s). Choose another server.": {
+    "value": "无法通过“%2$s”（方向 %3$s）连接 %1$s。请选择其他服务器。"
+  },
+  "No connection to %1$s through “%2$s”. Choose another server.": {
+    "value": "无法通过“%2$s”连接 %1$s。请选择其他服务器。"
+  },
+  "No connection to %s directly, without the VPN. A routing rule says so: choose a Direction in it.": {
+    "value": "无法不经 VPN 直接连接 %s。这是路由规则的设置：请在规则中选择方向。"
+  },
+  "No connection to %s directly, without the VPN. The VPN does not carry L×Box now: check the VPN mode and the app list.": {
+    "value": "无法不经 VPN 直接连接 %s。当前 VPN 不承载 L×Box：请检查 VPN 模式和应用列表。"
+  },
+  "No connection to %s through the VPN. Choose another server.": {
+    "value": "无法通过 VPN 连接 %s。请选择其他服务器。"
+  },
+  "No connection to %s.": {
+    "value": "无法连接 %s。"
+  },
+  "No connection to %s. Try turning on the VPN.": {
+    "value": "无法连接 %s。请尝试开启 VPN。"
+  },
+  "Open %s": {
+    "value": "打开 %s"
+  },
+  "Open VPN settings": {
+    "value": "打开 VPN 设置"
+  },
+  "Open rules": {
+    "value": "打开规则"
+  },
+  "The VPN does not carry L×Box now: check the VPN mode and the app list.": {
+    "value": "当前 VPN 不承载 L×Box：请检查 VPN 模式和应用列表。"
+  },
+  "The chat will go on with the promo code, the conversation stays.": {
+    "value": "聊天将继续使用优惠码，对话会保留。"
+  },
+  "Try turning on the VPN.": {
+    "value": "请尝试开启 VPN。"
+  },
+  "Without the key the AI chat turns off and the conversation is erased from this device. On the server the conversation is kept for up to 30 days.": {
+    "value": "没有密钥，AI 聊天将关闭，对话会从此设备删除。服务器上的对话最多保留 30 天。"
+  },
+  "blocked by a rule": {
+    "value": "被规则阻止"
+  },
+  "past the VPN": {
+    "value": "绕过 VPN"
+  },
+  "path unknown": {
+    "value": "路径未知"
+  },
+  "without VPN": {
+    "value": "不经 VPN"
+  },
+  "%sM tokens": {
+    "value": "%s 百万词元"
+  },
+  "%sK tokens": {
+    "value": "%s 千词元"
+  },
+  "Today: %s": {
+    "value": "今天：%s"
+  },
+  "Model usage": {
+    "value": "模型用量"
+  },
+  "This conversation": {
+    "value": "本次对话"
+  },
+  "Today": {
+    "value": "今天"
+  },
+  "Today by model": {
+    "value": "今天按模型"
+  },
+  "Only this chat is counted here. The numbers in your %s account may differ.": {
+    "value": "这里只统计本聊天。你的 %s 账户中的数字可能不同。"
+  },
+  "1 request": {
+    "value": "1 次请求"
+  },
+  "%d requests": {
+    "value": {
+      "other": "%d 次请求"
+    }
+  },
+  "%d tokens": {
+    "value": {
+      "other": "%d 词元"
+    }
+  },
+  "Deletion": {
+    "value": "删除"
+  },
+  "Needs attention": {
+    "value": "需要注意"
+  },
+  "It brings back what was deleted too.": {
+    "value": "也会恢复已删除的内容。"
+  },
+  "It brings back everything except what cannot be brought back.": {
+    "value": "将恢复除无法恢复内容之外的所有内容。"
+  },
   "Own model": {
     "value": "自己的模型"
   },
   "Provider": {
     "value": "服务商"
-  },
-  "Model": {
-    "value": "模型"
   },
   "API key": {
     "value": "API 密钥"
@@ -8860,9 +9070,6 @@
   },
   "The model could not be checked. Try again later.": {
     "value": "无法检查模型，请稍后再试。"
-  },
-  "The model answers but cannot perform actions. Choose another model.": {
-    "value": "模型可以应答，但无法执行操作。请选择其他模型。"
   },
   "You can try again now.": {
     "value": "现在可以重试。"
@@ -8891,23 +9098,14 @@
   "The conversation is removed from this device. On the server the conversation and the assistant's short notes about it are kept for up to 30 days. You will be able to turn usage statistics off in App Settings.": {
     "value": "对话将从此设备移除。对话及助手关于它的简短笔记在服务器上最多保留 30 天。之后您可以在应用设置中关闭使用统计。"
   },
-  "Choose another model": {
-    "value": "选择其他模型"
-  },
   "You do not need to set up payment (Set up billing).": {
     "value": "无需设置付款（Set up billing）。"
   },
   "Your limits at %s": {
     "value": "您在 %s 的限额"
   },
-  "Check model": {
-    "value": "检查模型"
-  },
-  "Tap “Check model”.": {
-    "value": "点击“检查模型”。"
-  },
-  "The model answers. Tap “Connect”.": {
-    "value": "模型可以应答。请点击“连接”。"
+  "Tap “Check connection”.": {
+    "value": "点击“检查连接”。"
   },
   "Use the promo code": {
     "value": "改用优惠码"

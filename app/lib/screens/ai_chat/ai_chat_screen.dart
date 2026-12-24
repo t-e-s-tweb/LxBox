@@ -16,6 +16,7 @@ import 'ai_chat_own_model_screen.dart';
 import 'ai_chat_settings_screen.dart';
 import 'ai_chat_text.dart';
 import 'ai_chat_thinking.dart';
+import 'ai_chat_usage.dart';
 
 /// AI-чат (802): ввод кода, затем разговор.
 class AiChatScreen extends StatefulWidget {
@@ -153,10 +154,28 @@ class _AiChatScreenState extends State<AiChatScreen> {
             actions: [
               if (_chat.active) ...[
                 if (_chat.ownOn)
-                  IconButton(
-                    icon: const AiOwnModelIcon(),
-                    tooltip: '${getLocalText.s("Model")}: ${_chat.ownModel!.model}',
-                    onPressed: () => pickAiModel(context, _chat),
+                  // Подсказку долгое нажатие не показывает: оно открывает экран.
+                  // Для TalkBack это одна кнопка с двумя действиями.
+                  MergeSemantics(
+                    child: Tooltip(
+                      message:
+                          '${getLocalText.s("Intelligence")}: '
+                          '${aiOwnLevelLabel(_chat.ownModel!)}, '
+                          '${getLocalText.s("Own model")}',
+                      triggerMode: TooltipTriggerMode.manual,
+                      child: Semantics(
+                        onLongPressHint:
+                            getLocalText.s("open the settings of your model"),
+                        child: IconButton(
+                          icon: AiOwnLevelIcon(_chat.ownModel!),
+                          onPressed: () => pickAiOwnLevel(context, _chat),
+                          onLongPress: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      AiChatOwnModelScreen(chat: _chat))),
+                        ),
+                      ),
+                    ),
                   )
                 else
                   IconButton(
@@ -259,7 +278,10 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   Widget _list(BuildContext context) {
     final rows = [
-      for (final e in _chat.entries) _entry(context, e),
+      for (final e in _chat.entries)
+        // Части пачки — на карточке первой из них.
+        if (e is! AiRunEntry || !aiIsLaterPart(_chat, e))
+          KeyedSubtree(key: ObjectKey(e), child: _entry(context, e)),
       if (aiGuardStatus(_chat.phase) case final text?)
         AiChatThinking(status: text)
       else if (_chat.busy && !_working)
@@ -277,6 +299,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
         itemCount: rows.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (_, i) => rows[rows.length - 1 - i],
+        // Лента растёт с начала списка: раскрытое остаётся у своей карточки.
+        findItemIndexCallback: (key) {
+          final i = rows.indexWhere((r) => r.key == key);
+          return i < 0 ? null : rows.length - 1 - i;
+        },
       ),
     );
   }
@@ -291,9 +318,13 @@ class _AiChatScreenState extends State<AiChatScreen> {
         AiUserEntry() => _user(context, e),
         AiAnswerEntry() => _answer(context, e),
         AiDataEntry() => AiDataCard(entry: e, chat: _chat),
-        AiRunEntry() => AiRunCard(entry: e, chat: _chat),
+        AiRunEntry() => AiRunCard(parts: aiPartsOf(_chat, e), chat: _chat),
         AiAsksFirstEntry() => AiServiceLine(
             text: aiAsksFirstText(), state: AiCardState.done),
+        AiVpnBackEntry() => AiServiceLine(
+            text: aiVpnBackText(e),
+            state: AiCardState.done,
+            ok: e.error == null),
         AiSavedEntry() => AiServiceLine(
             text: aiSavedText(e), state: AiCardState.done),
         AiUndoneEntry() => AiUndoneLine(entry: e),
@@ -427,7 +458,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
           if (used != null && !_chat.ownOn)
             Text(getLocalText.s("Limit used: %d%%", used),
                 textAlign: TextAlign.center, style: small),
-          const SizedBox(height: 8),
+          if (_chat.ownOn) AiUsageLine(chat: _chat),
+          SizedBox(height: _chat.ownOn ? 2 : 8),
           TextField(
             controller: _input,
             enabled: !_chat.locked,

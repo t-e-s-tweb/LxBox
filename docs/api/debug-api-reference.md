@@ -269,7 +269,7 @@ curl -X POST -H "$HDR" "$BASE/logs/clear?source=core"
 | `POST /action/start-vpn` | `wait` | `runCoreRejectGuard(guard=false)` → прежний `home.start()` через Activity (может показать consent-диалог), **без** цикла страховки. Публичный Intent API этот путь не зовёт — native `LxBoxIntentReceiver` идёт в `BoxVpnService.start` напрямую. При поднятом VPN ничего не делает и изменённый конфиг не применяет: для этого `reload-vpn` или `reconnect` |
 | `POST /action/start-vpn-headless` | `guard=true`, `wait` | старт VPN **без** Activity/consent, прямо через `BoxVpnService.start()`. Работает только если VPN-разрешение уже выдано (`VpnService.prepare()==null`). Для self-test/automation. → `{"ok":true,"action":"start-vpn-headless","started":<bool>,"needs_consent":<bool>}`. `guard=true` — старт **через страховку** асинхронно: тот же автомат, что на кнопке Start, но реальные старты — headless (`startVpnHeadless`, не Activity) → `{guard:true, started:true, async:true}` сразу; фазу/исход читать через `GET /core_reject` (409 если прогон уже идёт). Диалога предела на экране нет — `POST /core_reject/prompt?answer=keep` можно заранее или пока висит вопрос. Без флага — как старт с плитки: отказ ядра чинит служба VPN и повторяет старт один раз |
 | `POST /action/check-config` | `timeout_ms=<N>` | `Libbox.checkConfig`: с телом запроса проверяет **этот** JSON; без тела — **текущий собранный** конфиг на диске (не пересобранный на лету). Та же проверка, которой страховка крутит тихий цикл, но одним выстрелом и без туннеля. → `{config_ok:<bool>, error, ms, bytes}`, где `error` — **сырой** текст ядра (его и разбирает PARSING_PRINCIPLES §9). Сервер однопоточный, поэтому ждём с потолком: `timeout_ms` по умолчанию 10000, не больше таймаута запроса; не успели — 409 |
-| `POST /action/stop-vpn` | — | `BoxVpnService.stop()` (кооперативный, ждёт Stopped от ядра). Идущий прогон страховки гасится, как `POST /core_reject/cancel`: исход `stopped_by_user`, финального старта нет. Так же действуют кнопка Stop, плитка QS, Intent API и Locale |
+| `POST /action/stop-vpn` | `wait` | `BoxVpnService.stop()` (кооперативный). Ответ приходит, когда VPN остановлен и ядро закрыто: `POST /folders/{id}/probe` и другие вызовы, которым нужен выключенный VPN, можно слать следом. Ждёт до 10 с, `wait=<1..60>` меняет срок. → `{"ok":true,"action":"stop-vpn","already_stopped":<bool>,"waited_ms":<N>}`; `already_stopped:true` — VPN был выключен до вызова. Не успел → 504 `{"error":{"code":"not_stopped","message":"…"},"state":"…","waited_ms":<N>}`, остановка может ещё идти. Идущий прогон страховки гасится, как `POST /core_reject/cancel`: исход `stopped_by_user`, финального старта нет. Так же действуют кнопка Stop, плитка QS, Intent API и Locale |
 | `POST /action/reconnect` | `wait` | Stop→Start одной командой под общим busy-wrap. Если туннель down — делегирует в `start()`. Изменённый конфиг сначала проверяет ядро: если не приняло, VPN не останавливается, причина — в `error`. → `{"ok":true,"action":"reconnect","error"?:<текст ядра>}` |
 | `POST /action/reload-vpn` | `wait` | in-place reload sing-box runtime **без** убийства Android-сервиса (cooldown-gated через `canReload`; туннель дропается ~3с). Изменённый конфиг сначала проверяет ядро. `applied:false` — reload не выполнен: недоступен (не connected / в cooldown) или ядро не приняло конфиг (VPN остаётся на прежнем, причина — в `error`). → `{"ok":true,"action":"reload-vpn","applied":<bool>,"error"?:<текст ядра>}` |
 | `POST /action/clear-error` | — | сброс `lastError`-баннера программно (после того как automation обработала/спровоцировала ошибку). → `{"ok":true,"action":"clear-error"}` |
@@ -292,6 +292,11 @@ curl -X POST -H "$HDR" "$BASE/logs/clear?source=core"
 
 - Подключился — обычный ответ и `"connected":true,"waited_ms":<N>`. У `reconnect` и `reload-vpn` прежнее соединение не считается: нужен
   новый подъём или законченный перезапуск ядра. У `start-vpn` годится уже поднятый VPN.
+- `start-vpn` и `start-vpn-headless` всегда, с `wait` и без, отвечают
+  `already_running`: `true` — VPN был включён до вызова, ничего не запущено и
+  изменённый конфиг не применён (`reload-vpn` или `reconnect`); `false` — не был.
+  Подключение ещё шло — `already_running: false`, `already_connecting: true`:
+  вызов присоединился к нему.
 - Не подключился — 504 `{"error":{"code":"not_connected","message":"…"},"state":"<состояние>","reason"?:"<причина>","waited_ms":<N>}`.
   Ошибка старта, отказ ядра принять конфиг и нет разрешения VPN — сразу, без ожидания срока.
 - Не целое число от 1 до 60 — 400, команда не выполняется. Предел времени запроса растёт на `wait`.
@@ -518,7 +523,7 @@ curl -s -X PATCH -H "$HDR" "$BASE/folders/$FID/members/0?rebuild=true" \
 | Endpoint | Метод | Body |
 |---|---|---|
 | `/subs` | GET | `?reveal=true` — clear URLs |
-| `/subs` | POST | `{"input":"<url\|URI\|WG-ini\|JSON-outbound>"}` → 201 `{id, kind, tags}` (одна запись) или `{ids, count, tags}`; `tags` — итоговые теги узлов в конфиге (с эмодзи и префиксом); `impair` сохраняет тег как передан |
+| `/subs` | POST | `{"input":"<url\|URI\|WG-ini\|JSON-outbound>"}` → 201 `{id, kind, tags, nodes_count, last_update_status, problem?}` (одна запись) или `{ids, count, tags}`; 201 значит «адрес сохранён», а не «серверы есть»: их число — `nodes_count`, почему их нет — `problem` (есть и в `GET /subs/{id}`); `tags` — итоговые теги узлов в конфиге (с эмодзи и префиксом); `impair` сохраняет тег как передан |
 | `/subs/{id}` | GET | `?reveal=true`, `?warnings=true` — см. ниже |
 | `/subs/{id}` | PATCH | subset: `raw` (только одиночный сервер, см. [ниже](#тело-одиночного-сервера--raw))/name/enabled/tag_prefix/update_interval_hours/override_detour/register_detour_{servers,in_auto}/use_detour_servers/replace_detour_chain/detour_only_missing/url + on_update_action/import_rules_enabled/identity + `tls` (частичная правка, `null` — наследовать). `override_detour` — ссылка на узел `{folder_id?, tag}`, `null` снимает |
 | `/subs/{id}` | DELETE | `?target=T` — у одиночного сервера: куда перейдут правила, `route_final` и DNS-серверы на его узлах: `direct-out`, включённые Направления, `vpn-1` (иное — 400); `healed {target, tags}` в ответе. На сервер ссылаются, а `target` нет — 409, ничего не удалено; ссылки — в `conflicts` (`{kind: rule \| route_final \| dns_server, name}`) |
@@ -1639,8 +1644,20 @@ Scoped writes на `SettingsStorage`. Generic `PUT /state/storage?key=X` **на�
 | `/settings/mtu` | PUT | `{"tun":1280..65535}` или `{"node":"<тег>","mtu":576..9000}`. Вступает в силу после `rebuild-config` и `reload-vpn`. Узел подписки, одно имя у нескольких узлов → 409; узла с MTU нет → 404. Размеры даёт `POST /action/pathmtu` (`recommend`). |
 | `/settings/vars/{key}` | PUT | `{"value":"<str>"}`. Для ключей с side-effect-hook (`app_language`) запись идёт через владеющий сервис, не через голый `setVar` — см. «Side-effect vars» ниже. У переменной шаблона с закрытым списком (`tun_stack`, `log_level`, `dns_strategy`, `mtu_align`, `wg_build_max` и другие) значение не из списка → 400 с перечнем допустимых, ничего не записано. `tun_stack`: `go`, `system`; прежние `gvisor` и `mixed` принимаются и записываются как `go`, в ответе `value` — записанное. Открытый список (`urltest_interval` и подобные) и переменная без списка принимают любую строку. |
 | `/settings/vars/{key}` | DELETE | — (удаляет ключ; не пишет пустую строку). Для hook-ключей = сброс к дефолту через тот же сервис. |
-| `/settings/dns_options/servers` | PUT | `{"servers":[<запись dns.servers[]>]}` — только записи формы 1.0, как их отдаёт `GET /state/storage` → `dns.servers`: `{kind:"user", tag, enabled, body, description?}` (`body` — partial sing-box без `tag`), `{kind:"preset", ref:"<preset_id>:<tag>", enabled}` (`<tag>` — тег внутри пресета; вся строка — тег сервера в конфиге, например `ru-direct:dns_ru`; повтор пространства `ru-direct:ru-direct:…` ранних сборок 2.23.3 читается как одно), `{kind:"template", tag, enabled, vars?}` (значение `vars` не из закрытого списка переменной, например `dns_ip`, → 400 с перечнем; сохранённая запись принимается обратно). Список заменяется целиком. Форма 2.23.2 (`kind: inline`, `varValues`, снимок без `kind`) → 400 с образцом записи, хранение не трогается. → `{ok, action:"settings-dns-servers", count}`. Путь URL прежний: это адрес API, не ключ файла. |
-| `/settings/dns_options/rules` | PUT | `{"rules":[<запись dns.rules[]>]}` — только записи формы 1.0: `{kind:"user", name, enabled, body}` (`body` — правило sing-box с `server`), `{kind:"preset", ref:"<preset_id>", enabled}`, `{kind:"srs", name, id, …}`, `{kind:"template", name, enabled}`. Форма 2.23.2 (`kind: inline` с `rule`, `presetId`) и строка JSON (`rules_json`) → 400 с образцом записи. → `{ok, action:"settings-dns-rules", count}`. |
+| `/settings/dns_options/servers` | GET | → `{servers:[{tag, index, kind, enabled, record, used_by:[{kind,name}], turn_off_needs_target}]}` в порядке списка; `record` — запись хранилища как лежит; `turn_off_needs_target` — выключить без `?target=` нельзя. |
+| `/settings/dns_options/servers/{tag}` | GET | → один такой сервер. Тег пресетного — с пространством: `ru-direct:dns_ru`. Тег в пути кодируется: `Home%20tailnet-dns`. |
+| `/settings/dns_options/servers` | POST | Одна запись в конец списка или после `"after":"<тег>"\|null` (`null` — первой): `{kind:"user", tag, enabled?, body, description?}` или `{kind:"template", tag, vars?}` из `GET /catalog/dns_servers`. Тег занят → 409, `kind:"preset"` → 400. → 201, сервер. |
+| `/settings/dns_options/servers/{tag}` | PATCH | Только меняемые поля: `enabled`, `description`, `body` и `vars` (сливаются по ключам, `null` убирает ключ), `tag` (только `kind:"user"`, ссылки переходят на новый). `"enabled": false` у сервера, на который ссылаются, → 409 с `conflicts`, с `?target=<тег>` ссылки переходят на него. Группу без единого включённого члена не включить → 409. |
+| `/settings/dns_options/servers/{tag}` | DELETE | Сервер, на который ссылаются, без `?target=<тег>` → 409 с `conflicts`, ничего не удалено. → `{ok, action, tag, moved?:{target, refs}}`. Своя правка сервера пресета удаляется в сервер пресета (`action:"dns-server-reset"`). |
+| `/settings/dns_options/servers/move` | POST | `{"tag","after":"<тег>"\|null}`; `null` — в начало. → `{ok, order:[tag]}`. |
+| `/settings/dns_options/rules` | GET | → `{rules:[{key, index, kind, name, enabled, record}]}` в порядке списка. |
+| `/settings/dns_options/rules/{key}` | GET | → одно правило. |
+| `/settings/dns_options/rules` | POST | Одно правило в начало списка или после `"after":"<key>"`: `{kind:"user", name, enabled?, body}` (`body` — правило sing-box с `server`). Сервера нет или он выключен → 400; такое же правило уже есть → 409. |
+| `/settings/dns_options/rules/{key}` | PATCH | `name`, `enabled`, `body` (сливается по ключам, `null` убирает ключ). |
+| `/settings/dns_options/rules/{key}` | DELETE | → `{ok, action, key, kind, name}`. |
+| `/settings/dns_options/rules/move` | POST | `{"rule":"<key>","after":"<key>"\|null}`. Правила пресетов двигаются одной группой. → `{ok, order:[…]}`. |
+| `/settings/dns_options/servers` | PUT | `{"servers":[<запись dns.servers[]>]}` — только записи формы 1.0, как их отдаёт `GET /state/storage` → `dns.servers`: `{kind:"user", tag, enabled, body, description?}` (`body` — partial sing-box без `tag`), `{kind:"preset", ref:"<preset_id>:<tag>", enabled}` (`<tag>` — тег внутри пресета; вся строка — тег сервера в конфиге, например `ru-direct:dns_ru`; повтор пространства `ru-direct:ru-direct:…` ранних сборок 2.23.3 читается как одно), `{kind:"template", tag, enabled, vars?}` (значение `vars` не из закрытого списка переменной, например `dns_ip`, → 400 с перечнем; сохранённая запись принимается обратно). **Список заменяется целиком: сервер, которого в теле нет, удаляется** (`removed` в ответе); для одного сервера — вызовы выше. Форма 2.23.2 (`kind: inline`, `varValues`, снимок без `kind`) → 400 с образцом записи, хранение не трогается. → `{ok, action:"settings-dns-servers", count, removed:[tag]}`. Путь URL прежний: это адрес API, не ключ файла. |
+| `/settings/dns_options/rules` | PUT | `{"rules":[<запись dns.rules[]>]}` — только записи формы 1.0: `{kind:"user", name, enabled, body}` (`body` — правило sing-box с `server`), `{kind:"preset", ref:"<preset_id>", enabled}`, `{kind:"srs", name, id, …}`, `{kind:"template", name, enabled}`. Форма 2.23.2 (`kind: inline` с `rule`, `presetId`) и строка JSON (`rules_json`) → 400 с образцом записи. **Правило, которого в теле нет, удаляется** (`removed`: имя, `ref` или `key`). → `{ok, action:"settings-dns-rules", count, removed:[…]}`. |
 | `/settings/config_locked` | PUT | `{"locked": true\|false}` — toggle auto-rebuild lock. true → `generateConfig` возвращает null silently, custom config через `PUT /config` не перетирается UI. |
 | `/settings/core_logs_enabled` | GET | →`{"enabled": bool}` — текущее состояние forwarding'а sing-box логов в `/logs/core`. |
 | `/settings/core_logs_enabled` | PUT | `{"enabled": true\|false}` — включить/выключить forward. **Требует полного рестарта процесса** (`am force-stop` + relaunch, либо UI Quit & reopen) — `Libbox.setup` one-shot per process, stop/start VPN **не** перечитывает флаг. Default false. Storage в SharedPreferences (`boxvpn_boot.core_logs_enabled`), не в `lxbox_settings.json`. |
@@ -1662,6 +1679,31 @@ Scoped writes на `SettingsStorage`. Generic `PUT /state/storage?key=X` **на�
 | `/settings/vpn/background_mode` | GET | →`{"mode": "never"\|"lazy"\|"always"}` — Foreground-service режим. |
 | `/settings/vpn/background_mode` | PUT | `{"mode": "never"\|"lazy"\|"always"}` — `never` — туннель всегда активен (default); `lazy` — pause только в deep Doze; `always` — pause при выключении экрана. `mode` вне набора → 400 (валидатор `BackgroundMode.isValid`; в отличие от чтения, где мусор молча fallback'ит в `never`). Применяется при следующем VPN connect. |
 | `/settings/rebuild-config` | POST | — (alias для `/action/rebuild-config`) |
+
+**DNS по одной записи.** Меняется одна запись, остальные лежат в файле теми же
+байтами и в том же порядке, с ключами прежних версий.
+
+- Адрес правила — `key` (`r-…`): своего id у записи нет, имя бывает пустым и
+  повторяется. `key` считается из содержимого без `enabled`, поэтому не зависит
+  от места и выключателя: предыдущий вызов сдвинул список — следующий всё равно
+  попадёт в своё правило или получит 404. После правки `name` или `body` он
+  новый, приходит в ответе. Вместо `key` годятся имя, `ref` пресета и `id`
+  srs-правила, если подходят одному правилу; иначе 409 с перечнем в `conflicts`.
+  У одинаковых по содержимому правил в адресе номер и их число: `r-…-2of3`; ушло
+  одно — адреса остальных новые. Создать второе такое же или поменять одинаковые
+  местами → 409.
+- `conflicts[].kind` у сервера: `dns_final`, `dns_default_domain_resolver`,
+  `dns_rule`, `rule` (DNS и Resolve правила маршрутизации, JSON-правило,
+  переменная пресета), `dns_group`, `dns_server` (`domain_resolver`), `node`
+  (`domain_resolver` своего узла), `mixin`, `preset`. `fixed: true` — место в
+  шаблоне, `target` его не переводит: такой сервер можно только выключить.
+- Замена — включённый сервер списка, который сам на удаляемом не держится; для
+  резолверов и групп не `fakeip` и не `hosts`. Негодная → 400 с перечнем годных.
+- Выключить можно члена группы, в которой остаются другие включённые.
+- Запись пресета (`kind:"preset"`) здесь не удаляется и не выключается: сборка
+  вернула бы её. 400 называет готовый вызов — `PATCH /rules/{id}` с
+  `vars_values`, где `dns_enable` = `"false"`, а у пресета без него
+  `{"enabled": false}`.
 
 **Route final:**
 ```bash

@@ -369,9 +369,25 @@ and puts the secret back in the model's calls before running them.
    the chat is labelled before sending, and the model adds it with
    `POST /subs` and the label — no separate input field.
    Plain replacement misses a secret that is **encoded**. So:
-   - fields that hold a source as text — `origin.raw`, `raw`, `uri`, a
-     subscription body — get one label for the whole value (a `vmess://` link
-     is base64: the key inside it is not found as a string);
+   - fields that hold a source as text — `origin.raw`, `raw`, `uri` — and
+     links in any text are taken apart, and only the keys get labels (owner,
+     2026-12-23: «Мы положили ключ в справочник — теперь справочник
+     применяется ко всем данным которые ходят туда сюда»). The model sees host, port,
+     SNI and name and can change them. The key is found by its place in the
+     link, not by searching for its value: a short password cannot be
+     searched for, and one equal to the host would spoil the link. Every key
+     of the parsed node must be found and the link put back together must
+     give the same node; otherwise — `vmess` and other forms with the host inside
+     base64, an unreadable link — one label for the whole value. In `ss` and
+     `socks` links with a base64 pair before `@` that part is one label;
+   - of a subscription link the host is visible, the path and the parameters
+     are one label. In a message any web link with a path or parameters is
+     treated so;
+   - in a WireGuard INI the keys get labels;
+   - a label inside a server link gets its value back URL-encoded. The host
+     on the card is the one the app's own parser reads. A key that goes to a
+     host its record does not have is asked about unless *Send keys to new
+     addresses* or *Bypass permissions* is on;
    - each secret is also searched for in its URL-encoded and JSON-escaped
      forms;
    - in every URL the user-info (`user:password@`) gets a label. The query
@@ -526,6 +542,198 @@ field, a limit or an inactive code.
 - Broken connection, closed app, a limit: the queue is kept on the phone and goes
   once, with Try again.
 
+## Own model screen: saved without Connect (owner, 2026-12-23)
+
+«выбор модели в настройках не сохранился», «изменения без конект должны
+сохранстья».
+
+- A connected model: the picked model is saved at once; the key when the input is
+  finished — the field lost focus, Done on the keyboard, Check, leaving the screen, the
+  app went to the background. An answer in progress is finished with the old ones. An
+  empty field does not erase the key. The old key is not kept: with a wrong one the
+  chat shows its usual card.
+- Not connected yet: what is typed is a draft, in the same file as the key. It is
+  there on return, but the chat uses it only after Connect. Turning the chat off erases
+  it; an empty field does too.
+- A long press on G opens this screen, a short one the list of models; TalkBack
+  names both.
+
+## A step of the assistant can be opened (owner, 2026-12-23)
+
+«а эти штуки можно инспектировать?» A tap on a read line or on a call of a change card
+shows the method and the path, the request body, the code and the answer; one more tap
+closes it. One widget for both (`AiStepDetails`).
+
+- The arrow stands right after the path and the code («справа от пост»), before and after
+  the run; the tick, the cross and «undone» keep their place on the right. The whole line
+  is pressed. A read line is 36 dp high: there may be many in a row.
+
+- The answer is what the assistant got: with labels, shown as the name of the owner of
+  the key, on the screen and in the copied text. The logs are as they are.
+- A long answer: the first 20 lines, 2,000 characters at most, the number of lines and
+  **Copy all**. JSON is indented; an answer over 64 KB is parsed off the window thread.
+- Not answered yet, not run after an error, declined, no saved answer — a short note.
+- Answers are kept on the phone for the time of the conversation: one compressed file per
+  batch in `ai_chat/answers/<conversation>/`, apart from the conversation file, which is
+  written anew at every change. A new conversation and turning the chat off erase them.
+  A config of 22 KB takes 3 KB. At the start of the app the files without a step of
+  their own are removed. An answer that could not be written does not stop the chat.
+
+## Ordinary actions and deletions: one card, deletions in a red block (owner, 2026-12-23, 2026-12-24)
+
+First «разделить бы»: a red card «Changes that delete data» also held «Turn the VPN back on». Two
+cards were not clear either: «откат отменит удаление? не очевидно!», «я бы удаления рисовал бы
+внутри изменений вложенным бы блоком». The look is by the mockup, approved by AI PM.
+
+- A batch is one card *Changes*. Deletions stand in it as a red block *Deletion* in their place
+  by order, other dangerous calls — as *Needs attention*; *Cancel*, *Disable* and *Delete* are in
+  the block. Numbers run through the whole batch.
+- It is carried out in parts, in the order of its calls: ordinary actions in a row, dangerous
+  calls in a row. A read goes with its neighbours. The next part is added to the same card when
+  the one before it is done; until then the card says what comes next. After a refusal or an
+  error the calls not run stay on the card with a dash.
+- *Undo all* is one, at the bottom. Under it: «It brings back what was deleted too.», or
+  «…everything except what cannot be brought back.»; nothing if none of it can be.
+- From a call that turns the VPN off to the one that turns it on is one piece with one question
+  about all of it, the buttons at the bottom of the card: the phone must not wait for an answer
+  without a connection.
+- Each part follows the permissions by itself: with *Bypass permissions* only the dangerous
+  one asks.
+- An error, a restore or *Cancel* on a part — the rest does not run. The assistant gets one
+  `results` for the whole batch: the calls not run are `skipped`, `declined: true` when the
+  person refused a later part; the first part cancelled — `run_cancelled`, as before.
+- One snapshot, before the first action. The link is checked before a card is shown and
+  after the last part; parts that follow each other without a question are checked once.
+- *Undo all* undoes the whole batch; it is not there while a part waits for an answer.
+- The app is closed while a part waits — the card and the answers of the parts done are
+  there after the start. The person writes a message instead — it counts as a refusal.
+
+## Can it be brought back (2026-12-23)
+
+The red card said «This cannot be undone.» next to *Undo all* when the model had not said
+what would be lost. Now the app says it itself, by the call: «You can bring it back with
+“Undo all”.» while the button is there or will be; «This cannot be undone.» only for what a
+snapshot does not hold: a deleted Workspace copy or snapshot, cleared logs, files sent or
+deleted by Taildrop, sent statistics. Without `lost` there is no «What will be lost».
+
+## The name of a key (owner, 2026-12-23)
+
+«каждый ключ называть именем подписки 1, именем подписки 2 и так далее»: one UUID stood
+on 29 servers, and the card named it after the first of them.
+
+- A key of the servers of a subscription: «Liberty VPN, key 1», «Liberty VPN, key 2», in
+  the order they are met. The number stays until the end of the conversation: over a
+  restart, an update of the subscription, another order of servers. The same key in
+  another form (a base64 pair of `ss`, a whole `vmess` link) has the same number.
+- The key in the link of the subscription itself: the name without a number. A server on
+  its own or in a folder: the name of the server.
+- A key both in a subscription and apart belongs to the subscription; in two of them — to
+  the first in the list. Names given in older conversations stay.
+
+## Two checks, no connection to the provider, the key removed (owner, 2026-12-23)
+
+«в настройках надо 2 проверки: связь с сервером и связь с моделью»; «Сервер L×Box: есть
+связь · 0,4 с · через Direct / Модель Google: отвечает · 1,2 с · через Direct / оба должны
+писать как идут». The look is by the mockups, approved by AI PM.
+
+- **Check connection** on *Own model*: a line for the chat server and one for the model, each
+  with its time and its own path. The path is added when it is known, the result does not wait
+  for it. The server is not reached — the model is not asked. With a promo code the same button
+  stands in the chat settings, with the line of the server only.
+- The server answered only by the backup address — it is said. Paths: the exit, *Direct*,
+  «without VPN», «past the VPN» (Proxy mode, L×Box excluded), «path unknown».
+- No connection to the provider: on the card in the chat a full sentence with the path and a
+  button (the Direction, the rules, the VPN settings); on the check a short advice with the
+  same button. A Direction opens on the main screen: its server is chosen there.
+- The key of the own model is on disk only in the settings of that model (`state.json`). The file
+  of the conversation has its place in the table of labels without the value, which is put
+  there when the conversation is read; a key typed into a message is saved as `***`; the
+  answers of the steps have a label. The key deleted — it is nowhere. Its label in an old
+  conversation is then an unknown one, and if the person types the same key again it gets a
+  new label. Files of earlier builds are cleaned when they are first read.
+- A refusal of the own model is kept with the conversation: after the app is started again the
+  card has the same reason, path and button. A conversation of an earlier build has none and
+  shows «The assistant did not answer».
+- A connected model has no **Connect**: everything is saved by itself. **Delete the key** asks
+  first. With a promo code the chat goes on with it, the conversation stays; without one it is
+  the same as turning the AI chat off, and the question says so.
+
+## Usage of the own model (owner, 2026-12-23)
+
+The look is by the mockups, approved by AI PM: «смотреть не хочу — доверяю его вкусу».
+
+- With an own model the chat has the line «Today: 33 requests · 1M tokens» where the promo
+  code has its percent. A tap opens the details: this conversation, today, today by model and
+  the button to the limits page of the provider. The app does not write the provider's limits.
+- Counted: every request that reached the provider, with retries and *Check connection*.
+  Tokens are `usage.prompt_tokens` + `usage.completion_tokens` of its answer, the model is the
+  one of the request. An answer without `usage`, or none at all, counts as a request only; a
+  request that never connected does not count.
+- «Today» goes by the clock of the phone; past days are not kept. A check counts in «Today»
+  and not in «This conversation».
+- Kept next to the key, outside backups. Turning the AI chat off erases it.
+
+## Own model: the person chooses the intelligence, the app finds the model (owner, 2026-12-24)
+
+«сделай такую логику автоматическую: а приложение имеет внутри список моделей и по очереди
+пробует. отказ принимается если все отказали»; then «разбей список на 3 группы по силе» and
+«ну да по клику выбор low mid hi». The rest is decided by AI PM.
+
+| Group | Models, in the order they are asked |
+|---|---|
+| High | gemini-helium, gemini-4-hydrogen |
+| Medium | gemini-3.8-flash, gemini-3.6-flash, gemini-3-flash-preview |
+| Low | gemini-3.5-flash-lite, gemini-3.1-flash-lite |
+
+Tried on 2026-12-24, 01:50–02:10 Moscow time, one read and one change each: gemini-3-flash-preview
+passed; gemini-4-hydrogen read the settings and was silent for 120 s on the change;
+gemini-3.8-flash answered 503 and then was silent; gemini-3.6-flash was silent on the read. Only
+the first is in the list.
+
+- The list, the groups and the order are `kAiProviders[].groups`. A model gets there after
+  one change with a card has been tried on it; until then it is in this table only.
+- At the top of the chat stands the figure of the level, as with a promo code, with a small G
+  in the corner: «или тот же набор с фигурами показывать», «но с подписями». A tap opens the
+  choice, a long press — the *Own model* screen; both have the same rows: the name of the
+  level, its figure and its models in small print, Low, Medium, High from the top. *Low* at
+  first: «в верху и по умолчанию Low». A group with no model has no row; if it was the chosen
+  one, the nearest below works. The level of the promo code is a setting of its own.
+- The chosen group is where the queue starts, it goes down to the end of the list and never
+  up. A name saved by an earlier build becomes its group, an unknown one — *Low*.
+- The next model gets the same request with another `model` when the one before it answers
+  429, 5xx, 404, 400 that is not about the key, or is silent for 45 seconds (the last one
+  has the time of the server). The key is not accepted (401, 403, 400 about the key) or there
+  is no connection to the provider — the others are not asked.
+- Within the answer to one message the model that answered goes on; it refuses — further down
+  the list. A new message starts from the first one again, and that is also when another
+  level begins to work. Refusals are not remembered.
+- A new conversation, another mode, the chat turned off stop the queue at once.
+- All refused: one card with the reason of the last; the log has the refusal of each. Usage
+  counts every request for the model it went to.
+- The server is told `own_model: {model: <first of the queue>, auto: true}`, the same for the
+  whole step; the name under an answer is the model that gave it, *Check connection* shows it.
+
+## One DNS server, one DNS rule (owner, 2026-12-23)
+
+The owner: «Надо бы точечно действовать, а не переписывать весь список». The
+assistant had sent a `PUT` with three DNS servers to change one; eight servers of
+the app's catalog were gone from the list, and the default resolver with them.
+
+- Calls for one record: add, change, turn on and off, delete, move, for DNS servers
+  and for DNS rules. The other records stay in the file as the same bytes, in the
+  same order, with keys of earlier versions. The storage format is the same.
+- A DNS rule has no id in the storage. Its address is computed from its content
+  without `enabled`, so a call of a batch cannot hit another rule when an earlier
+  call has moved the list. A name works while only one rule has it; else 409.
+- A server in use is not deleted and not turned off without a replacement: 409
+  names every place; `?target=` moves them all in the same call. A member of a
+  group can be turned off while the group has another enabled member. A group of
+  the app's template keeps its members: such a server can only be turned off.
+- Records of presets are kept by the preset: 400 with the exact call that turns
+  the DNS of the preset off.
+- `PUT` of the whole list stays; its reply names what was removed.
+- *Disable* on a deletion card works for these too, with the same replacement.
+
 ## Disable instead of delete (owner, 2026-12-23)
 
 A card with exactly one deletion of a subscription, a server (its own or in a
@@ -534,7 +742,13 @@ it can be enabled again later. The app sends `PATCH {"enabled": false}` itself; 
 other calls of the batch go on as they would. Already disabled, several deletions,
 a locked rule, or the state could not be read — the card is as before. The state is
 checked again on the press: if it has changed, nothing runs and the button goes.
-The step says `delete_choice: true`.
+The step says `delete_choice: "all"` (earlier builds: `true`).
+
+The same day, for everything that has a switch (the owner, on «чтобы везде было
+одинаково»: «Да»): also a Direction except `vpn-1`, a chain, a mixin, a DNS server and
+a DNS rule. It goes through the same code as the switch on the screen, so references
+behave the same: rules on a Direction move to `vpn-1`, rules on a chain stay. A DNS
+server in use has the button only when the deletion names a replacement.
 
 ## Waiting for the VPN (2026-12-23)
 
@@ -570,7 +784,7 @@ api ключ и указать поставщика»; «пока работае
   the settings gives way to *Model*. The new model answers from the next step; a
   step in progress is finished by the old one. Turning the mode on or off works at
   once: a step in progress starts again in the new mode.
-- **Check model** has a one-time conversation, does not touch the current one and
+- **Check connection** has a one-time conversation, does not touch the current one and
   does not turn the chat on. It says so when the model cannot call functions.
 - Under an answer — the name of the model. «Limit used» is hidden: this mode does
   not spend the limit of the code.
@@ -584,19 +798,41 @@ api ключ и указать поставщика»; «пока работае
   not asked twice. `model_lost` starts the step again, at most five times, and is
   not shown.
 - A refusal shows the server's words, the words of the provider, the time of the
-  retry; for a used-up limit also **Choose another model** and a link to the limits at
+  retry; for a used-up limit also a link to the limits at
   the provider. The app does not switch the mode or the model by itself.
 - Connecting an own model turns off *Bypass permissions* and *Change configuration*, so
   every change waits for a card: a light model rewrote the DNS rules by itself in the
   owner's trial. Once, at connecting; a new model, a new key or a promo code do not touch
   the person's choice. In a chat already on, a line in the conversation says so.
-- The link check around a change asks the provider's address too (any HTTP answer, no key):
-  a change that cuts Google off is undone like one that cuts our server off. The key
+- The link check around a change asks only our server, directly or by the backup way, in
+  both modes (owner, 2026-12-23). When only the provider stops answering after a change,
+  the change stays: the person sees the usual refusal, and **Undo all** works. The key
   and the model are not part of a snapshot.
 - The way to the model is that of any request of the app: with the VPN on it goes
   into the tunnel, in the allow-list mode too, and the routing rules choose the
   server. It goes past the VPN when L×Box itself is in the deny-list or a rule sends
   the address to `direct`, or in the proxy-only mode.
+
+`stop-vpn` answers when the VPN has stopped, without a parameter: up to 10 s, `wait` changes
+the limit; `already_stopped`, `waited_ms`, 504 `not_stopped`. Before, it answered at once: in
+the owner's trial the probe of a folder right after it got «VPN is running», the batch
+stopped and the phone stayed without the VPN.
+
+### The VPN after a batch that stopped half-way (owner, 2026-12-23)
+
+«делаем да!» A batch may turn the VPN off, do its work and turn it on again. When it stops on
+an error before its own start call, the app runs that call itself. All four must hold: the
+VPN was on before the batch; the batch turned it off and has a start call further on; it
+stopped on an error before that call; nobody touched the VPN meanwhile (the count of
+connections has not moved, no other VPN has taken the slot).
+
+- First the VPN, then the check of the link and the decision about a restore. The other
+  changes are not undone because of it.
+- The same call (`start-vpn`, `start-vpn-headless`, `reconnect`) with its `wait`, 30 s without
+  one, one attempt. In `results`: `connection_restored`, on a failure `connection_restore_error`.
+- In the chat: «The changes stopped on an error. The app turned the VPN back on.» or «The VPN
+  did not turn back on: …».
+- The app was closed in the middle — the VPN is not started, the late check works as before.
 
 ## Snapshots and the way back (owner, 2026-12-23)
 
@@ -631,9 +867,8 @@ off one batch, always with a card.
    100 s, plus the restore with a VPN restart. The phone has no network at all →
    no restore: the check waits for the network. The network is there but neither
    the server nor the relay answers → restore, even if the change is not to blame.
-   With the person's own model (`Own model`) the assistant is alive only when both
-   the chat server and the address of the model answer: the ping checks both. Any
-   HTTP answer of the model's address will do, the key is not sent.
+   With the person's own model it is the same check: only the chat server, not the
+   provider (owner, 2026-12-23).
 5. **What comes back.** Settings, sources, rules, rule sets, subscription cache,
    picks, VPN on or off: also after deletions, an imported backup. Another
    Workspace loaded meanwhile: its scene is saved into its own slot first, then the
@@ -838,6 +1073,24 @@ nothing leaves before the person activates a code or writes in the chat.
 - The chat is activated with a code issued on the server, for one device only;
   the owner can issue and revoke codes.
 - The chat turns usage statistics on; the box is ticked and cannot be unticked.
+
+## Checks and automatic actions: whose decision (2026-12-23)
+
+| What the app does by itself | Decided by |
+|---|---|
+| Restore point for up to 24 hours; a late check and restore when the network is back or the app is started again; a question first if the person has made edits since | owner |
+| Only the loss of the chat server leads to a restore, not of the model provider | owner |
+| The state could not be saved — the changes do not start | AI PM: otherwise there is nothing to go back to |
+| The link is not checked after the previous changes — new ones do not start | AI PM: the restore point would be a wrong one |
+| Changes proposed before a restore do not run after it | AI PM: they were meant for the undone state |
+| A key for an address its record does not have is asked about, unless *Send keys to new addresses* (off at first) or *Bypass permissions* is on | owner: «я бы добавил это в настройки и при обших разрешениях не учитывал бы» |
+| A host without a dot or an IP written as a number counts as a new address too | AI PM: without them the question can be bypassed |
+| A step the server has lost (`model_lost`) starts again, at most five times | owner |
+| No separate warning on the card about a key for another address: the line «uses key: … → address» is enough | owner: «чушь какая-то» |
+| Connecting an own model turns off *Bypass permissions* and *Change configuration* once; the person can turn them on again | owner, 2026-12-24: «все да» (passed on by AI PM) |
+| *Undo all* goes away 10 minutes after leaving the chat screen; not while a later part of a batch waits for an answer | owner, 2026-12-24: «все да» (passed on by AI PM) |
+
+New checks, bans and automatic actions are first proposed to the owner in one phrase.
 
 ## Out of scope
 

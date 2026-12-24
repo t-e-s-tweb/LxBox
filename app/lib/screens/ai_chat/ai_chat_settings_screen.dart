@@ -11,6 +11,7 @@ import '../../widgets/safe_bottom.dart';
 import 'ai_chat_code_view.dart';
 import 'ai_chat_icons.dart';
 import 'ai_chat_own_model_screen.dart';
+import 'ai_chat_path_text.dart';
 import 'ai_chat_transcript.dart';
 
 /// Шестерёнка AI-чата: что бот делает сам, а о чём спрашивает.
@@ -91,7 +92,7 @@ class AiChatSettingsScreen extends StatelessWidget {
               : getLocalText.s("Own model")),
           subtitle: Text(own == null
               ? getLocalText.s("Your Google API key, no promo code.")
-              : '${own.provider.name}, ${own.model}'),
+              : '${own.provider.name}, ${aiOwnLevelLabel(own)}'),
           secondary: own == null
               ? null
               : IconButton(
@@ -148,12 +149,14 @@ class AiChatSettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8).withSafeBottom(context),
             children: [
               _who(context),
+              // Своя модель проверяется на своём экране.
+              if (!chat.ownOn) _ServerCheck(chat: chat),
               const Divider(),
               SwitchListTile(
                 secondary: Icon(aiPermissionsIcon(bypass: p.bypass)),
                 title: Text(getLocalText.s("Bypass permissions")),
                 subtitle: Text(p.bypass
-                    ? getLocalText.s("The assistant does everything below without asking. It still asks before deleting data or sending a key to a new address.")
+                    ? getLocalText.s("The assistant does everything below without asking. It still asks before deleting data.")
                     : getLocalText.s("The assistant does what is on below without asking. It asks in the chat about the rest.")),
                 value: p.bypass,
                 onChanged: (v) => chat.setPermissions(p.copyWith(bypass: v)),
@@ -169,7 +172,7 @@ class AiChatSettingsScreen extends StatelessWidget {
               row(
                 Icons.description_outlined,
                 getLocalText.s("Read configs"),
-                getLocalText.s("Servers, rules, subscriptions. Keys, passwords and subscription links are cut out."),
+                getLocalText.s("Servers, rules, subscriptions. Keys, passwords and the secret part of subscription links are cut out."),
                 p.config,
                 (v) => p.copyWith(config: v),
               ),
@@ -181,6 +184,13 @@ class AiChatSettingsScreen extends StatelessWidget {
                 (v) => p.copyWith(change: v),
               ),
               row(
+                Icons.vpn_key_outlined,
+                getLocalText.s("Send keys to new addresses"),
+                getLocalText.s("The key of a server or a subscription, where it is not used yet."),
+                p.keys,
+                (v) => p.copyWith(keys: v),
+              ),
+              row(
                 Icons.troubleshoot_outlined,
                 getLocalText.s("Use the app API"),
                 getLocalText.s("Checks, information about apps, device and network."),
@@ -190,11 +200,11 @@ class AiChatSettingsScreen extends StatelessWidget {
               const Divider(),
               if (chat.ownOn)
                 ListTile(
-                  leading: const AiOwnModelIcon(),
-                  title: Text(getLocalText.s("Model")),
-                  subtitle: Text(chat.ownModel!.model),
+                  leading: AiOwnLevelIcon(chat.ownModel!),
+                  title: Text(getLocalText.s("Intelligence")),
+                  subtitle: Text(aiOwnLevelLabel(chat.ownModel!)),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => pickAiModel(context, chat),
+                  onTap: () => pickAiOwnLevel(context, chat),
                 )
               else ...[
                 ListTile(
@@ -246,4 +256,39 @@ class AiChatSettingsScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// «Проверить связь» при промокоде: одна строка, про сервер.
+class _ServerCheck extends StatefulWidget {
+  const _ServerCheck({required this.chat});
+
+  final AiChatController chat;
+
+  @override
+  State<_ServerCheck> createState() => _ServerCheckState();
+}
+
+class _ServerCheckState extends State<_ServerCheck> {
+  late final _check = widget.chat.newLinkCheck();
+
+  @override
+  void dispose() {
+    _check.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ListenableBuilder(
+            listenable: _check,
+            builder: (_, _) => OutlinedButton(
+              onPressed: _check.running ? null : _check.run,
+              child: Text(getLocalText.s("Check connection")),
+            ),
+          ),
+          AiLinkCheckView(check: _check),
+        ]),
+      );
 }
