@@ -494,7 +494,7 @@ jobs:
           fi
           TMP="$(mktemp -d)"
           # A release run keeps the AAR in dist-android, a trial one in android-aar-*.
-          gh run download "$CORE_RUN" -R Leadaxe/sing-box-lx -p 'dist-android' -p 'android-aar-*' -D "$TMP"
+          gh run download "$CORE_RUN" -R t-e-s-tweb/sing-box-lx -p 'dist-android' -p 'android-aar-*' -D "$TMP"
           AAR="$(find "$TMP" -name 'libbox*.aar' ! -name 'libbox-legacy*' | head -1)"
           test -n "$AAR"
           mkdir -p app/android/app/libs
