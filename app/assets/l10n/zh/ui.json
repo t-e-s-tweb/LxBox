@@ -29,6 +29,21 @@
   "This list has only IP addresses; they do not suit DNS.": {
     "value": "此列表只有 IP 地址，不适用于 DNS。"
   },
+  "Several presets have \"%1$s\"; write the full name: %2$s": {
+    "value": "多个预设都有“%1$s”，请写完整名称：%2$s"
+  },
+  "There is no DNS server \"%s\"": {
+    "value": "没有 DNS 服务器“%s”"
+  },
+  "There is no rule set \"%s\"": {
+    "value": "没有规则集“%s”"
+  },
+  "DNS server \"%s\" is off or missing, so the rule does not work.": {
+    "value": "DNS 服务器“%s”已关闭或不存在，因此该规则不起作用。"
+  },
+  "Rule set \"%s\" is off, not downloaded or missing, so the rule does not work.": {
+    "value": "规则集“%s”已关闭、未下载或不存在，因此该规则不起作用。"
+  },
   "This list has only IP addresses; they do not suit DNS. Add it to the routing rules.": {
     "value": "此列表只有 IP 地址，不适用于 DNS。请将其添加到路由规则。"
   },
@@ -5952,8 +5967,8 @@
   "The core rejected them, so they were turned off to apply the new settings: %s": {
     "value": "内核未接受它们，已将其关闭以便应用新设置：%s"
   },
-  "The country you use the app in. Drives region-specific defaults: today the WARP SNI pool, later routing rule presets. Auto = country of the mobile network, then of the device locale.": {
-    "value": "你使用本应用所在的国家。决定区域相关的默认值：目前是 WARP SNI 池，之后会用于路由规则预设。Auto = 优先取移动网络的国家，其次取设备语言区域。"
+  "The country you use the app in. It chooses the WARP SNI names and, on a new install, turns on the Ru or China internet segment preset. Auto = country of the mobile network, then of the device locale.": {
+    "value": "你使用本应用所在的国家。用于选择 WARP 的 SNI 名称，并在首次安装时启用 Ru 或 China internet segment 预设。Auto = 优先取移动网络的国家，其次取设备语言区域。"
   },
   "The current workspace cannot be deleted": {
     "value": "当前工作区无法删除"

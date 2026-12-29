@@ -10,6 +10,13 @@
 
 ### Added
 
+- **The fingerprint of a server certificate is checked, so servers with their own certificate connect without
+  turning the check off:** `pinnedPeerCertSha256` in Xray configs, `pcs` in VLESS, VMess and Trojan links,
+  `pinSHA256` in Hysteria 2 links. Only the fingerprint of the server certificate itself is supported, not of
+  the authority that issued it. (RU: Отпечаток сертификата сервера проверяется, поэтому серверы со своим
+  сертификатом подключаются без отключения проверки: `pinnedPeerCertSha256` в конфигах Xray, `pcs` в ссылках
+  VLESS, VMess и Trojan, `pinSHA256` в ссылках Hysteria 2. Поддержан только отпечаток сертификата самого
+  сервера, а не центра, который его выпустил.)
 - **Servers with HTTP camouflage (`headerType=http`) work when they have no TLS:** VLESS, Trojan and VMess
   links and Xray configs. VLESS and Trojan ones were left out before, and VMess ones were added
   but did not connect. With TLS or REALITY and without Vision such servers are left out, now VMess ones too.
@@ -19,9 +26,29 @@
 - **Usage statistics: how much processor time L×Box uses** — with the screen off, with the app open, and
   per day in total. (RU: Статистика использования: сколько процессорного времени L×Box тратит — при
   погашенном экране, с открытым приложением и всего за сутки.)
+- **On a new install the Ru internet segment preset is on only in Russia, and China internet segment only in
+  China.** Elsewhere both are off. The country is the **Usage region** in the settings. Nothing changes for
+  an app already installed. (RU: При первой установке пресет Ru internet segment включён только в России, а
+  China internet segment — только в Китае, в других странах оба выключены. Страна берётся из настройки
+  «Usage region». У тех, у кого приложение уже стоит, ничего не меняется.)
+- **Usage statistics: the app's region** from the same setting, a separate line in “See what is sent”. (RU:
+  Статистика использования: регион приложения из той же настройки, отдельной строкой в «See what is sent».)
 
 ### Fixed
 
+- **Hysteria 2 links with a certificate fingerprint (`pinSHA256`) connect.** The app read it as the hash of the
+  key, which never matched. (RU: Ссылки Hysteria 2 с отпечатком сертификата (`pinSHA256`) подключаются.
+  Приложение читало его как хеш ключа, и он никогда не совпадал.)
+- **VMess servers with TLS work with Xray 26.7.11 and newer, and XHTTP works with servers that check the
+  padding** (core 1.15.0-lx.1-rc.17). The answer of a site that refuses a large upload comes whole instead of a
+  break. (RU: Серверы VMess с TLS работают с Xray 26.7.11 и новее, а XHTTP — с серверами, которые проверяют
+  набивку (ядро 1.15.0-lx.1-rc.17). Ответ сайта, который отказался принять большой файл, приходит целиком, а не
+  обрывом.)
+- **A copy of the settings from the launcher: rules that name the DNS servers or rule sets of its Russian
+  preset work.** The two apps call this preset differently, so such rules did nothing after the transfer; the
+  preset itself comes turned on too. (RU: Копия настроек из лаунчера: правила, где названы DNS-серверы и
+  наборы его российского пресета, работают. Приложения зовут этот пресет по-разному, поэтому после переноса
+  такие правила не действовали; сам пресет тоже приезжает включённым.)
 - **AI chat and Debug API: the number of servers in the settings includes subscriptions that are turned off,**
   also after a restart or a rollback, when their servers are not loaded yet. Before, the number dropped, as
   if servers were lost. (RU: AI-чат и Debug API: число серверов в настройках учитывает выключенные подписки и
@@ -32,9 +59,9 @@
   `preshared_key`, заменяется меткой, как и `PresharedKey`. Раньше он уходил как есть.)
 - **VLESS servers with Vision and `headerType=http` are no longer dropped** from a subscription, a link or an
   Xray config. Some panels write this setting although it does nothing with Vision, and the app left such
-  servers out. Without Vision they are still left out. (RU: Серверы VLESS с Vision и `headerType=http` больше
+  servers out. (RU: Серверы VLESS с Vision и `headerType=http` больше
   не выпадают из подписки, ссылки и конфига Xray. Некоторые панели пишут эту настройку, хотя с Vision она
-  ничего не делает, а приложение такие серверы отбрасывало. Без Vision они отбрасываются, как раньше.)
+  ничего не делает, а приложение такие серверы отбрасывало.)
 - **Checking servers with the VPN off waits for the tunnel of a WARP or MASQUE server** in the core
   (1.15.0-lx.1-rc.16), and the wait is not part of the delay shown. A MASQUE server that does not
   answer is named by its address in the error. (RU: Проверка серверов при
@@ -73,6 +100,18 @@
   “Required field empty server address is missing”; the same for the port, the password, the user ID
   and the WireGuard keys. (RU: Причина, по которой сервер не прочитан, названа понятно: «Не указан
   адрес сервера»; так же — порт, пароль, ID пользователя и ключи WireGuard.)
+- **DNS tab: a rule that does not work because its DNS server or rule set is off or missing says so.** (RU: Вкладка
+  DNS: у правила, которое не работает, потому что его DNS-сервер или набор выключен или отсутствует, это
+  написано.)
+- **DNS rules keep the full names of the servers and rule sets of a preset, such as
+  `ru-direct:yandex_doh`.** A short name (`yandex_doh`) becomes full when you save the rule; a rule with a
+  name that does not exist is not saved, and the reason is shown. Old rules are changed once by themselves,
+  so a rule that did not work because of a short name can start to work. The example in a new rule now
+  works: `example.com` through the server of DNS Final. (RU: В DNS-правилах хранятся полные имена серверов
+  и наборов пресета, например `ru-direct:yandex_doh`. Короткое имя (`yandex_doh`) при сохранении правила
+  становится полным; правило с именем, которого нет, не сохраняется, и причина названа. Старые правила
+  переписываются один раз сами, поэтому правило, которое не работало из-за короткого имени, может
+  заработать. Пример в новом правиле теперь рабочий: `example.com` через сервер из DNS Final.)
 - **Android TV: no stripes at the sides of the Direction field in focus.** (RU: Android TV: у поля
   «Направление» в фокусе нет полос по бокам.)
 

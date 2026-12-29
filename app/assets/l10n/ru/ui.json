@@ -29,6 +29,21 @@
   "This list has only IP addresses; they do not suit DNS.": {
     "value": "В этом списке только IP-адреса, для DNS они не подходят."
   },
+  "Several presets have \"%1$s\"; write the full name: %2$s": {
+    "value": "Имя «%1$s» есть в нескольких пресетах, напишите полное: %2$s"
+  },
+  "There is no DNS server \"%s\"": {
+    "value": "DNS-сервера «%s» нет"
+  },
+  "There is no rule set \"%s\"": {
+    "value": "Набора правил «%s» нет"
+  },
+  "DNS server \"%s\" is off or missing, so the rule does not work.": {
+    "value": "DNS-сервер «%s» выключен или отсутствует, поэтому правило не работает."
+  },
+  "Rule set \"%s\" is off, not downloaded or missing, so the rule does not work.": {
+    "value": "Набор правил «%s» выключен, не скачан или отсутствует, поэтому правило не работает."
+  },
   "This list has only IP addresses; they do not suit DNS. Add it to the routing rules.": {
     "value": "В этом списке только IP-адреса, для DNS они не подходят. Добавьте его в правила маршрутизации."
   },
@@ -6243,8 +6258,8 @@
   "The core rejected them, so they were turned off to apply the new settings: %s": {
     "value": "Ядро их не приняло — они выключены, чтобы применить новые настройки: %s"
   },
-  "The country you use the app in. Drives region-specific defaults: today the WARP SNI pool, later routing rule presets. Auto = country of the mobile network, then of the device locale.": {
-    "value": "Страна, в которой вы пользуетесь приложением. Определяет региональные дефолты: сегодня SNI-пул WARP, дальше пресеты правил маршрутизации. Auto = страна мобильной сети, затем локали устройства."
+  "The country you use the app in. It chooses the WARP SNI names and, on a new install, turns on the Ru or China internet segment preset. Auto = country of the mobile network, then of the device locale.": {
+    "value": "Страна, в которой вы пользуетесь приложением. По ней выбираются имена SNI для WARP, а при первой установке включается пресет Ru или China internet segment. Auto = страна мобильной сети, затем локали устройства."
   },
   "The current workspace cannot be deleted": {
     "value": "Текущее рабочее пространство удалить нельзя"

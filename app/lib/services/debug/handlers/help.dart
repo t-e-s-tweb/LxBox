@@ -1090,7 +1090,7 @@ GET  /build                                    What the last config build left o
                                                  (by source id), chains, rules and DNS servers with a missing target,
                                                  directions without nodes, template. built=false — no build since start
 GET  /catalog/vars[?q=][&reveal=true]                        Variables of VPN Settings: name, type, default, value, options, title, tooltip
-GET  /catalog/presets[?q=]                     Rule presets: preset_id, title, description, default_enabled, locked, vars
+GET  /catalog/presets[?q=]                     Rule presets: preset_id, title, description, default_enabled (on a new install in the current region), default_regions, locked, vars
 GET  /catalog/dns_servers[?q=]                 Ready-made DNS servers: tag, description, default_enabled, vars
 GET|POST /subs/{id}/nodes[?rebuild=true]       Nodes of a subscription {node, protocol, enabled}. POST {"enabled": bool,
                                                  "nodes"?: [names]} — without nodes all of them
@@ -1154,6 +1154,11 @@ GET    /settings/dns_options/rules/{key}       One DNS rule. The key comes from 
                                                  A name or a preset ref works too if only one rule has it, else 409.
                                                  Rules with the same content: r-…-1of2, r-…-2of2
 POST   /settings/dns_options/rules             Add one, FIRST or after "after":"<key>" (rules are checked from the top): {"kind":"user","name","body":{"domain_suffix":[".corp"],"server":"<tag>"}}
+                                                 A server or rule set of a preset has its full name in a
+                                                 rule, "<preset_id>:<tag>" (ru-direct:yandex_doh). A short name
+                                                 of one preset becomes full (see the reply), an unknown one or
+                                                 one of several presets → 400. A server that is off is accepted,
+                                                 the reply has "note"
 PATCH  /settings/dns_options/rules/{key}       Change one, only the fields sent: {name, enabled, body (by key)}
 DELETE /settings/dns_options/rules/{key}       Remove one
 POST   /settings/dns_options/rules/move        {"rule":"<key>","after":"<key>"|null}. Rules of presets move as one group
@@ -1520,7 +1525,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/nodes/test', 'params': {'direction': 'tag or name, repeatable', 'source': 'subscription or folder: id or name, repeatable', 'protocol': 'comma-separated: vless,trojan,hysteria2', 'name': 'mask, * = anything, repeatable', 'fastest': 'show the N fastest; all matching are tested (default 50)', 'wait': '1..60 s (default 25)'}, 'description': 'Test servers and wait for the result; no filters = every server of the running VPN. → {complete,summary:{total,answered,no_answer,not_measured},delays_ms:{tag:ms, fastest first},no_answer,not_measured}. complete=false — out of time, the measured part is there. 409: VPN off or a test already running. Use it instead of many /action/urltest?tag='},
     {'method': 'GET', 'path': '/build', 'description': 'What the last config build left out and why: nodes, sources, chains, rules, route_final, dns_servers, directions_without_nodes, template'},
     {'method': 'GET', 'path': '/catalog/vars', 'params': {'q': 'substring', 'reveal': 'true|false (values of secrets)'}, 'description': 'Variables of VPN Settings: name, type, default, value, options, title, tooltip; write with PUT /settings/vars/{key}'},
-    {'method': 'GET', 'path': '/catalog/presets', 'params': {'q': 'substring'}, 'description': 'Rule presets: preset_id, title, description, default_enabled, locked, vars'},
+    {'method': 'GET', 'path': '/catalog/presets', 'params': {'q': 'substring'}, 'description': 'Rule presets: preset_id, title, description, default_enabled (on a new install in the current region), default_regions, locked, vars'},
     {'method': 'GET', 'path': '/catalog/dns_servers', 'params': {'q': 'substring'}, 'description': 'Ready-made DNS servers: tag, description, default_enabled, vars'},
     {'method': 'GET', 'path': '/subs/{id}/nodes', 'description': 'Nodes of a subscription: {node, protocol, enabled}'},
     {'method': 'POST', 'path': '/subs/{id}/nodes', 'params': {'rebuild': 'true|false'}, 'body': '{enabled: bool, nodes?: [names as in GET]}', 'description': 'Turn nodes of a subscription on or off; without nodes all of them'},
