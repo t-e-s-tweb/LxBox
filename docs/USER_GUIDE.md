@@ -1189,7 +1189,7 @@ Catalog presets, in the order the tab shows them:
 | FakeIP | DNS answers at once with a substitute address from `198.18.0.0/15`, and the name resolves inside the tunnel. DNS answers arrive faster, and DNS queries do not reach the network ahead of the tunnel. Does not help against DPI. | No |
 | Russia-only services | Routes services available only from Russia by a downloadable list. Direct by default; from abroad, change the exit to a Russian direction. | No |
 | BitTorrent | Sends traffic detected as BitTorrent to the chosen exit. | In Rules, direct |
-| Tunnel ingress | Rejects connections and DNS queries that peers open from the other side of a WireGuard, AmneziaWG, OpenVPN or OpenConnect server. A server lets them in with its own switches in Node Settings, block Incoming connections from this tunnel: Allow access to this device, Expose local network, Allow as gateway; all three are off by default. Tailscale servers are not covered. | In Rules |
+| Tunnel ingress | Rejects connections and DNS queries that peers open from the other side of a WireGuard, AmneziaWG, OpenVPN, OpenConnect or MASQUE server. A server lets them in with its own switches in Node Settings, block Incoming connections from this tunnel: Allow access to this device, Expose local network, Allow as gateway; all three are off by default. Tailscale servers are not covered. | In Rules |
 | Tunnel routes | Sends to a WireGuard, AmneziaWG, OpenVPN or OpenConnect server only the networks it announces: WireGuard allowed IPs, routes pushed by the OpenVPN or OpenConnect server; everything else follows the other rules. Acts on a server with the Only its own networks switch in Node Settings; such a server does not have to be chosen in a direction. | In Rules |
 | Tailscale networks | Sends each Tailscale network's traffic through its Tailscale node; that node's DNS resolves the network's names. Works when the servers include a Tailscale node. | In Rules |
 | Private IPs | Routes local network addresses: router, NAS, printer. Direct gives access to your own network; a direction gives access to a remote network over the VPN. | No |
@@ -1620,8 +1620,9 @@ a Direction acts the next time WARP opens; to open it at once, restart the VPN.
 Whether the tunnel is open and through which server is shown while the VPN is on:
 long press the server on Home → **View details** → the **Tunnel** section. If WARP
 does not connect, the reason is there too; pick another jump server. If it is connected
-but sites do not open, try another name in the **SNI** line. **Warm up the direct path**
-under Handshake detour can stay on: if it does not help, WARP tries without it by itself;
+but sites do not open, try another name in the **SNI** line. If the tunnel
+opens and then goes silent, set **Warm up the direct path** under Handshake detour to
+**Always**; **Auto**, the default, tries with the warm-up and without it in turn;
 [the next steps](explained/handshake-detour.md#if-it-is-connected-but-sites-do-not-open).
 
 Why the country stays, what it costs in speed, how to check it and what the error texts
@@ -2090,7 +2091,7 @@ named under each group below. Changes take effect at different times:
 |---|---|
 | Memory limit, Keep VPN on exit | Immediately |
 | The Core tab, local proxy options, System HTTP proxy | After a VPN restart. These changes alter the config, and while the VPN runs the home screen shows the banner `Config changed — restart VPN to apply`. |
-| Tunnel sleep mode, Allow VPN bypass | After a VPN restart that you make yourself: the home screen shows the same banner, but Auto-restart VPN on settings change does not apply these settings. |
+| Tunnel sleep mode, Allow VPN bypass, Allow Tailscale SSH server | After a VPN restart that you make yourself: the home screen shows the same banner, but Auto-restart VPN on settings change does not apply these settings. |
 
 You can leave the restart after config changes to the app: App Settings →
 General → **Auto-restart VPN on settings change**. The app then restarts the
@@ -2366,14 +2367,15 @@ described in
 bypass switch in
 [Allow VPN bypass](#allow-vpn-bypass-lets-apps-go-past-the-tunnel).
 
-The **Tunnel options** group is visible in the VPN and VPN + Proxy modes and
-hidden in Proxy: without a tunnel its options have nothing to apply to.
+In Proxy mode the **Tunnel options** group holds only Allow Tailscale SSH
+server: without a tunnel the other options have nothing to apply to.
 
 | Option | What it does | Default |
 |---|---|---|
 | **Keep VPN on exit** | The VPN keeps running when the app is swiped away from the recent apps list. Off: a swipe stops the VPN. | On |
 | **Allow VPN bypass** | See the Allow VPN bypass section | Off |
 | **System HTTP proxy** | Tells apps on the VPN network the address of the local HTTP proxy. Apps that honour the system proxy (Chrome, Play) connect through it to the core over TCP, without QUIC. | Off |
+| **Allow Tailscale SSH server** | Lets people in your tailnet log in to this device over SSH, if your own Tailscale server has `ssh_server` turned on in its JSON. The setting stays on this device: a backup does not carry it. | Off |
 
 System HTTP proxy works on Android 10 and later; on Android 9 and older the
 switch toggles, but apps do not receive the proxy address. Apps that do not
@@ -3437,8 +3439,19 @@ that cut plain WireGuard.
 The wizard opens on the **Auto** tab; the rest of this section describes the
 **Manual** tab. **Get WARP** on the Auto tab registers the device with
 Cloudflare, tests up to 15 candidates per transport and keeps one working
-AmneziaWG node and one working MASQUE node in a new `WARP` folder with
-auto-select. The test needs the VPN off. The empty home screen and the
+AmneziaWG node and one working MASQUE node in a new `WARP` folder. Then it adds
+up to three servers with another exit country, through a public NAT64 gateway
+(Amsterdam, London, Helsinki or Chicago):
+
+| Server | How it goes |
+|---|---|
+| WARP MASQUE with a flag | opens through the gateway, then goes directly; auto-select uses it |
+| WARP NAT64, WARP MASQUE + NAT64 | all traffic goes through the gateway; choose them by hand |
+
+**WARP auto** in the folder is auto-select. A server that did not work is not
+added, and the tab says why. The test needs the VPN off. In the Test of the
+folder a server that goes through a gateway may not answer at the first try:
+tap Test again. The empty home screen and the
 empty Servers screen have a **Get free WARP servers** button that opens the
 wizard and starts this run. Both tabs show the line `By using WARP you agree
 to the Cloudflare terms.` with a link.
@@ -3452,6 +3465,17 @@ packets, set the endpoint by hand or search for one:
   variants (WireGuard, AWG, MASQUE) across Cloudflare's address ranges. The
   button does not test them: start the test with the speedometer icon in that
   folder. The variants that answer are working endpoints on your network.
+
+A WARP server you already have is changed in its settings: **Server** and
+**Port** open lists, the dice picks at random. **Through a NAT64 gateway** in the
+Server list changes the exit country. The gateway is reached only over IPv6: if
+your network has none, set another WARP server in **Detour** — the line under
+Detour says where IPv6 comes from and offers a server.
+
+A WARP server over MASQUE also has the line **HTTP version**. **Auto** tries HTTP/3 and
+moves to HTTP/2 if it does not connect; **HTTP/3** goes only over UDP, **HTTP/2** only over
+TCP: try it where UDP is blocked. HTTP/2 does not work together with a handshake detour. If
+the server does not connect over HTTP/2, try another address.
 
 ---
 

@@ -112,11 +112,11 @@ The feature protects five principles:
   **Witness:** unit "manual IP:port override не попадает в кеш аккаунта"
   (`test/warp/masque_manual_override_test.dart`). **Mutation:** the override is written to the cache
   and goes into all future nodes.
-- **P12. h3 is not offered where it is dead.** Randomisation and the host list
-  for `h3` — only the pool's h3 hosts; for `h2`/`auto` — the common hosts and
-  the block minus exclusions. **Witness:** units "§420 randomMasqueIp: h3 —
-  only from h3 hosts; h2 — the block minus exclude", "§420 masqueHostsFor: h3
-  — common + h3-only; h2 and auto — common only". **Mutation:** h3
+- **P12. A random address is taken from the list of its transport.** `h3` — the
+  pool's h3 hosts; `h2`/`auto` — the block minus exclusions. The list of hosts to
+  choose by hand is the same for any transport. **Witness:** units "§420
+  randomMasqueIp: h3 — only from h3 hosts; h2 — the block minus exclude", "lists:
+  … MASQUE is the same for any HTTP". **Mutation:** h3
   randomisation over the whole block.
 - **P13. The region edits the pool, not the logic.** The pool's
   `loc.<country>` section is overlaid on the root: objects are merged, lists
@@ -262,6 +262,7 @@ transports → N random candidates → links → the "WARP GENERATOR" folder.
 | Endpoint pool and region | Keeps Cloudflare API hosts, WireGuard and MASQUE addresses and ports, SNI pools and `loc.<cc>` region overrides in one data file. | P12–P14 | [endpoint-pool.md](FUNCTIONS/endpoint-pool.md) |
 | Experiment: WARP node generator | Creates the "WARP GENERATOR" folder of random AWG and MASQUE candidates, so the user can test them and keep what gets through. | P15 | [warp-generator.md](FUNCTIONS/warp-generator.md) |
 | WARP quick start (implemented, develop; promises move into the list at release) | Where there are no servers, one button registers WARP, adds an AWG and a MASQUE node in a `WARP` folder shown as an auto-select group, tests up to 10 candidates per transport in order and keeps the first that answers; names the failed step; helpers for a blocked registration: stage diagnosis, split-ClientHello retry. | P18–P25 (proposed) | [empty-screen-quick-start.md](FUNCTIONS/empty-screen-quick-start.md) |
+| NAT64 gateways | Gives a WARP server another exit country through a public NAT64 gateway: Auto adds up to three such servers, the settings of a WARP server get Server and Port lists with the gateways, Detour says where IPv6 comes from. | P26–P30 | [nat64-gateways.md](FUNCTIONS/nat64-gateways.md) |
 
 ## Related features
 
@@ -284,9 +285,9 @@ transports → N random candidates → links → the "WARP GENERATOR" folder.
   (TCP connects, TLS gets no answer; measured on T2 LTE 2026-11-29). That is why
   `api.devices.cloudflare.com` comes first; the built-in fallback list must
   match the pool's `api.hosts`.
-- **h3 lives on a handful of addresses.** In `162.159.198.0/24` and
-  `.199.0/24`: `.1` — h3 only, `.2` — both, the rest — h2 only. h3
-  randomisation over the block yields ~1% live ones.
+- **In our check h3 answered on a handful of addresses;** another network may
+  differ. In `162.159.198.0/24` and `.199.0/24`: `.1` — h3, `.2` — both, the
+  rest — h2. h3 randomisation over the block gave ~1% live ones.
 - **A naive probe lies about QUIC.** Measure MASQUE liveness through the
   production core (reconnect + URLTest), not with a probe while the VPN is
   off.

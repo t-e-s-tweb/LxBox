@@ -10,6 +10,68 @@
 
 ### Added
 
+- **The HTTP version of a WARP MASQUE server is chosen in its settings:** Auto, HTTP/3 or HTTP/2, under Server and
+  Port. Before, it was chosen only when the server was created. HTTP/2 is not available with a handshake detour,
+  and the other way round; both fields say why. Debug API: `PATCH /nodes/{tag}` `{"vhttp": "auto"|"h3"|"h2"}`.
+  (RU: версия HTTP у сервера WARP MASQUE выбирается в его настройках: Auto, HTTP/3 или HTTP/2, под Server и Port.
+  Раньше её выбирали только при создании. HTTP/2 недоступен вместе с Detour рукопожатия и наоборот, причина видна
+  рядом. Debug API: `PATCH /nodes/{tag}` `{"vhttp": "auto"|"h3"|"h2"}`.)
+
+### Changed
+
+- **WARP MASQUE: the app no longer says which addresses work only over HTTP/3.** That depends on the network. The
+  mark is gone from the Server list, and Get WARP → Manual says instead: if it does not connect, try another
+  address. `162.159.198.1` and `162.159.199.1` are now in both lists with any HTTP version, as the last direct
+  ones; before, they were hidden with HTTP/2. Changing the HTTP version in Get WARP no longer clears them. (RU:
+  приложение больше не говорит, какие адреса WARP MASQUE работают только по HTTP/3: это зависит от сети. Пометки в
+  списке Server нет, а в Get WARP → Manual вместо этого совет: не подключается — попробуйте другой адрес.
+  `162.159.198.1` и `162.159.199.1` теперь видны в обоих списках при любой версии HTTP, последними среди прямых;
+  раньше при HTTP/2 их не было. Смена версии HTTP в Get WARP их больше не стирает.)
+
+### Fixed
+
+- **View details that stays open follows the server.** After a change of the HTTP version or the address and a
+  restart of the VPN it kept the old Type, Server and JSON until it was opened again. (RU: Открытый экран View
+  details обновляется вместе с сервером. Раньше после смены версии HTTP или адреса и перезапуска VPN в нём
+  оставались прежние Type, Server и JSON, пока его не открывали заново.)
+- **Get WARP → Manual: the whole address is visible in Endpoint IP** on a narrow screen too. (RU: Get WARP →
+  Manual: адрес в поле Endpoint IP виден целиком и на узком экране.)
+- **Pinging one server right after a ping of the whole list no longer shows “Canceled”.** The end or the stop of
+  the list ping also cut off whatever else was being asked of the core at that moment: the ping of one server,
+  switching the server, closing connections. Now it stops only its own checks. (RU: Пинг одного сервера сразу
+  после пинга всего списка больше не показывает «Canceled». Конец или остановка пинга списка обрывали и всё
+  остальное, о чём в этот момент спрашивали ядро: пинг одного сервера, смену сервера, закрытие соединений. Теперь
+  останавливаются только его собственные проверки.)
+- **“PING…” of one server stays until its answer.** The stop or the end of the list ping removed it while the ping
+  of that server was still going, and the line was empty for a few seconds. (RU: Надпись «PING…» у отдельно
+  пингуемого сервера держится до его ответа. Остановка или конец пинга списка убирали её раньше, и строка
+  несколько секунд была пустой.)
+- **XHTTP servers with a session id length such as `4-8` are added instead of being left out.** The core needs
+  longer ids than Xray, so the app takes the part of the provider's range that suits it: for Base62 `4-8` becomes
+  `6-8`, and the server has a note about it. A server whose whole range is too short is still left out, now also
+  when it is your own server: with it the VPN did not start at all. (RU: Серверы XHTTP с длиной идентификатора
+  сессии вроде `4-8` добавляются, а не отбрасываются. Ядру нужны идентификаторы длиннее, чем Xray, поэтому
+  приложение берёт подходящую часть диапазона провайдера: для Base62 `4-8` становится `6-8`, у сервера есть
+  заметка об этом. Сервер, у которого мал весь диапазон, по-прежнему отбрасывается, теперь и свой: с ним VPN не
+  запускался вовсе.)
+
+---
+
+## [2.27.6] — 2026-12-30
+
+### Added
+
+- **Get WARP → Auto adds up to five servers, three of them with another exit country,** through a public NAT64
+  gateway in Amsterdam, London, Helsinki or Chicago. Auto-select uses the one that only opens through the gateway
+  and then goes directly; the two whose whole traffic goes through it are chosen by hand. A server that does not
+  work is not added, and the reason is shown. (RU: Get WARP → Auto добавляет до пяти серверов, три из них — с
+  другой страной выхода, через публичный шлюз NAT64 в Амстердаме, Лондоне, Хельсинки или Чикаго. Автовыбор берёт
+  тот, что через шлюз только открывается, а дальше идёт напрямую; два, у которых через шлюз идёт весь трафик,
+  выбирают вручную. Неработающий сервер не добавляется, причина видна.)
+- **Server and Port of a WARP server are chosen in its settings,** from a list, at random or your own; the list
+  has the NAT64 gateways. Under Detour the app says where the IPv6 the gateway needs comes from. (RU: Server и
+  Port сервера WARP выбираются в его настройках: из списка, случайно или свои; в списке есть шлюзы NAT64. Под
+  Detour приложение говорит, откуда берётся IPv6, который нужен шлюзу.)
 - **The fingerprint of a server certificate is checked, so servers with their own certificate connect without
   turning the check off:** `pinnedPeerCertSha256` in Xray configs, `pcs` in VLESS, VMess and Trojan links,
   `pinSHA256` in Hysteria 2 links. Only the fingerprint of the server certificate itself is supported, not of
@@ -34,8 +96,85 @@
 - **Usage statistics: the app's region** from the same setting, a separate line in “See what is sent”. (RU:
   Статистика использования: регион приложения из той же настройки, отдельной строкой в «See what is sent».)
 
+### Changed
+
+- **“Warm up the direct path” under Handshake detour has three choices instead of a switch:** Auto, the default,
+  tries with and without the warm-up in turn; Always warms up on every connect; Never connects without it. A
+  switch that was on becomes Auto, one that was off becomes Never. Debug API: `handshake_detour_warmup` takes
+  `"auto"`, `true` and `false`; `true` used to mean “in turn”. Core rc.18, contract 1.1.304. (RU: у строки «Прогрев прямой линии»
+  под Detour рукопожатия три варианта вместо переключателя: «Авто», по умолчанию, пробует с прогревом и без него
+  по очереди; «Всегда» прогревает при каждом подключении; «Никогда» подключается без него. Включённый
+  переключатель станет «Авто», выключенный — «Никогда». Debug API: `handshake_detour_warmup` принимает `"auto"`,
+  `true` и `false`; раньше `true` значило «по очереди». Ядро rc.18, контракт 1.1.304.)
+- **The Tailscale SSH server is now off until you allow it:** VPN Settings → Mode → “Allow Tailscale SSH
+  server”. The server itself keeps working. A backup does not carry the setting. (RU: SSH-сервер Tailscale
+  теперь выключен, пока вы его не разрешите: настройки VPN → «Режим» → «Разрешить SSH-сервер Tailscale». Сам
+  сервер продолжает работать. Резервная копия эту настройку не переносит.)
+
 ### Fixed
 
+- **WARP over MASQUE comes back after the phone sleeps without a VPN restart:** the first connection starts a new
+  attempt, at most once in 5 seconds; before, the server waited up to a minute. Core rc.18. (RU: WARP по MASQUE
+  поднимается после сна телефона без перезапуска VPN: первое же соединение начинает новую попытку, не чаще раза в
+  5 секунд; раньше сервер ждал до минуты. Ядро rc.18.)
+- **Handshake detour works with Cloudflare Zero Trust.** Core rc.18. (RU: Detour рукопожатия работает с
+  Cloudflare Zero Trust. Ядро rc.18.)
+- **`ssh_server` of Tailscale and `udp_over_tcp` of SOCKS, Shadowsocks and NaiveProxy written as `true` are read:**
+  the core takes them in this form too. The app said “wrong type”, and a server of a subscription lost
+  `udp_over_tcp`. Contract 1.1.303. (RU: `ssh_server` у Tailscale и `udp_over_tcp` у SOCKS, Shadowsocks и
+  NaiveProxy, записанные как `true`, читаются: ядро принимает их и так. Раньше приложение писало «неверный тип», а
+  сервер подписки терял `udp_over_tcp`. Контракт 1.1.303.)
+- **The screen of the VPN mode says when the local proxy open to the network has no password:** an orange
+  triangle under the password, and the auth switch says it has no effect. System HTTP proxy says that any app
+  on the device can use its port. (RU: Экран режима VPN говорит, когда открытый в сеть прокси остался без
+  пароля: оранжевый треугольник под паролем, а у переключателя авторизации — что она не действует. У System
+  HTTP proxy сказано, что порт доступен любому приложению на устройстве.)
+- **A subscription or a rule set larger than 10 MB is not downloaded:** the app shows why, and the previous
+  servers and the previous file of the rule set stay. (RU: Подписка или набор правил больше 10 МБ не
+  скачиваются: приложение пишет причину, прежние серверы и прежний файл набора остаются.)
+- **Servers from a subscription no longer bring settings that only your own server may have:** the built-in
+  SSH server and the folders of Tailscale, the device check programs of OpenConnect; a subscription no longer
+  brings a ready chain. Your own servers are not changed. A Tailscale node that came from a subscription with
+  its own state folder signs in as a new device, and receiving files is off for it. (RU: Серверы из подписки
+  больше не приносят настройки, которые бывают только у своего сервера: встроенный SSH-сервер и папки
+  Tailscale, программы проверки устройства OpenConnect; готовую цепочку подписка тоже не приносит. Свои
+  серверы не меняются. Узел Tailscale из подписки со своей папкой состояния войдёт в сеть новым устройством,
+  приём файлов у него выключен.)
+- **New Tailscale and OpenConnect servers of a subscription arrive turned off,** and so do servers that connect
+  through one: such a server joins the phone to the provider's network. Turn it on with its switch; updates keep
+  your choice. Servers you already have and your own servers are not changed. The Debug API and the AI chat name
+  the reason. (RU: Новые серверы Tailscale и OpenConnect из подписки приходят выключенными, как и серверы, которые
+  подключаются через такой: он вводит телефон в сеть провайдера. Включите его переключателем, обновления сохранят
+  ваш выбор. Имеющиеся и свои серверы не меняются. Debug API и AI-чат называют причину.)
+- **The app asks before it adds a server that opens this device:** remote login over SSH, a program to run or a
+  folder to write into, when the server comes from the clipboard, a QR code, a file or a link. The assistant asks
+  about the folder too. (RU: Приложение спрашивает перед добавлением сервера, который открывает это устройство:
+  удалённый вход по SSH, запуск программы или запись в свою папку, — если сервер пришёл из буфера, QR-кода, файла
+  или по ссылке. Помощник теперь спрашивает и о папке.)
+- **Tunnel ingress covers MASQUE servers,** and your own MASQUE server has the switches that let incoming
+  connections in. (RU: Tunnel ingress действует и на серверы MASQUE, а у своего сервера MASQUE есть переключатели,
+  которые пускают входящие соединения.)
+- **A WireGuard `.conf` without the address of the peer is accepted when it has `ListenPort`.** (RU: `.conf`
+  WireGuard без адреса пира принимается, если в нём есть `ListenPort`.)
+- **An unreasonably large XHTTP value in a subscription no longer keeps the core from starting:** the value is
+  left out, the server stays. (RU: Неоправданно большое значение XHTTP в подписке больше не мешает ядру
+  запуститься: значение снимается, сервер остаётся.)
+- **Quick actions work only from L×Box itself and the system:** the tile, the shortcuts and the automation
+  commands work as before; another app can no longer turn the VPN on or off by opening the app window. (RU:
+  Быстрые действия выполняются только по команде самого L×Box и системы: плитка, ярлыки и команды
+  автоматизации работают как раньше; другое приложение больше не может включить или выключить VPN, открыв
+  окно приложения.)
+- **Tunnel ingress covers a tunnel that stands as a hop of another server's chain.** (RU: Tunnel ingress
+  действует и на туннель, стоящий звеном цепочки другого сервера.)
+- **AI chat: with Bypass permissions on, the assistant still asks** before it sends a key to a new address and
+  before it adds a server that opens remote access to the phone or runs a program. (RU: AI-чат: и с включённым
+  Bypass permissions помощник спрашивает, прежде чем отправить ключ на новый адрес и прежде чем добавить сервер
+  с удалённым доступом к телефону или запуском программы.)
+- **Address check: a step you opened does not close by itself** when the result comes. (RU: Проверка адреса:
+  раскрытый вами этап не сворачивается сам, когда приходит итог.)
+- **Usage region on Auto recognises China by the language of a phone without a SIM card.** The app did not
+  understand a language with a script, such as `zh-Hans-CN`. (RU: Usage region на Auto узнаёт Китай по языку
+  телефона без SIM-карты. Приложение не понимало язык с указанием письменности, например `zh-Hans-CN`.)
 - **A routing rule whose only condition is a rule set named in its body shows it** in the list and in the form.
   Before, it said “No conditions yet”, though the rule worked. (RU: Правило маршрутизации, у которого
   единственное условие — набор, вписанный в тело по имени, показывает его в списке и в форме. Раньше было
@@ -1480,12 +1619,12 @@
 
 - **The Handshake detour hint names the right addresses and Directions.** The
   hint with Fix now also covers the WARP addresses `162.159.199.1` and
-  `162.159.192.1`, where a handshake detour never opens. A server left out
+  `162.159.192.1`, where it did not open in our check; it depends on the network. A server left out
   because of its handshake detour is explained with the name of the Direction,
   not with its internal tag. (RU: Подсказка про Handshake detour знает все
   неподходящие адреса и называет Направление по имени. Подсказка с Fix есть и
-  для адресов WARP `162.159.199.1` и `162.159.192.1`, где он не открывается
-  никогда. В причине, почему сервер исключён, стоит имя Направления, а не
+  для адресов WARP `162.159.199.1` и `162.159.192.1`, где в нашей проверке он не
+  открылся; это зависит от сети. В причине, почему сервер исключён, стоит имя Направления, а не
   внутренний тег.)
 
 - **Deleting a folder through the AI chat or the Debug API keeps its servers when

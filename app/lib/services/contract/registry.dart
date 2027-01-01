@@ -141,6 +141,14 @@ final class FieldSchema {
     return variants?.keys.toList() ?? const [];
   }
 
+  /// Контракт 1.1.303 — ядро принимает этот объект и коротко, одним
+  /// true/false; здесь имя члена, который такое значение задаёт.
+  late final String? boolAs = raw['bool_as'] as String?;
+
+  /// Объект на месте его короткой записи; прочее значение — как есть.
+  Object? longForm(Object? value) =>
+      value is bool && boolAs != null ? {boolAs!: value} : value;
+
   /// `forbidden_for`/`allowed_for` поля пускают схему [scheme] (лаунчер:
   /// `Field.AllowedForScheme`).
   bool allowedForScheme(String scheme) {
@@ -164,6 +172,10 @@ final class FieldSchema {
     final v = raw['required_unless'];
     return v is Map ? v.cast<String, dynamic>() : null;
   }
+
+  /// Контракт 1.1.296 — поле действует только у своего сервера: код, который
+  /// получает узел подписки. `null` — атрибута нет.
+  String? get ownOnlyCode => (raw['own_only'] as Map?)?['code'] as String?;
 
   bool get secret => raw['secret'] == true;
 
@@ -226,7 +238,9 @@ final class FieldSchema {
 
   /// Контракт 1.1.248 — `id_space`: ёмкость пространства идентификаторов.
   /// Поле — диапазон длины, сосед `alphabet` — алфавит; ядро xhttp отвергает
-  /// весь конфиг, если len(alphabet)^min < `min` (см. [idSpaceSufficient]).
+  /// весь конфиг, если len(alphabet)^min < `min` (см. [idSpaceMinLength]).
+  /// `raised_code` (контракт 1.1.305) — нижняя граница поднимается внутри
+  /// диапазона, узел остаётся с этим кодом; без атрибута — сразу `action`.
   late final Map<String, dynamic>? idSpace =
       (raw['id_space'] as Map?)?.cast<String, dynamic>();
 
@@ -328,6 +342,15 @@ final class FieldSchema {
 
   /// Минимальная версия ядра; ниже неё ключ снимается на сборке (24.1.6).
   late final String? minCore = raw['min_core'] as String?;
+
+  /// Контракт 1.1.304 — порог отдельного ЗНАЧЕНИЯ, выше порога поля
+  /// ([minCore]). Сравнение точное, с типом; `null` — своего порога нет.
+  String? valueMinCore(Object? value) {
+    for (final e in (raw['value_min_core'] as List?) ?? const []) {
+      if (e is Map && e['value'] == value) return e['min_core'] as String?;
+    }
+    return null;
+  }
 
   /// ОС, на которой поле работает; на прочих ключ снимается на сборке.
   late final String? platform = raw['platform'] as String?;
@@ -511,7 +534,12 @@ final class BodySchema {
     this.levels = const [],
     this.form,
     this.successor,
+    this.offInSubscription = false,
   });
+
+  /// Контракт 1.1.298 — новый узел подписки приходит выключенным, пока его не
+  /// включит человек (`services/subscription/network_nodes.dart`).
+  final bool offInSubscription;
 
   /// Контракт 1.1.254 — новая форма узла для ядра не младше порога.
   final Successor? successor;
@@ -1003,6 +1031,13 @@ final class ContractRegistry {
   /// (поля, которых реестр не описал, проходят через wildcard `*`).
   bool knowsType(String singboxType) => schemaFor(singboxType) != null;
 
+  /// Приходит ли тип узлом из чужого sing-box JSON: в `sources` записи
+  /// протокола есть `singbox`. `chain` собирается в форме, `sources` у него
+  /// нет, и подписка его не приносит.
+  bool acceptsSingboxNode(String singboxType) =>
+      (_protocols[singboxType]?['sources'] as List?)?.contains('singbox') ??
+      false;
+
   /// Контракт 1.1.272 (`internal_types`) — тип, который ядро создаёт себе само и
   /// в конфиге отвергает (`chain-hop`).
   bool isInternalType(String singboxType) => _protocols.values.any((p) =>
@@ -1022,6 +1057,14 @@ final class ContractRegistry {
   /// Нужны загрузчику секций, чтобы перебрать секции вида источника, не
   /// перечисляя протоколы в коде (в пакете движка имён схем быть не должно).
   Iterable<String> get protocolNames => _protocols.keys;
+
+  /// Поля корня тела с `own_only` у всех схем.
+  Set<String> get ownOnlyFieldNames => {
+        for (final type in _protocols.keys)
+          for (final MapEntry(:key, :value)
+              in (schemaFor(type)?.fields ?? const {}).entries)
+            if (value.ownOnlyCode != null) key,
+      };
 
   /// §480 — СЫРОЙ JSON общего файла по имени (`tls.json`, `transports.json`).
   ///
@@ -1160,6 +1203,7 @@ final class ContractRegistry {
         for (final e in (body['levels'] as List?) ?? const []) '$e',
       ],
       form: (body['form'] as Map?)?.cast<String, dynamic>(),
+      offInSubscription: body['off_in_subscription'] == true,
       successor: body['successor'] == null
           ? null
           : Successor.tryParse(

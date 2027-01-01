@@ -98,8 +98,10 @@ void main() {
     expect(ru.sniPool, contains('gosuslugi.ru'));
     expect(ru.sniPool, contains('www.google.com'));
     expect(ru.masqueSniPool, contains('gosuslugi.ru'));
-    // Регион меняет только SNI-пулы: блоки/порты/пресеты те же.
-    expect(ru.endpointsPreset, p.endpointsPreset);
+    // Блоки и порты те же; у адресов WireGuard другой только порядок.
+    expect(ru.endpointsPreset, unorderedEquals(p.endpointsPreset));
+    expect(p.endpointsPreset.first, p.recommendedEndpoint);
+    expect(ru.endpointsPreset.first, ru.recommendedEndpoint);
     expect(ru.masqueHostsPreset, p.masqueHostsPreset);
     // И имя, с которого начинает MASQUE; WireGuard — без изменений.
     expect(ru.recommendedMasqueSni, '2gis.com');
@@ -186,14 +188,6 @@ void main() {
     expect(p.scan!.masqueH3HostsExtra, ['162.159.198.1', '162.159.199.1']);
     // §420 — по TCP 443 на .1 сидит CDN-edge: из h2-рандома исключены.
     expect(p.scan!.masqueH2Exclude, ['162.159.198.1', '162.159.199.1']);
-  });
-
-  test('§420 masqueHostsFor: h3 — общие + h3-only; h2 и auto — только общие',
-      () async {
-    final p = await WarpEndpointPicker.load(region: '');
-    expect(p.masqueHostsFor('h3'), p.masqueH3Hosts);
-    expect(p.masqueHostsFor('h2'), ['162.159.198.2', '162.159.199.2']);
-    expect(p.masqueHostsFor('auto'), ['162.159.198.2', '162.159.199.2']);
   });
 
   test('§305 randomMasqueIp: h3 — ТОЛЬКО 4 живых хоста, h2 — весь блок',

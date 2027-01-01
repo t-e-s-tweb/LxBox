@@ -1,5 +1,6 @@
 import '../../builder/handshake_detour.dart'
     show handshakeWarmupOf, kHandshakeWarmupKey;
+import '../../warp/masque_http.dart';
 import '../../warp/masque_sni.dart' show isWarpMasque, masqueSniOf;
 import '../../warp/warp_profile.dart';
 import '../../../controllers/subscription_controller.dart';
@@ -442,10 +443,17 @@ Map<String, Object?> serializeTlsPolicy(TlsPolicy p) => p.isEmpty
 /// формата [profile] (`null` — умолчание), по MASQUE — ключи текста.
 Map<String, Object?> _warp(NodeSpec? node, bool? profile) => switch (node) {
       null => const {},
-      _ when isWarpWireguard(node) => {kWarpProfileRecordKey: profile},
+      _ when isWarpWireguard(node) => {
+          kWarpProfileRecordKey: profile,
+          'server': node.server,
+          'port': node.port,
+        },
       _ when isWarpMasque(node) => {
-          kHandshakeWarmupKey: handshakeWarmupOf(node),
+          kHandshakeWarmupKey: handshakeWarmupOf(node).api,
+          kMasqueHttpKey: masqueHttpOf(node).name,
           'sni': switch (masqueSniOf(node)) { '' => null, final s => s },
+          'server': node.server,
+          'port': node.port,
         },
       _ => const {},
     };
