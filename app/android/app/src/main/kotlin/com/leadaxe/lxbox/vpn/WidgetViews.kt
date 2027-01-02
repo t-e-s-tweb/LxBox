@@ -41,10 +41,7 @@ internal class WidgetViews(
     )
 
     private fun openApp(): PendingIntent = PendingIntent.getActivity(
-        ctx, 1,
-        Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ctx, 1, openAppIntent(ctx),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -116,12 +113,16 @@ internal class WidgetViews(
             if (ROWS_INLINE) {
                 val nodes = group?.nodes.orEmpty()
                 val built = HashMap<Int, RemoteViews>()
+                val sizes = HashMap<Int, Int>()
                 val parcel = Parcel.obtain()
+                fun size(row: RemoteViews): Int {
+                    val before = parcel.dataSize()
+                    row.writeToParcel(parcel, 0)
+                    return parcel.dataSize() - before
+                }
                 val kept = try {
-                    fit(nodes.size, at, ROWS_MAX_BYTES / lists.coerceAtLeast(1)) { i ->
-                        val before = parcel.dataSize()
-                        row(ctx, group!!, nodes[i], null).also { built[i] = it }.writeToParcel(parcel, 0)
-                        parcel.dataSize() - before
+                    fit(nodes.size, at, ROWS_MAX_BYTES / lists.coerceAtLeast(1), size(moreRow(ctx, nodes.size))) { i ->
+                        sizes.getOrPut(i) { size(row(ctx, group!!, nodes[i], null).also { built[i] = it }) }
                     }
                 } finally {
                     parcel.recycle()
@@ -130,6 +131,8 @@ internal class WidgetViews(
                 // Обычная и выбранная строки — две разметки, даже если выбранной нет.
                 val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
                 for (i in kept) items.addItem(i.toLong(), built.getValue(i))
+                val hidden = nodes.size - kept.size
+                if (hidden > 0) items.addItem(nodes.size.toLong(), moreRow(ctx, hidden))
                 setRemoteAdapter(R.id.widget_list, items.build())
                 // Направление и конфиг — в шаблоне, а не в каждой строке: строка
                 // легче. Адрес делает шаблоны разных Направлений разными
@@ -168,20 +171,42 @@ internal class WidgetViews(
         private const val ROWS_MAX_BYTES = 240_000
 
         /// Строки, которые помещаются в [max] байт: начало списка и [selected],
-        /// где бы он ни был (-1 — не выбран). [size] — размер строки.
-        fun fit(count: Int, selected: Int, max: Int, size: (Int) -> Int): List<Int> {
-            val out = ArrayList<Int>()
-            var left = max - if (selected in 0 until count) size(selected) else 0
-            for (i in 0 until count) {
-                if (i != selected) {
-                    left -= size(i)
-                    if (left < 0) break
+        /// где бы он ни был (-1 — не выбран). Список обрезан — место есть и
+        /// для строки «остальные» размером [more]. [size] — размер строки.
+        fun fit(count: Int, selected: Int, max: Int, more: Int, size: (Int) -> Int): List<Int> {
+            fun take(room: Int): List<Int> {
+                val out = ArrayList<Int>()
+                var left = room - if (selected in 0 until count) size(selected) else 0
+                for (i in 0 until count) {
+                    if (i != selected) {
+                        left -= size(i)
+                        if (left < 0) break
+                    }
+                    out += i
                 }
-                out += i
+                if (selected in out.size until count) out += selected
+                return out
             }
-            if (selected in out.size until count) out += selected
-            return out
+            return take(max).takeIf { it.size == count } ?: take(max - more)
         }
+
+        /// Последняя строка обрезанного списка: сколько серверов не поместилось.
+        private fun moreRow(ctx: Context, hidden: Int): RemoteViews =
+            RemoteViews(ctx.packageName, R.layout.widget_row).apply {
+                val text = L10n.ctx(ctx).getString(R.string.widget_more, hidden)
+                for ((cell, value) in moreTexts(text)) setTextViewText(cell, value)
+                setImageViewResource(R.id.widget_icon, R.drawable.widget_more)
+                setOnClickFillInIntent(R.id.widget_row, Intent().putExtra(VpnWidgets.EXTRA_OPEN, true))
+            }
+
+        /// Те же ячейки, что у [rowTexts]: строка ложится и на вид другой.
+        fun moreTexts(text: String): Map<Int, String> =
+            rowTexts(WidgetNode("", WidgetNodeKind.NODE, text, null, null), text)
+
+        fun openAppIntent(ctx: Context): Intent =
+            Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         private fun tapIntent(ctx: Context, action: String, id: Int) =
             Intent(ctx, VpnWidgetProvider::class.java).setAction(action)

@@ -8,6 +8,7 @@
     <string name="widget_bar">L×Box：按钮和状态</string>
     <string name="widget_servers">L×Box：节点</string>
     <string name="widget_empty">还没有节点。点按打开 L×Box。</string>
+    <string name="widget_more">还有 %1$d 个，请在 L×Box 中查看</string>
     <string name="widget_outdated">设置已切换。点按打开 L×Box 以更新列表。</string>
     <string name="widget_error">节点未切换，请重试。</string>
     <string name="widget_cancel">取消</string>

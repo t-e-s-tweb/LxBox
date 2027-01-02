@@ -166,22 +166,35 @@ class VpnWidgetTest {
     }
 
     @Test
-    fun `the list is cut by size and keeps the selected server`() {
+    fun `the list is cut by size and keeps the selected server and room for the last row`() {
         val all = (0 until 10).toList()
-        fun fit(selected: Int, max: Int) = WidgetViews.fit(10, selected, max) { if (it == selected) 15 else 10 }
+        fun size(i: Int, selected: Int) = if (i == selected) 15 else 10
+        fun fit(selected: Int, max: Int) = WidgetViews.fit(10, selected, max, 12) { size(it, selected) }
+        // Всё помещается — место под строку «остальные» не отнимается.
         assertEquals(all, fit(-1, 100))
         assertEquals(all, fit(4, 105))
         assertEquals(all, fit(9, 105))
-        assertEquals(listOf(0, 1, 2), fit(-1, 39))
-        assertEquals(listOf(0, 1, 2, 9), fit(9, 45))
-        assertEquals(listOf(0, 1, 2), fit(1, 35))
-        assertEquals(emptyList<Int>(), WidgetViews.fit(0, -1, 100) { 10 })
-        for (selected in -1..9) for (max in 15..120) {
+        // Не поместилась одна — уступает место и ей, и строке.
+        assertEquals((0..7).toList(), fit(-1, 99))
+        assertEquals(listOf(0, 1, 2), fit(-1, 51))
+        assertEquals(listOf(0, 1, 2, 9), fit(9, 57))
+        assertEquals(listOf(0, 1, 2), fit(1, 47))
+        assertEquals(emptyList<Int>(), WidgetViews.fit(0, -1, 100, 12) { 10 })
+        for (selected in -1..9) for (max in 27..120) {
             val kept = fit(selected, max)
-            assertTrue(kept.map { if (it == selected) 15 else 10 }.sum() <= max)
+            val tail = if (kept.size < 10) 12 else 0
+            assertTrue(kept.map { size(it, selected) }.sum() + tail <= max)
             assertEquals(kept.sorted().distinct(), kept)
             if (selected >= 0) assertTrue(selected in kept)
         }
+    }
+
+    @Test
+    fun `the last row sets the same cells as a server and has no delay`() {
+        val server = WidgetViews.rowTexts(row(WidgetNodeKind.NODE, 243, "🇪🇪"), "N")
+        val more = WidgetViews.moreTexts("560 more")
+        assertEquals(server.keys, more.keys)
+        assertEquals(mapOf(R.id.widget_name to "560 more"), more.filterValues { it != "" })
     }
 
     private fun row(kind: WidgetNodeKind, delay: Int?, flag: String? = null) =

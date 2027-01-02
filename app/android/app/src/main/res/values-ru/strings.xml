@@ -8,6 +8,7 @@
     <string name="widget_bar">L×Box: кнопка и состояние</string>
     <string name="widget_servers">L×Box: серверы</string>
     <string name="widget_empty">Серверов пока нет. Нажмите, чтобы открыть L×Box.</string>
+    <string name="widget_more">Ещё %1$d — в L×Box</string>
     <string name="widget_outdated">Настройки сменились. Нажмите, чтобы открыть L×Box и обновить список.</string>
     <string name="widget_error">Сервер не переключён. Попробуйте ещё раз.</string>
     <string name="widget_cancel">Отменить</string>

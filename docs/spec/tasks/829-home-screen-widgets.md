@@ -75,7 +75,8 @@ rows), `WidgetConnectActivity` (turning on), `WidgetDeathWatch`.
   fit. By calculation from the Android 16 sources a row takes 500–700 bytes: 300
   servers with names up to 60 characters fit, with usual names about 450. With
   two lists on the home screen each gets half. The selected server is
-  always in the list, even beyond the limit; the rest are chosen in the app.
+  always in the list, even beyond the limit. A cut list ends with the row
+  “560 more in L×Box”, a tap opens the app.
 
 ### The process died with the VPN on
 
