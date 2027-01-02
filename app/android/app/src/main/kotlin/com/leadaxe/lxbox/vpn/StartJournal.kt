@@ -56,6 +56,7 @@ object StartJournal {
     const val CONFIG_OF_REPLACED_SETTINGS = "config_of_replaced_settings"
     const val NO_LOCATION_PERMISSION = "no_location_permission"
     const val OTHER = "error"
+    private const val NO_VPN_PERMISSION = "no_vpn_permission"
 
     /// Команда принята. Возвращает номер записи для [finish].
     fun begin(ctx: Context, source: String): Int = begin(
@@ -129,11 +130,21 @@ object StartJournal {
         }.onFailure { Log.w(TAG, "start journal not written: ${it.message}") }
     }
 
+    /// Система не дала поднять службу: код причины и текст `VPN_ERROR`. Без
+    /// разрешения на VPN ([noPermission]) Android не пускает службу из фона
+    /// именно поэтому; текст — как у отказа при создании туннеля.
+    fun serviceRefusal(noPermission: Boolean): Pair<String, String> =
+        if (noPermission) {
+            NO_VPN_PERMISSION to "android: missing vpn permission"
+        } else {
+            "background_start_not_allowed" to "Android did not allow the VPN service to start"
+        }
+
     /// Отказ ядра словами этого файла: причина и подробность. Сам текст ядра не
     /// пишется; из него берётся вид узла (`outbound vless`) — без имени.
     fun coreReason(core: String): Pair<String, String> {
         if (core.contains("missing vpn permission") || core.contains("not prepared or is revoked")) {
-            return "no_vpn_permission" to ""
+            return NO_VPN_PERMISSION to ""
         }
         val part = PART.find(core)?.let { m ->
             listOf(m.groupValues[1], m.groupValues[2]).filter { it.isNotEmpty() }.joinToString(" ")

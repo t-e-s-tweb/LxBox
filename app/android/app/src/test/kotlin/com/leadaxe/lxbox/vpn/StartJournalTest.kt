@@ -79,4 +79,13 @@ class StartJournalTest {
         )
         for ((text, want) in cases) assertEquals(text, want, StartJournal.coreReason(text))
     }
+
+    @Test
+    fun `a service refused by Android names the missing permission`() {
+        val (reason, message) = StartJournal.serviceRefusal(noPermission = true)
+        assertEquals("no_vpn_permission", reason)
+        // Тот же текст ядровый разбор узнаёт как ту же причину.
+        assertEquals(reason, StartJournal.coreReason(message).first)
+        assertEquals("background_start_not_allowed", StartJournal.serviceRefusal(noPermission = false).first)
+    }
 }

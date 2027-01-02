@@ -250,8 +250,12 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
                 // её и держать ради неё процесс незачем.
                 startFailed()
                 BgLifecycle.startSettled()
-                StartJournal.finish(context, journalId, StartJournal.REFUSED, "background_start_not_allowed")
-                TunnelEvents.refused(context, "Android did not allow the VPN service to start")
+                val noPermission = runCatching {
+                    vpnConsent(BootReceiver.hasTun(context)) { prepare(context) } != null
+                }.getOrDefault(false)
+                val (reason, message) = StartJournal.serviceRefusal(noPermission)
+                StartJournal.finish(context, journalId, StartJournal.REFUSED, reason)
+                TunnelEvents.refused(context, message)
                 throw e
             }
         }
