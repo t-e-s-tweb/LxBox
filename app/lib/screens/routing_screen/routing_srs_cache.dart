@@ -174,13 +174,18 @@ mixin _RoutingSrsCacheMixin on State<RoutingScreen>, LazyPersistMixin<RoutingScr
     // после открытия экрана, его файл только что скачан): сирота — файл,
     // на который не ссылаются ни правила экрана, ни свежий список из
     // хранилища, прочитанный прямо перед удалением.
+    // Сбой никому не мешает: сироту уберёт следующая загрузка экрана.
     final screenIds = scan.activeDiskIds;
     unawaited(() async {
-      final stored = await SettingsStorage.getCustomRules();
-      final storedScan = await RoutingHelpers.scanSrsCache(stored,
-          presetFor: _presetFor, globalVars: _userVars);
-      await RuleSetDownloader.pruneOrphans(
-          {...screenIds, ...storedScan.activeDiskIds});
+      try {
+        final stored = await SettingsStorage.getCustomRules();
+        final storedScan = await RoutingHelpers.scanSrsCache(stored,
+            presetFor: _presetFor, globalVars: _userVars);
+        await RuleSetDownloader.pruneOrphans(
+            {...screenIds, ...storedScan.activeDiskIds});
+      } catch (e) {
+        AppLog.I.warning('Rule sets: files without a rule not removed: $e');
+      }
     }());
   }
 
