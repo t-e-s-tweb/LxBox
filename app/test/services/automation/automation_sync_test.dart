@@ -63,11 +63,11 @@ void main() {
     // Гейты выключены, отправка перехвачена.
     AutomationEventEmitter.I.debugConfigureForTest(onSend: (a, _) => sent.add(a));
     await syncAutomationFromStorage(setReceiver: (_) async {});
-    AutomationEventEmitter.I.emitVpnRevoked();
-    expect(sent, ['VPN_REVOKED']);
+    AutomationEventEmitter.I.emitVpnError('conflict', 'x');
+    expect(sent, ['VPN_ERROR']);
   });
 
-  // `VPN_ERROR` без окна шлёт служба: ей нужна копия гейта Lifecycle.
+  // События туннеля шлёт служба: ей нужна копия гейта Lifecycle.
   test('гейты событий уходят службе', () async {
     await SettingsStorage.setAutomationEmitLifecycle(true);
     const channel = MethodChannel(PlatformChannels.methods);

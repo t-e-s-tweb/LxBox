@@ -228,7 +228,7 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
                 // в новый процесс.
                 BgLifecycle.journal("start refused in pid ${android.os.Process.myPid()}: the process is exiting after an abandoned core, start again in a moment")
                 StartJournal.finish(context, journalId, StartJournal.REFUSED, "core_abandoned")
-                ServiceErrorEvent.send(context, "The VPN process is exiting, start again in a moment")
+                TunnelEvents.refused(context, "The VPN process is exiting, start again in a moment")
                 return
             }
             Log.d(TAG, "[vpn] companion.start() → startForegroundService, current status=${TunnelState.status.name}")
@@ -251,7 +251,7 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
                 startFailed()
                 BgLifecycle.startSettled()
                 StartJournal.finish(context, journalId, StartJournal.REFUSED, "background_start_not_allowed")
-                ServiceErrorEvent.send(context, "Android did not allow the VPN service to start")
+                TunnelEvents.refused(context, "Android did not allow the VPN service to start")
                 throw e
             }
         }

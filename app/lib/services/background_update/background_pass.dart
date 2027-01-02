@@ -266,7 +266,7 @@ Future<void> runBackgroundUpdatePass() async {
 /// стары, что часть их ещё у Android.
 Future<SubscriptionController?> _subsAfterUpdate(
     Future<SubscriptionController> Function() subs) async {
-  // Службе нужен гейт `VPN_ERROR`: окна после обновления ещё не было.
+  // Службе нужен гейт событий туннеля: окна после обновления ещё не было.
   await AutomationEventEmitter.I.reload();
   if (await SnapshotStore.I.readJournal() != null ||
       !await SettingsStorage.hasNativePrefs()) {

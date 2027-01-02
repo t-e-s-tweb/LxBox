@@ -537,7 +537,7 @@ class BoxService(
             )
         fun refused(reason: String, message: String) {
             StartJournal.finish(service, record, StartJournal.REFUSED, reason)
-            ServiceErrorEvent.send(service, message)
+            TunnelEvents.refused(service, message)
         }
         if (intent == null) {
             val n = BootReceiver.noteStickyRestart(service)
@@ -692,6 +692,7 @@ class BoxService(
         }
         if (current && TunnelState.status != VpnStatus.Stopped) {
             UsageJournal.onStopped(service.applicationContext)
+            TunnelEvents.onStatus(service, TunnelState.status, VpnStatus.Stopped)
             BoxVpnService.setCurrentStatus(VpnStatus.Stopped)
             VpnWidgets.refresh(service)
             runCatching { LxBoxTileService.refreshTile(service.applicationContext) }
@@ -1499,9 +1500,10 @@ class BoxService(
         status = newStatus
         if (newStatus == VpnStatus.Stopping || newStatus == VpnStatus.Stopped) {
             startEnded(StartJournal.CANCELLED, if (revoked) "revoked" else null)
-            if (error != null && !revoked) ServiceErrorEvent.send(service, error)
         }
+        val was = TunnelState.status
         BoxVpnService.setCurrentStatus(newStatus, revoked)
+        TunnelEvents.onStatus(service, was, newStatus, error, revoked)
         // §428 — туннель поднялся: окно sticky-рестартов закрыто, туннель
         // «желателен», сторож взведён. Stopped (любой явный путь: doStop /
         // doForceStop / onRevoke / stopAndAlert / exit) — желание снято,

@@ -1328,8 +1328,8 @@ class BoxVpnClient {
     );
   }
 
-  /// То же для событий Lifecycle (`automation_emit_lifecycle`): `VPN_ERROR` без
-  /// окна шлёт служба (`ServiceErrorEvent.kt`).
+  /// То же для событий Lifecycle (`automation_emit_lifecycle`): события
+  /// туннеля шлёт служба (`TunnelEvents.kt`).
   Future<void> setAutomationEmitLifecycle(bool enabled) async {
     await _invoke<void>(
       _Methods.setAutomationEmitLifecycle,

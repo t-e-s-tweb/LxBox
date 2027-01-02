@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lxbox/services/automation/event_emitter.dart';
+import 'package:lxbox/services/url_mask.dart';
 
 /// §047 — AutomationEventEmitter: gate-toggles, throttle policy.
 void main() {
@@ -19,7 +20,7 @@ void main() {
   group('gates', () {
     test('all OFF — emit no-op', () {
       AutomationEventEmitter.I.debugConfigureForTest(onSend: capture);
-      AutomationEventEmitter.I.emitVpnConnected();
+      AutomationEventEmitter.I.emitVpnError('conflict', 'x');
       AutomationEventEmitter.I.emitNodeChanged(null, 'n', 'g', 'user');
       AutomationEventEmitter.I.emitSubRefreshed('s', 1, 1);
       expect(sent, isEmpty);
@@ -28,10 +29,10 @@ void main() {
     test('lifecycle gate independent of state/subs', () {
       AutomationEventEmitter.I
           .debugConfigureForTest(lifecycle: true, onSend: capture);
-      AutomationEventEmitter.I.emitVpnConnected();
+      AutomationEventEmitter.I.emitVpnError('conflict', 'x');
       AutomationEventEmitter.I.emitNodeChanged(null, 'n', 'g', 'user'); // gated off
       AutomationEventEmitter.I.emitSubRefreshed('s', 1, 1); // gated off
-      expect(sent.map((e) => e.$1), ['VPN_CONNECTED']);
+      expect(sent.map((e) => e.$1), ['VPN_ERROR']);
     });
 
     test('VPN_ERROR gated by lifecycle, carries code/message', () {
@@ -50,26 +51,20 @@ void main() {
       expect(sent.single.$2['message'], 'tunnel not connected');
     });
 
-    test('VPN_ERROR(tunnel_error) hides server address (014 P, §638)', () {
-      AutomationEventEmitter.I
-          .debugConfigureForTest(lifecycle: true, onSend: capture);
-      AutomationEventEmitter.I.emitVpnError(
-          'tunnel_error', 'dial tcp 1.2.3.4:443: i/o timeout');
-      AutomationEventEmitter.I.emitVpnError('tunnel_error',
-          'dial tcp [2001:db8::1]:443: connect: connection refused');
-      AutomationEventEmitter.I.emitVpnError(
-          'tunnel_error', 'lookup srv.example.com: no such host');
-      final msgs = [for (final e in sent) e.$2['message'] as String];
-      expect(msgs[0], isNot(contains('1.2.3.4')));
-      expect(msgs[0], contains('dial tcp'));
-      expect(msgs[1], isNot(contains('2001:db8')));
-      expect(msgs[2], isNot(contains('example.com')));
+    // §638; та же маска в службе — `TunnelEventsTest.kt`.
+    test('network addresses in an error text are masked', () {
+      expect(maskNetworkAddresses('dial tcp 1.2.3.4:443: i/o timeout'),
+          'dial tcp ***:443: i/o timeout');
+      expect(maskNetworkAddresses('dial tcp [2001:db8::1]:443: refused'),
+          'dial tcp [***]:443: refused');
+      expect(maskNetworkAddresses('lookup srv.example.com: no such host'),
+          'lookup ***: no such host');
     });
 
     test('state gate emits node/group only', () {
       AutomationEventEmitter.I
           .debugConfigureForTest(state: true, onSend: capture);
-      AutomationEventEmitter.I.emitVpnConnected(); // off
+      AutomationEventEmitter.I.emitVpnError('conflict', 'x'); // off
       AutomationEventEmitter.I.emitNodeChanged('old', 'new', 'grp', 'user');
       AutomationEventEmitter.I.emitGroupChanged('g1', 'g2', 'user');
       expect(sent.map((e) => e.$1), ['ACTIVE_NODE_CHANGED', 'ACTIVE_GROUP_CHANGED']);

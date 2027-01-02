@@ -1492,7 +1492,7 @@ SharedPreferences (Android), shared_prefs/:
 └── lxbox_native_cache                   # Kotlin's own cache, Kotlin writes and reads, not backed up
     ├── clip_tag, clip_peer, clip_name   #   the last recipient of the Send window
     └── vpn_desired, sticky_restart_count, sticky_restart_window_start,
-        last_pushed_locale, shortcut_relabel_pending
+        last_pushed_locale, shortcut_relabel_pending, tunnel_open
 └── lxbox_automation                     # AutomationCache (§047): Dart pushes, the Locale plugin reads
     └── active_node, active_group, all_nodes, all_groups   # runtime state, not settings, not backed up
 

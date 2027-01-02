@@ -216,8 +216,8 @@ class BootReceiver : BroadcastReceiver() {
         fun isAutomationEmitState(context: Context): Boolean =
             prefs(context).getBoolean(KEY_AUTOMATION_EMIT_STATE, false)
 
-        /// Зеркало var `automation_emit_lifecycle`: `VPN_ERROR` без окна шлёт
-        /// служба ([ServiceErrorEvent]).
+        /// Зеркало var `automation_emit_lifecycle`: события туннеля шлёт
+        /// служба ([TunnelEvents]).
         fun setAutomationEmitLifecycle(context: Context, enabled: Boolean) {
             prefs(context).edit().putBoolean(KEY_AUTOMATION_EMIT_LIFECYCLE, enabled).apply()
         }
