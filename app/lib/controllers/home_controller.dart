@@ -2009,7 +2009,7 @@ class HomeController extends ChangeNotifier
               '[cc] running config captured (${raw.length} bytes)');
           _reapplyDisabledEndpoints(); // §557 — новый box стартовал
           unawaited(_reconcileRestartFlag()); // §324 — флаг по снапшоту ядра
-          unawaited(_applyPendingGroupPicks()); // задача 811
+          unawaited(_newCoreSession()); // задача 811
           return;
         }
         // null = ядро ещё не STARTED; == staleRaw = box ещё не подменён.
@@ -2042,7 +2042,7 @@ class HomeController extends ChangeNotifier
             '[cc] running config unchanged after reload (${echoedRaw.length} bytes)');
         _reapplyDisabledEndpoints(); // §557 — новый box стартовал
         unawaited(_reconcileRestartFlag()); // §324 — флаг по снапшоту ядра
-        unawaited(_applyPendingGroupPicks()); // задача 811
+        unawaited(_newCoreSession()); // задача 811
       } else if (!_disposed) {
         _addDebug(DebugSource.app,
             '[cc] running config unavailable after $_groupsPullMaxAttempts attempts');
@@ -2220,6 +2220,35 @@ class HomeController extends ChangeNotifier
     final idle = Map<String, int>.of(_state.endpointIdleSince);
     if (st != CcEndpointState.asleep) idle.remove(tag);
     _emit(_state.copyWith(endpointStates: next, endpointIdleSince: idle));
+  }
+
+  /// Снимок конфига новой сессии ядра захвачен: закончить перенос
+  /// переименованных Направлений и отдать ждущие выборы.
+  Future<void> _newCoreSession() async {
+    await _settleRenamed();
+    await _applyPendingGroupPicks();
+  }
+
+  /// Ядро запущено на конфиге с диска: если он собран под новые теги,
+  /// прежние больше никого не называют (или называют другое Направление).
+  Future<void> _settleRenamed() async {
+    if (_renamedDirections.isEmpty) return;
+    try {
+      final saved = await ConfigDirtyCheck.readSavedConfig();
+      if (saved == null || saved.trim().isEmpty) return;
+      if (await _checkStaleness(saved) != StalenessVerdict.fresh) return;
+      if (_disposed || !_state.tunnelUp) return;
+      await PendingGroupPicks.coreOnDiskConfig();
+      final left = await PendingGroupPicks.renamedLive();
+      if (_disposed) return;
+      _renamedDirections
+        ..clear()
+        ..addAll(left);
+      await refreshDirectionLabels();
+      _emit(_withSort(_state));
+    } catch (e) {
+      _addDebug(DebugSource.app, 'renamed directions: $e');
+    }
   }
 
   /// Задача 811 — запасной путь для выбора сервера, который ядро не видит

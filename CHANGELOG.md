@@ -48,6 +48,9 @@
 
 ### Fixed
 
+- **A new Direction no longer takes the server of a deleted one with the same tag** when it has no default server, or
+  the settings were changed again before the VPN restart. (RU: новое Направление больше не получает сервер удалённого с
+  тем же тегом, если у него нет сервера по умолчанию или настройки ещё раз меняли до перезапуска VPN.)
 - **The VPN starts after an update of the app without opening it** — by automation (`START_VPN`), the tile, at boot,
   by Always-on. Before, the first such start was refused with “L×Box was updated. Open the app once to finish the
   update”. The config is now rebuilt in the background, nodes the new core refuses are switched off as on Start. If it
