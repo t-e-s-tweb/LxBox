@@ -190,6 +190,11 @@ Map<String, Object?> serializeSubEntry(
       if (list.nodes.any((n) => n is TailscaleSpec))
         kDirectViaDetourKey: list.directViaDetour,
     },
+    // Свои адрес и срок Test папки; `null` — общие (`ping_options`).
+    if (list is FolderServers) ...{
+      'ping_url': list.pingUrl,
+      'ping_timeout_ms': list.pingTimeoutMs,
+    },
     // §636 — TLS-политика: у подписки и папки — уровень источника, у
     // одиночного сервера — узловой.
     'tls': serializeTlsPolicy(list.tls),

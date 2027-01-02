@@ -31,6 +31,11 @@
 - **VPN Settings → Mode is fully in the language of the app:** the description of the mode and the messages about a
   wrong address or port were in English. (RU: Настройки VPN → Режим полностью на языке приложения: описание режима и
   сообщения о неверном адресе или порте были на английском.)
+- **Debug API: the address and the wait of a folder's Test** (`ping_url`, `ping_timeout_ms`) are shown by `GET /folders`
+  and `GET /subs` and set by `PATCH /subs/{id}`; `null` means the global ones. `POST /folders/{id}/probe` uses them by
+  default, like the Test button. (RU: Debug API: адрес проверки и время ожидания папки (`ping_url`, `ping_timeout_ms`)
+  видны в `GET /folders` и `GET /subs`, меняются через `PATCH /subs/{id}`; `null` — общие. `POST /folders/{id}/probe`
+  по умолчанию берёт их, как кнопка Test.)
 
 ## [2.27.7] — 2027-01-02
 

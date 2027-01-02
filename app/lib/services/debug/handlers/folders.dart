@@ -12,7 +12,6 @@ import '../../safe_regex.dart';
 import '../../probe/probe_controller.dart' show ProbeController;
 import '../../probe/probe_detour.dart';
 import '../../probe/probe_runner.dart';
-import '../../settings_storage.dart';
 import '../context.dart';
 import '../contract/errors.dart';
 import '../serializers/subs.dart';
@@ -647,14 +646,11 @@ Future<DebugResponse> _probe(String id, DebugRequest req, DebugContext ctx) asyn
   final sub = ctx.requireSub();
   final (_, _, folder) = _requireFolder(sub, id);
 
-  var url = fieldString(body, 'url');
-  var timeoutMs = fieldInt(body, 'timeout_ms');
-  if (url == null || timeoutMs == null) {
-    // Дефолты — глобальные ping_options, как у кнопки Test servers в UI.
-    final ping = await SettingsStorage.getPingOptions();
-    url ??= (ping['url'] as String?)?.trim() ?? '';
-    timeoutMs ??= (ping['timeout_ms'] as num?)?.toInt() ?? 3000;
-  }
+  // Чего нет в теле — как у кнопки Test: своё у папки, иначе общее.
+  final (:url, :timeoutMs) = await ProbeController.resolvePingOptions(
+    overrideUrl: fieldString(body, 'url') ?? folder.pingUrl,
+    overrideTimeoutMs: fieldInt(body, 'timeout_ms') ?? folder.pingTimeoutMs,
+  );
   if (timeoutMs <= 0) throw const BadRequest('field "timeout_ms" must be > 0');
 
   final results = <int, ProbeResult>{};
