@@ -503,7 +503,7 @@ class VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware,
             "getCurrentSessionAllowBypass", "startVpnHeadless", "getBackgroundMode",
             "setBackgroundMode", "getMemoryLimit", "setMemoryLimit", "getAppLanguageState",
             "setAutomationEnabled", "setAppFunctionsEnabled", "setAutomationActiveState",
-            "setAutomationEmitState", "setDirectionAutoTags",
+            "setAutomationEmitState", "setAutomationEmitLifecycle", "setDirectionAutoTags",
             "taildropServiceStats", "taildropBuildServiceFile", "taildropClipState",
             "setTaildropTags", "deleteLegacyPrefs", "ccGetOpenConnectStatus",
             "ccStopOpenConnectCallback", "setAppLanguage", "ccCancelPing", "ccConnectProfiler",
@@ -800,6 +800,7 @@ class VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware,
             }
             "getApplicationExitInfo" -> result.success(readApplicationExitInfo())
             // §747 — своё кольцо смертей `:bg` (без штатных выходов).
+            "getStartJournal" -> result.success(StartJournal.read(context))
             "getBgExitJournal" -> result.success(ExitMarks.readBgJournal(context))
             // §223 D — следы повторного показа уведомления VPN и снимок канала.
             "getNotificationState" -> result.success(NotificationTrace.snapshot(context))

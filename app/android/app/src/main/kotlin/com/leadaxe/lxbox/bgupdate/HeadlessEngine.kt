@@ -54,6 +54,10 @@ class HeadlessEngine(context: Context) {
                         "getCoreVersion", "inspectRuleSet" -> BgClient.forward(
                             ctx, call.method, call.arguments, result, long = true,
                         )
+                        // Гейты событий автоматизации — службе: после
+                        // обновления окна ещё не было, копию шлёт проход.
+                        "setAutomationEmitState", "setAutomationEmitLifecycle" ->
+                            BgClient.forward(ctx, call.method, call.arguments, result)
                         // Статистика: те же ответы, что у окна, — тело
                         // сводки прохода равно тому, что показывает окно.
                         "getUsageDeviceFacts" -> result.success(

@@ -89,7 +89,7 @@ class LxBoxIntentReceiver : BroadcastReceiver() {
         Log.d(TAG, "received $action from $callerPkg")
 
         when (action) {
-            ACTION_START_VPN -> BoxVpnService.start(context)
+            ACTION_START_VPN -> BoxVpnService.start(context, StartSource.AUTOMATION)
             ACTION_STOP_VPN -> BoxVpnService.stop(context)
             ACTION_TOGGLE_VPN -> handleToggle(context)
             ACTION_SWITCH_NODE -> {
@@ -138,7 +138,7 @@ class LxBoxIntentReceiver : BroadcastReceiver() {
         // §192 — proxy-режим без TUN: prepare не нужен (и зря рвёт чужой VPN).
         if (!BootReceiver.hasTun(context) ||
             VpnService.prepare(context.applicationContext) == null) {
-            BoxVpnService.start(context)
+            BoxVpnService.start(context, StartSource.AUTOMATION)
         } else {
             val launch = QuickAction.intent(context, QuickAction.TOGGLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

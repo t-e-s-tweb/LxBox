@@ -1472,6 +1472,7 @@ the README names the version that ships in the APK.
 │                           #   version → the window rebuilds it, a background start has it rebuilt
 ├── start_after_rebuild     # §768 — that rebuild failed without the window; the window
 │                           #   takes it and starts the VPN after rebuilding
+├── start_journal.json      # StartJournal (Kotlin, :bg) — the last 20 VPN starts: source, result, reason
 ├── cache.db                # libbox cache_file (basePath = filesDir)
 └── sub_cache/              # HttpCache — the raw body plus headers of the subscriptions;
     └── <url.hashCode>{,.headers}   # the only persisted source of subscription nodes (§027/§129)

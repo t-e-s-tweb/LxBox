@@ -58,6 +58,11 @@ subscription update results; the update check; command failures.
 - `message` of `VPN_ERROR(tunnel_error)` is the core error text with IP
   addresses and host names replaced by `***`; the port and the rest of the
   text stay (owner's decision 2026-10-13, §638).
+- Without the app UI the VPN service sends `VPN_ERROR(tunnel_error)` itself: a
+  start that was refused, did not finish in time or was not allowed by Android,
+  and a running tunnel that stopped on an error. While the UI is loaded the
+  service keeps silent, so the event comes once. Without the UI there is no
+  `VPN_DISCONNECTED` after it.
 - Request-response: a command's success arrives in State
   (`ACTIVE_NODE_CHANGED` / `NODE_ALREADY_ACTIVE` / `ACTIVE_GROUP_CHANGED`), a
   failure — `VPN_ERROR` in Lifecycle. The settings explicitly suggest enabling
@@ -66,8 +71,8 @@ subscription update results; the update check; command failures.
   the same one.
 - `old_tag` / `old_group` are absent if there is no previous value (the first
   switch after launch); empty values are not sent.
-- `reason` for a node and group change is always `user`; `urltest` /
-  `automation` from `047F` are not planned (owner decision 2026-09-29, audit [591](../../../tasks/591-spec-kit-revision-audit.md)).
+- `reason` for an explicit node or group change is always `user`; for a switch
+  inside the auto group of a Direction it is `urltest`.
 - `SUB_REFRESH_FAILED` — no more than once a minute per subscription; other
   events have no rate limit.
 - `sub_id` — the masked subscription address, without the token; the
@@ -77,13 +82,12 @@ subscription update results; the update check; command failures.
 
 ## Boundaries
 
-- A node change by the group's automation (URL test, fallback) yields no
-  event — only an explicit selection does.
 - Health (`HEARTBEAT_FAILED`, `LATENCY_DEGRADED`, `UNATTRIBUTED_BURST`) and
   `PERMISSION_NEEDED` — reserved, there is no source; the Health category
   has no toggle.
-- Events are sent by the app UI; while it is not loaded, events do not go out,
-  even if the tunnel changes status.
+- Events are sent by the app UI; while it is not loaded, they do not go out.
+  Two come from the VPN service without the UI: `VPN_ERROR(tunnel_error)` and
+  `ACTIVE_NODE_CHANGED` with `reason=urltest`.
 - Depends on OS capabilities: delivery of broadcast events to the subscriber.
 
 ## Revisions

@@ -425,6 +425,18 @@ class BoxService(
         BoxApplication.initialize(service.applicationContext)
     }
 
+    /// Запись [StartJournal] идущего старта; 0 — старт закончен.
+    @Volatile
+    private var startRecord = 0
+
+    /// Итог идущего старта — в журнал, один раз.
+    private fun startEnded(result: String, reason: String? = null, detail: String? = null) {
+        val id = startRecord
+        if (id == 0) return
+        startRecord = 0
+        StartJournal.finish(service, id, result, reason, detail)
+    }
+
     /// §428 (issue #115) — `START_STICKY` из ОБОИХ выходов (система запоминает
     /// результат последнего вызова, guard-выход тоже обязан быть sticky).
     /// Раньше было `START_NOT_STICKY`: OOM/lmkd/OEM-чистилка убивала процесс
@@ -518,6 +530,15 @@ class BoxService(
             }
             return Service.START_NOT_STICKY
         }
+        // Службу подняла сама система: команды [BoxVpnService.start] не было.
+        val record = intent?.getIntExtra(BoxVpnService.EXTRA_JOURNAL, 0)?.takeIf { it != 0 }
+            ?: StartJournal.begin(
+                service, if (intent == null) StartSource.SYSTEM_RESTART else StartSource.ALWAYS_ON,
+            )
+        fun refused(reason: String, message: String) {
+            StartJournal.finish(service, record, StartJournal.REFUSED, reason)
+            ServiceErrorEvent.send(service, message)
+        }
         if (intent == null) {
             val n = BootReceiver.noteStickyRestart(service)
             Log.w(TAG, "[vpn §428] sticky restart #$n (limit=${BootReceiver.STICKY_RESTART_LIMIT} per ${BootReceiver.STICKY_RESTART_WINDOW_MS / 1000}s)")
@@ -526,6 +547,7 @@ class BoxService(
                     L10n.str(service, R.string.sticky_restart_storm_title),
                     L10n.str(service, R.string.sticky_restart_storm_text),
                 )
+                refused("restart_limit", "The VPN process died several times in a row")
                 service.stopSelf(ledger.stopToken())
                 return Service.START_NOT_STICKY
             }
@@ -545,6 +567,7 @@ class BoxService(
             // ForegroundServiceStartNotAllowedException. Раньше это был краш
             // процесса; со sticky краш = ещё один рестарт. Останавливаемся тихо.
             Log.e(TAG, "[vpn §428] startForeground failed — stopSelf", t)
+            refused("foreground_not_allowed", "Android did not allow the VPN service to start")
             service.stopSelf(ledger.stopToken())
             return Service.START_NOT_STICKY
         }
@@ -556,6 +579,7 @@ class BoxService(
         if (intent != null && BoxVpnService.startArrived()) {
             if (status == VpnStatus.Stopped) {
                 BgLifecycle.journal("start cancelled in pid ${android.os.Process.myPid()}: a Stop came before the service existed")
+                StartJournal.finish(service, record, StartJournal.CANCELLED)
                 notification.stop()
                 service.stopSelf(ledger.stopToken())
                 return Service.START_NOT_STICKY
@@ -567,6 +591,7 @@ class BoxService(
             if (intent != null) {
                 BgLifecycle.journal("start ignored in pid ${android.os.Process.myPid()}: service status is ${status.name}")
             }
+            StartJournal.finish(service, record, StartJournal.IGNORED, "already_${status.name.lowercase()}")
             return Service.START_STICKY
         }
         if (intent != null) {
@@ -577,6 +602,7 @@ class BoxService(
         // старта) — пометка «старт в пути» больше не нужна.
         BgLifecycle.startSettled()
         ledger.begin()
+        startRecord = record
         val previousTeardown = forceTeardown
         resetScope()
         tunFd.allow()
@@ -658,6 +684,7 @@ class BoxService(
     fun onDestroy(current: Boolean = true) {
         Log.d(TAG, "[vpn] onDestroy status=${status.name} receiverRegistered=$receiverRegistered current=$current")
         destroyed = true
+        startEnded(StartJournal.CANCELLED, "service_destroyed")
         serviceScope.cancel()
         if (receiverRegistered) {
             runCatching { service.unregisterReceiver(receiver) }
@@ -862,13 +889,14 @@ class BoxService(
             BoxApplication.ensureLibbox()
         } catch (t: Throwable) {
             stopAndAlert(L10n.str(
-                service, R.string.stop_alert_libbox_init_failed, t.message ?: ""))
+                service, R.string.stop_alert_libbox_init_failed, t.message ?: ""),
+                reason = "core_init_failed")
             return
         }
 
         var config = ConfigManager.load()
         if (config.isBlank() || config == "{}") {
-            stopAndAlert(L10n.str(service, R.string.stop_alert_empty_config))
+            stopAndAlert(L10n.str(service, R.string.stop_alert_empty_config), reason = "no_config")
             return
         }
 
@@ -887,7 +915,14 @@ class BoxService(
             }
             is ConfigFreshness.Stale<*> -> {
                 ConfigFile.markStartAfterRebuild(service)
-                stopAndAlert(L10n.str(service, f.reason as Int), usage = 0)
+                stopAndAlert(
+                    L10n.str(service, f.reason as Int), usage = 0,
+                    reason = if (f.reason == R.string.stop_alert_config_from_other_version) {
+                        "config_of_other_version"
+                    } else {
+                        "config_of_replaced_settings"
+                    },
+                )
                 return
             }
         }
@@ -907,7 +942,7 @@ class BoxService(
         // один раз в BoxApplication.setupLibbox.
 
         val cs = commandServer.get() ?: run {
-            stopAndAlert(L10n.str(service, R.string.stop_alert_no_command_server))
+            stopAndAlert(L10n.str(service, R.string.stop_alert_no_command_server), reason = "core_init_failed")
             return
         }
 
@@ -990,7 +1025,8 @@ class BoxService(
                 Log.e(TAG, "[vpn] config requires WIFI state but missing: $missing")
                 // Structured alert: `alert:<type>:<details>` — Flutter parses
                 // type and shows AlertDialog with "Open Settings" button.
-                stopAndAlert("alert:permission_location:${missing.joinToString(",")}", usage = USAGE_NO_LOCATION)
+                stopAndAlert("alert:permission_location:${missing.joinToString(",")}", usage = USAGE_NO_LOCATION,
+                    reason = "no_location_permission")
                 return
             }
             Log.d(TAG, "[vpn] sing-box uses WIFI state, all permissions granted: $needed")
@@ -1033,6 +1069,7 @@ class BoxService(
             return
         }
         setStatus(VpnStatus.Started)
+        startEnded(StartJournal.STARTED)
         // §637 — старт удался: ошибка прошлой попытки (id=2) больше не актуальна.
         notification.cancelAlert()
         // Задача 811 — пометка «поднять VPN после пересборки» (§768) пережила
@@ -1258,6 +1295,7 @@ class BoxService(
             return
         }
         if (alert != null) {
+            startEnded(StartJournal.REFUSED, "start_timeout")
             LastCoreStop.save(service, alert, null)
             runCatching {
                 notification.showAlert(L10n.str(service, R.string.notification_error_title), alert)
@@ -1382,6 +1420,7 @@ class BoxService(
         message: String,
         coreError: String? = null,
         usage: Int = USAGE_START_OTHER,
+        reason: String = "error",
     ) {
         if (hungStart == ledger.generation) {
             // Старт уже остановлен по сроку с причиной; запоздалый отказ того же
@@ -1398,6 +1437,8 @@ class BoxService(
             )
         }
         Log.e(TAG, "stopAndAlert: $message")
+        val (why, detail) = if (coreError == null) reason to null else StartJournal.coreReason(coreError)
+        startEnded(StartJournal.REFUSED, why, detail)
         // Ядро не поднялось: причина ждёт окно, которое откроют позже.
         // Структурные `alert:` (разрешения) окно показывает диалогом само.
         if (!message.startsWith("alert:")) LastCoreStop.save(service, message, coreError)
@@ -1456,6 +1497,10 @@ class BoxService(
         }
         Log.d(TAG, "[vpn] setStatus(${newStatus.name})${if (error != null) " error=$error" else ""} — sendBroadcast")
         status = newStatus
+        if (newStatus == VpnStatus.Stopping || newStatus == VpnStatus.Stopped) {
+            startEnded(StartJournal.CANCELLED, if (revoked) "revoked" else null)
+            if (error != null && !revoked) ServiceErrorEvent.send(service, error)
+        }
         BoxVpnService.setCurrentStatus(newStatus, revoked)
         // §428 — туннель поднялся: окно sticky-рестартов закрыто, туннель
         // «желателен», сторож взведён. Stopped (любой явный путь: doStop /

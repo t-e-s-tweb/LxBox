@@ -155,6 +155,7 @@ class _Methods {
   // Автосмена узла считается в `:bg` (`AutoSwitch.kt`): гейт событий State и
   // теги автогрупп Направлений — зеркала в `boxvpn_boot`.
   static const setAutomationEmitState = 'setAutomationEmitState';
+  static const setAutomationEmitLifecycle = 'setAutomationEmitLifecycle';
   static const setDirectionAutoTags = 'setDirectionAutoTags';
   static const setDirectionLabels = 'setDirectionLabels';
   static const setNodeDelays = 'setNodeDelays';

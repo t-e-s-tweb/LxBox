@@ -1181,6 +1181,10 @@ POST /action/clear-dns-cache                   Drop cached DNS answers of the ru
 
 GET /diag/dump                                 Full JSON pack from DumpBuilder.build (config + vars + subs + log + stderr + exit_info + logcat).
 GET /diag/exit-info                            ApplicationExitInfo (up to 16 system exits, with process, pid, self-exit summary); empty array on API <30.
+GET /diag/vpn-starts                           The last 20 VPN starts, oldest first: timestamp (ms), source (window|window_api|tile|widget|notification|
+                                                 automation|assistant|boot|always_on|watchdog|system_restart), result (started|refused|
+                                                 cancelled|ignored|died|starting), reason and detail of a refusal, duration_ms. Survives
+                                                 the death of the VPN process; no names, addresses or keys. In /diag/dump as vpn_starts.
 GET /diag/logcat?count=N&level=L               Logcat tail of our process (N=50..5000, default 1000; level=V|D|I|W|E|F, default E).
 GET /diag/stderr                               filesDir/stderr.log content (Go panic stacktrace from libbox).
 GET /diag/applog?prev=true|false|all           AppLog entries; `prev` filters by fromPreviousSession (default `all`).
@@ -1618,6 +1622,7 @@ const Map<String, dynamic> _capabilityJson = {
     // Diagnostics
     {'method': 'GET', 'path': '/diag/dump', 'description': 'Full DumpBuilder JSON-pack'},
     {'method': 'GET', 'path': '/diag/exit-info', 'description': 'ApplicationExitInfo entries (API 30+; empty on lower)'},
+    {'method': 'GET', 'path': '/diag/vpn-starts', 'description': 'The last 20 VPN starts, oldest first: timestamp, source (window|window_api|tile|widget|notification|automation|assistant|boot|always_on|watchdog|system_restart), result (started|refused|cancelled|ignored|died|starting), reason, detail, duration_ms. No names, addresses or keys.'},
     {'method': 'GET', 'path': '/diag/logcat', 'params': {'count': '50..5000', 'level': 'V|D|I|W|E|F'}, 'description': 'Logcat tail of our process'},
     {'method': 'GET', 'path': '/diag/stderr', 'description': 'filesDir/stderr.log content (Go panic stacktrace)'},
     {'method': 'GET', 'path': '/diag/applog', 'params': {'prev': 'true|false|all'}, 'description': 'AppLog entries (filter by fromPreviousSession)'},

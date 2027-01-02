@@ -19,6 +19,7 @@ import com.leadaxe.lxbox.vpn.BoxApplication
 import com.leadaxe.lxbox.vpn.UsageEvents
 import com.leadaxe.lxbox.vpn.BoxVpnService
 import com.leadaxe.lxbox.vpn.ConfigManager
+import com.leadaxe.lxbox.vpn.StartSource
 import com.leadaxe.lxbox.vpn.TunnelState
 import com.leadaxe.lxbox.vpn.VpnStatus
 import kotlinx.coroutines.delay
@@ -73,7 +74,7 @@ abstract class LxBoxAppFunctions : AppFunctionService() {
                 throw AppFunctionElementNotFoundException(AppFunctionsLogic.MSG_NO_CONFIG)
             AppFunctionsLogic.StartDecision.Start -> Unit
         }
-        BoxVpnService.start(ctx)
+        BoxVpnService.start(ctx, StartSource.ASSISTANT)
         return awaitSettled(VpnStatus.Started)
     }
 
