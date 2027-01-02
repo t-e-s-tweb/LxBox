@@ -36,6 +36,9 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
         /// Старт ведёт страховка окна — см. [start].
         internal const val EXTRA_GUARDED = "guarded"
 
+        /// Номер записи [StartJournal] этого старта.
+        internal const val EXTRA_JOURNAL = "journal"
+
         const val ACTION_STOP = "com.leadaxe.lxbox.ACTION_STOP"
         /// §129 — force-stop при зависшем-вхолостую ядре (см. BoxService.doForceStop).
         const val ACTION_FORCE_STOP = "com.leadaxe.lxbox.ACTION_FORCE_STOP"
@@ -216,12 +219,16 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
 
         /// [guarded] — старт ведёт страховка окна (фича 478): отказ ядра
         /// разберёт она, сама служба конфиг не чинит ([StartRepairClient]).
-        fun start(context: Context, guarded: Boolean = false) {
+        /// [source] — откуда команда ([StartSource]).
+        fun start(context: Context, source: String, guarded: Boolean = false) {
+            val journalId = StartJournal.begin(context, source)
             if (BgLifecycle.refusesStart) {
                 // Ядро брошено, процесс уходит через секунды: старт рядом с
                 // брошенным ядром повис бы снова. Повторный старт попадёт уже
                 // в новый процесс.
                 BgLifecycle.journal("start refused in pid ${android.os.Process.myPid()}: the process is exiting after an abandoned core, start again in a moment")
+                StartJournal.finish(context, journalId, StartJournal.REFUSED, "core_abandoned")
+                ServiceErrorEvent.send(context, "The VPN process is exiting, start again in a moment")
                 return
             }
             Log.d(TAG, "[vpn] companion.start() → startForegroundService, current status=${TunnelState.status.name}")
@@ -234,8 +241,19 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
             val intent = Intent(context, BoxVpnService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_GUARDED, guarded)
+                putExtra(EXTRA_JOURNAL, journalId)
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                // Система не дала поднять службу из фона: службы не будет, ждать
+                // её и держать ради неё процесс незачем.
+                startFailed()
+                BgLifecycle.startSettled()
+                StartJournal.finish(context, journalId, StartJournal.REFUSED, "background_start_not_allowed")
+                ServiceErrorEvent.send(context, "Android did not allow the VPN service to start")
+                throw e
+            }
         }
 
         fun stop(context: Context) {
@@ -385,7 +403,7 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
                 return
             }
             if (TunnelState.status == VpnStatus.Stopped) {
-                start(context)   // нечего останавливать — просто старт
+                start(context, StartSource.NOTIFICATION)   // нечего останавливать — просто старт
                 return
             }
             reconnecting = true
@@ -399,7 +417,7 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
                     false
                 }
                 if (stopped) {
-                    start(context)   // startForegroundService(ACTION_START)
+                    start(context, StartSource.NOTIFICATION)   // startForegroundService(ACTION_START)
                 } else {
                     // D-1: stop не подтвердился — НЕ стартуем поверх (избегаем
                     // guard-залипания). Юзер увидит что VPN не поднялся, повторит.

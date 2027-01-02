@@ -49,6 +49,7 @@ the app's own process; goroutine stacks of the live core.
 | `crash_archive` | archived reports with bodies |
 | `oom_reports` | snapshot summary; all files for the 5 freshest |
 | `exit_info` | process exit reasons |
+| `vpn_starts` | the last 20 VPN starts: time, source of the command, result, reason of a refusal, duration; no node names, addresses or keys |
 | `logcat_tail` | the system log tail of the app's own process |
 | `goroutines_stack` | goroutine stacks, only while the tunnel is up |
 | `stop_stuck_goroutines` | stop trace and goroutine stacks from the last stop that hung longer than 5 s; the first line is the date it was written and the app and core versions at that moment (the file survives updates); absent if none did |

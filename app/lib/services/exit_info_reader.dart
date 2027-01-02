@@ -60,6 +60,21 @@ class ExitInfoReader {
     }
   }
 
+  /// Последние 20 стартов VPN, старые впереди (`StartJournal.kt`):
+  /// `timestamp` (мс), `source`, `result`, `reason`?, `detail`?,
+  /// `duration_ms`?. Имён серверов и адресов нет.
+  static Future<List<Map<String, Object?>>> readStartJournal() async {
+    try {
+      final raw = await _channel.invokeMethod<List<Object?>>('getStartJournal');
+      return [
+        for (final m in (raw ?? const []).cast<Map<Object?, Object?>>())
+          m.map((k, v) => MapEntry(k as String, v)),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Уведомление VPN: снимок на момент дампа (есть ли среди активных,
   /// разрешены ли уведомления, importance канала) и следы повторных показов
   /// (`trace`: последний показ, повод, было ли на месте, счётчики).

@@ -83,8 +83,9 @@ only in the system log under the `LxBoxIntent` tag.
   unknown commands sent as a direct broadcast are dropped with an entry in
   the system log, without `VPN_ERROR`; the `bad_request` answer of P6 is the
   plugin path. Kept as is (audit 591, 2026-10-13).
-- Commands other than start/stop/toggle, and all outgoing events, require
-  the app UI to be loaded; otherwise they are skipped without an answer
+- Commands other than start/stop/toggle require the app UI to be loaded;
+  otherwise they are skipped without an answer. A start that failed without
+  the UI answers with `VPN_ERROR` ([events](outbound-events.md))
   (documented in the Intent API reference, `docs/AUTOMATION.md`).
 - There is no "same call" answer: the result is learned only from events.
 - There is no sender check and no per-command permissions.

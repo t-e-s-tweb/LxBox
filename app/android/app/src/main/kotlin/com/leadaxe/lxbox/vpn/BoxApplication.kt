@@ -99,6 +99,7 @@ class BoxApplication : Application() {
         if (corePanic) UsageEvents.count(this, 1400)
         @Suppress("OPT_IN_USAGE")
         GlobalScope.launch(Dispatchers.IO) {
+            StartJournal.onProcessStart(this@BoxApplication)
             val crashes = ExitMarks.collectBgDeaths(this@BoxApplication)
             if (!corePanic) crashes.forEach { UsageEvents.count(this@BoxApplication, 1400, at = it) }
         }

@@ -141,11 +141,14 @@ All of them are broadcast intents. The prefix is `com.leadaxe.lxbox.`.
 > a dialog.
 
 > **Only `START_VPN`, `STOP_VPN` and `TOGGLE_VPN` work without the app loaded.**
-> Every other command, and every outgoing event, needs the app window process
+> Every other command, and almost every outgoing event, needs the app window process
 > with its UI engine up: the app is open, or was sent to the background with
 > Home. Once the window is closed (the task swiped away, the app finished) its
 > process ends ([UI and background processes](spec/tasks/747-two-processes-ui-bg.md)), and such a command is skipped silently, with no
-> `VPN_ERROR`, until the app is opened again.
+> `VPN_ERROR`, until the app is opened again. Two events come without the window:
+> `VPN_ERROR` with `code=tunnel_error` (the VPN did not start, was refused or
+> dropped with an error) and the switch of an auto group (`ACTIVE_NODE_CHANGED`
+> with `reason=urltest`). `VPN_CONNECTED` and `VPN_DISCONNECTED` do not.
 
 ---
 

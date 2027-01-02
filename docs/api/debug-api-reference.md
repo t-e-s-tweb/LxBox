@@ -2179,6 +2179,7 @@ curl -s -H "$HDR" "$BASE/backup/export?include=storage&from=v0_bak" > /tmp/lxbox
 |---|---|
 | `GET /diag/dump` | Полный JSON-pack от `DumpBuilder.build()` (то же что UI ⤴ Share) |
 | `GET /diag/exit-info` | `ApplicationExitInfo` (5 последних экзитов; API 30+, иначе `[]`) |
+| `GET /diag/vpn-starts` | Последние 20 стартов VPN, старые впереди: `timestamp` (мс), `source`, `result` (`started`/`refused`/`cancelled`/`ignored`/`died`/`starting`), `reason`, `detail`, `duration_ms`. Переживает гибель процесса VPN; имён узлов, адресов и ключей нет |
 | `GET /diag/logcat?count=N&level=L` | Logcat tail нашего процесса (N=50..5000, level=V/D/I/W/E/F, default E) |
 | `GET /diag/stderr` | Текущий краш-репорт ядра `filesDir/CrashReport-lxbox.log` (Go panic stacktrace, через `StderrReader`); пустое тело — паник в текущей сессии не было. Архив прошлых — `/files/crash/list` |
 | `GET /diag/applog?prev=true\|false\|all` | AppLog entries с фильтром по `fromPreviousSession` |

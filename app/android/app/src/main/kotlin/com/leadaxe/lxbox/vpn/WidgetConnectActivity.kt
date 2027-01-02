@@ -37,7 +37,7 @@ class WidgetConnectActivity : Activity() {
         // Пока висел запрос, VPN могли включить с другого места.
         if (VpnWidgets.status() == VpnStatus.Stopped) {
             try {
-                BoxVpnService.start(applicationContext)
+                BoxVpnService.start(applicationContext, StartSource.WIDGET)
                 // Служба, которую система не создала, — снова «Отключено».
                 VpnWidgets.refreshLater(this, BoxVpnService.START_WAY_MS + 500L)
             } catch (e: Exception) {
