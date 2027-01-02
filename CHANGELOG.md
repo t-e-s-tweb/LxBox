@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Address check: a line you opened stays open** until you close it. Lines inside a step closed by themselves in
+  about a second. (RU: Проверка адреса: раскрытая строка остаётся раскрытой, пока её не свернут. Строки внутри
+  этапа сворачивались сами примерно через секунду.)
+- **The cursor in the text of a server no longer jumps to the start** when the server list is updated in the
+  background while you edit. (RU: Курсор в тексте сервера больше не прыгает в начало, когда во время правки список
+  серверов обновляется в фоне.)
+
 ## [2.27.7] — 2027-01-02
 
 ### Added
