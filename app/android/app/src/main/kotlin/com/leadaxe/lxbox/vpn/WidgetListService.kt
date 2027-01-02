@@ -7,7 +7,8 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 
 /// Строки списка серверов: рабочий стол берёт их по мере прокрутки, поэтому
-/// длина списка на виджет не влияет.
+/// длина списка на виджет не влияет. Android 7–14; новее строки едут в самом
+/// виде ([WidgetViews.ROWS_INLINE]).
 class WidgetListService : RemoteViewsService() {
     // Пока рабочий стол привязан, процесс не завершает себя: система тут же
     // подняла бы его снова.

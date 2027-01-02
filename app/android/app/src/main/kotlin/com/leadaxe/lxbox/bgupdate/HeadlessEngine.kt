@@ -56,7 +56,10 @@ class HeadlessEngine(context: Context) {
                         )
                         // Гейты событий автоматизации — службе: после
                         // обновления окна ещё не было, копию шлёт проход.
-                        "setAutomationEmitState", "setAutomationEmitLifecycle" ->
+                        // Имена и автогруппы Направлений — ей же: их шлёт
+                        // сборка конфига, а виджеты рисуются и без окна.
+                        "setAutomationEmitState", "setAutomationEmitLifecycle",
+                        "setDirectionAutoTags", "setDirectionLabels" ->
                             BgClient.forward(ctx, call.method, call.arguments, result)
                         // Статистика: те же ответы, что у окна, — тело
                         // сводки прохода равно тому, что показывает окно.

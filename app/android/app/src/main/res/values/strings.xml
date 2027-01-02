@@ -10,6 +10,7 @@
     <string name="widget_bar">L×Box: button with status</string>
     <string name="widget_servers">L×Box: servers</string>
     <string name="widget_empty">No servers yet. Tap to open L×Box.</string>
+    <string name="widget_more">%1$d more in L×Box</string>
     <string name="widget_outdated">Settings were switched. Tap to open L×Box and update the list.</string>
     <string name="widget_error">The server was not switched. Try again.</string>
     <string name="widget_cancel">Cancel</string>

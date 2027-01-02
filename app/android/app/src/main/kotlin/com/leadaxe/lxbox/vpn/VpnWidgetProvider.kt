@@ -29,6 +29,13 @@ open class VpnWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == VpnWidgets.PICK && intent.getBooleanExtra(VpnWidgets.EXTRA_OPEN, false)) {
+            // Строка «остальные — в L×Box». Своего действия у строки списка
+            // быть не может, а открыть окно отсюда система разрешает: нажатие
+            // прислал рабочий стол, он на экране.
+            context.startActivity(WidgetViews.openAppIntent(context))
+            return
+        }
         if (intent.action?.startsWith(VpnWidgets.ACTION) == true) {
             VpnWidgets.refresh(context, intent, goAsync()::finish)
         } else {
@@ -53,6 +60,9 @@ internal object VpnWidgets {
     const val STOP = ACTION + "stop"
     const val NEXT_GROUP = ACTION + "group"
     const val PICK = ACTION + "pick"
+
+    /// Нажатие в списке — не выбор сервера, а открыть приложение.
+    const val EXTRA_OPEN = "open"
 
     /// Ядро сразу после старта на список групп ещё не отвечает.
     private const val CORE_RETRY_MS = 1_500L
@@ -182,8 +192,8 @@ internal object VpnWidgets {
             val now = Shown(servers.group(NativeCache.widgetGroup(ctx, id)), servers.configSha)
             val before = shown.put(id, now)
             val moved = before?.group?.tag != now.group?.tag
-            manager.updateAppWidget(id, views.list(id, servers, now.group, scroll = moved))
-            if (before != now) {
+            manager.updateAppWidget(id, views.list(id, servers, now.group, scroll = moved, lists = lists.size))
+            if (before != now && !WidgetViews.ROWS_INLINE) {
                 @Suppress("DEPRECATION")
                 manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)
             }
