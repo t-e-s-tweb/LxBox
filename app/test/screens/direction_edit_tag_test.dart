@@ -5,7 +5,8 @@ import 'package:lxbox/screens/direction_edit_screen.dart';
 
 /// Поле Tag в редакторе Направления (issue 276).
 void main() {
-  Future<void> open(WidgetTester tester, Direction d, {int mentions = 0}) async {
+  Future<void> open(WidgetTester tester, Direction d,
+      {int mentions = 0, Set<String>? taken}) async {
     tester.view.physicalSize = const Size(900, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -14,7 +15,7 @@ void main() {
         initial: d,
         canDelete: !d.isRequired,
         nodePool: Future.value(const []),
-        takenTags: () async => {'vpn-1', 'chain-1'},
+        takenTags: () async => {...?taken, 'vpn-1', 'chain-1'},
         jsonMentions: () async => mentions,
       ),
     ));
@@ -49,6 +50,20 @@ void main() {
       expect(error(tester), isNull, reason: ok);
       expect(save(tester).onPressed, isNotNull, reason: ok);
     }
+  });
+
+  testWidgets('имя заняли при открытой форме: она остаётся и называет причину',
+      (tester) async {
+    final taken = <String>{};
+    await open(tester, const Direction(tag: 'vpn-5', label: 'Work'),
+        taken: taken);
+    await tester.enterText(tagField, 'work');
+    await tester.pump();
+    taken.add('work');
+    await tester.tap(find.byIcon(Icons.check));
+    await tester.pumpAndSettle();
+    expect(find.byType(DirectionEditScreen), findsOneWidget);
+    expect(error(tester), isNotNull);
   });
 
   testWidgets('упоминания в своём JSON — с числом', (tester) async {

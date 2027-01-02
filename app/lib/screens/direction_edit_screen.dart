@@ -195,9 +195,12 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
     super.dispose();
   }
 
+  Future<Set<String>> _readTakenTags() =>
+      widget.takenTags?.call() ??
+      SettingsStorage.tagsTakenForDirection(widget.initial.tag);
+
   Future<void> _loadTagFacts(String tag) async {
-    final taken = await (widget.takenTags?.call() ??
-        SettingsStorage.tagsTakenForDirection(tag));
+    final taken = await _readTakenTags();
     final mentions = await (widget.jsonMentions?.call() ??
         SettingsStorage.directionTagJsonMentions(tag));
     if (!mounted) return;
@@ -438,14 +441,21 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
     final action = await showUnsavedChangesDialog(context); // §219
     if (!mounted) return;
     if (action == 'save') {
-      _save();
+      await _save();
     } else if (action == 'discard') {
       Navigator.pop(context);
     }
   }
 
-  void _save() {
-    if (_tagError() != null) return;
+  Future<void> _save() async {
+    if (_tagCtrl.text.trim() != widget.initial.tag) {
+      // Пока форма открыта, имена могли смениться: сверка до закрытия,
+      // иначе отказ хранения потерял бы остальные правки.
+      final taken = await _readTakenTags();
+      if (!mounted) return;
+      setState(() => _takenTags = taken);
+      if (_tagError() != null) return;
+    }
     Navigator.pop(context, DirectionEditResult.saved(_snapshot()));
   }
 
@@ -580,7 +590,7 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
                   color: tagError != null
                       ? cs.onSurfaceVariant.withValues(alpha: 0.4)
                       : (dirty ? cs.primary : cs.onSurfaceVariant)),
-              onPressed: tagError == null ? _save : null,
+              onPressed: tagError == null ? () => unawaited(_save()) : null,
             ),
           ],
         ),
