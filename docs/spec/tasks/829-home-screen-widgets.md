@@ -72,9 +72,12 @@ rows), `WidgetConnectActivity` (turning on), `WidgetDeathWatch`.
   Binder buffer of a process is halved: 520 kB for all senders. On overflow the
   system takes the home screen for dead and the widgets of all apps on it freeze.
   So the rows of all lists together are limited to 240 kB, two redraws in a row
-  fit. By calculation from the Android 16 sources a row takes 500–700 bytes: 300
-  servers with names up to 60 characters fit, with usual names about 450. With
-  two lists on the home screen each gets half. The selected server is
+  fit. A row written alone also carries the description of the app, 2–3 kB; in a
+  list it is written once for all rows, so it is taken off the size of a row (the
+  first version did not, and only 70 servers were shown). By calculation from the
+  Android 16 sources a row takes 500–700 bytes: 300 servers with names up to 60
+  characters fit, with usual names about 450. The real size is in logcat, tag
+  `VpnWidgets`, “server list”. With two lists on the home screen each gets half. The selected server is
   always in the list, even beyond the limit. A cut list ends with the row
   “560 more in L×Box”, a tap opens the app.
 

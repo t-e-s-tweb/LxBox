@@ -7,8 +7,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Parcel
+import android.os.Parcelable
+import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import com.leadaxe.lxbox.MainActivity
 import com.leadaxe.lxbox.R
 
@@ -112,28 +115,10 @@ internal class WidgetViews(
             val template = tapIntent(ctx, VpnWidgets.PICK, id)
             if (ROWS_INLINE) {
                 val nodes = group?.nodes.orEmpty()
-                val built = HashMap<Int, RemoteViews>()
-                val sizes = HashMap<Int, Int>()
-                val parcel = Parcel.obtain()
-                fun size(row: RemoteViews): Int {
-                    val before = parcel.dataSize()
-                    row.writeToParcel(parcel, 0)
-                    return parcel.dataSize() - before
-                }
-                val kept = try {
-                    fit(nodes.size, at, ROWS_MAX_BYTES / lists.coerceAtLeast(1), size(moreRow(ctx, nodes.size))) { i ->
-                        sizes.getOrPut(i) { size(row(ctx, group!!, nodes[i], null).also { built[i] = it }) }
-                    }
-                } finally {
-                    parcel.recycle()
-                }
+                val limit = ROWS_MAX_BYTES / lists.coerceAtLeast(1)
+                val (items, kept) = rows(ctx, group, nodes, at, limit)
                 at = kept.indexOf(at)
-                // Обычная и выбранная строки — две разметки, даже если выбранной нет.
-                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
-                for (i in kept) items.addItem(i.toLong(), built.getValue(i))
-                val hidden = nodes.size - kept.size
-                if (hidden > 0) items.addItem(nodes.size.toLong(), moreRow(ctx, hidden))
-                setRemoteAdapter(R.id.widget_list, items.build())
+                setRemoteAdapter(R.id.widget_list, items)
                 // Направление и конфиг — в шаблоне, а не в каждой строке: строка
                 // легче. Адрес делает шаблоны разных Направлений разными
                 // `PendingIntent`: запоздалое нажатие не уйдёт в другое.
@@ -154,9 +139,13 @@ internal class WidgetViews(
                 ctx, id, template, PendingIntent.FLAG_UPDATE_CURRENT or mutable,
             ))
             if (scroll && at >= 0) setScrollPosition(R.id.widget_list, at)
+            // Посылка целиком, как она уйдёт рабочему столу.
+            if (ROWS_INLINE) Log.d(TAG, "server list: the view takes ${bytes(this)} bytes, rows up to ${ROWS_MAX_BYTES / lists}")
         }
 
     companion object {
+        private const val TAG = "VpnWidgets"
+
         /// Android 15+: строки едут в самом виде, одной посылкой с шапкой. Со
         /// службой ([WidgetListService]) эти версии собирают список сами и
         /// по отдельности: по «список изменился» они берут прежний вид и кладут
@@ -188,6 +177,49 @@ internal class WidgetViews(
                 return out
             }
             return take(max).takeIf { it.size == count } ?: take(max - more)
+        }
+
+        /// Строки списка, уложенные в [limit] байт, и номера показанных узлов.
+        @RequiresApi(Build.VERSION_CODES.S)
+        private fun rows(
+            ctx: Context, group: WidgetGroup?, nodes: List<WidgetNode>, selected: Int, limit: Int,
+        ): Pair<RemoteViews.RemoteCollectionItems, List<Int>> {
+            // Обычная и выбранная строки — две разметки, даже если выбранной нет.
+            fun pack(rows: List<Pair<Int, RemoteViews>>) = RemoteViews.RemoteCollectionItems.Builder()
+                .setHasStableIds(false).setViewTypeCount(2)
+                .apply { for ((id, row) in rows) addItem(id.toLong(), row) }.build()
+
+            // Строка, записанная отдельно, несёт описание приложения (2–3 КБ), а
+            // в списке оно одно на всех. Лишнее — разница: строка отдельно
+            // минус то, что она добавляет к списку из такой же.
+            val sample = moreRow(ctx, nodes.size)
+            val alone = bytes(sample)
+            val one = bytes(pack(listOf(0 to moreRow(ctx, nodes.size))))
+            val two = bytes(pack(listOf(0 to moreRow(ctx, nodes.size), 1 to moreRow(ctx, nodes.size))))
+            val more = two - one
+            val shared = alone - more
+
+            val built = HashMap<Int, RemoteViews>()
+            val sizes = HashMap<Int, Int>()
+            val kept = fit(nodes.size, selected, limit - (one - more), more) { i ->
+                sizes.getOrPut(i) { bytes(row(ctx, group!!, nodes[i], null).also { built[i] = it }) - shared }
+            }
+            val rows = kept.map { it to built.getValue(it) }
+            val hidden = nodes.size - kept.size
+            val items = pack(if (hidden > 0) rows + (nodes.size to moreRow(ctx, hidden)) else rows)
+            val each = if (kept.isEmpty()) 0 else kept.sumOf { sizes.getValue(it) } / kept.size
+            Log.d(TAG, "server list: ${kept.size} of ${nodes.size} rows, $each bytes a row, $shared shared")
+            return items to kept
+        }
+
+        private fun bytes(p: Parcelable): Int {
+            val parcel = Parcel.obtain()
+            return try {
+                p.writeToParcel(parcel, 0)
+                parcel.dataSize()
+            } finally {
+                parcel.recycle()
+            }
         }
 
         /// Последняя строка обрезанного списка: сколько серверов не поместилось.
