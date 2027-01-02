@@ -1328,6 +1328,17 @@ class BoxVpnClient {
     );
   }
 
+  /// То же для событий Lifecycle (`automation_emit_lifecycle`): `VPN_ERROR` без
+  /// окна шлёт служба (`ServiceErrorEvent.kt`).
+  Future<void> setAutomationEmitLifecycle(bool enabled) async {
+    await _invoke<void>(
+      _Methods.setAutomationEmitLifecycle,
+      args: {'enabled': enabled},
+      timeout: _Timeouts.settings,
+      onTimeoutValue: null,
+    );
+  }
+
   /// Теги автогрупп Направлений (`<тег>-auto`) для службы: она ловит их
   /// автосмену узла (`AutoSwitch.kt`). Заменяются целиком.
   Future<void> setDirectionAutoTags(List<String> tags) async {

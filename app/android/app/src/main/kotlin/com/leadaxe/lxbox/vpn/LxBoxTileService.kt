@@ -111,7 +111,7 @@ class LxBoxTileService : TileService() {
             VpnService.prepare(applicationContext)
         }
         if (consent == null) {
-            BoxVpnService.start(applicationContext)
+            BoxVpnService.start(applicationContext, StartSource.TILE)
             return
         }
         // VpnService.prepare показывает диалог только из Activity. Из tile

@@ -9,6 +9,7 @@ import com.leadaxe.lxbox.vpn.AutomationRelay
 import com.leadaxe.lxbox.vpn.BootReceiver
 import com.leadaxe.lxbox.vpn.BoxVpnService
 import com.leadaxe.lxbox.vpn.QuickAction
+import com.leadaxe.lxbox.vpn.StartSource
 import com.leadaxe.lxbox.vpn.TunnelState
 import com.leadaxe.lxbox.vpn.VpnStatus
 
@@ -48,7 +49,7 @@ class LocaleSettingReceiver : BroadcastReceiver() {
             val (cmd, args) = parsed
             Log.d(TAG, "fire cmd=$cmd args=$args")
             when (cmd) {
-                "start-vpn" -> BoxVpnService.start(context)
+                "start-vpn" -> BoxVpnService.start(context, StartSource.AUTOMATION)
                 "stop-vpn" -> BoxVpnService.stop(context)
                 "toggle-vpn" -> handleToggle(context)
                 else -> AutomationRelay.handleAutomationAction(cmd, args)
@@ -67,7 +68,7 @@ class LocaleSettingReceiver : BroadcastReceiver() {
         // §192 — proxy-режим без TUN: prepare не нужен (и зря рвёт чужой VPN).
         if (!BootReceiver.hasTun(context) ||
             VpnService.prepare(context.applicationContext) == null) {
-            BoxVpnService.start(context)
+            BoxVpnService.start(context, StartSource.AUTOMATION)
         } else {
             val launch = QuickAction.intent(context, QuickAction.TOGGLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

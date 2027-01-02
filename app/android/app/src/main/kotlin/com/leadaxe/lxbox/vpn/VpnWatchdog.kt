@@ -153,6 +153,6 @@ class VpnWatchdogReceiver : BroadcastReceiver() {
             )
             return
         }
-        BoxVpnService.start(ctx)
+        BoxVpnService.start(ctx, StartSource.WATCHDOG)
     }
 }

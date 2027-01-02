@@ -48,10 +48,11 @@ class AutomationEventEmitter {
   Future<void> reload() async {
     _lifecycleEnabled = await SettingsStorage.getAutomationEmitLifecycle();
     _stateEnabled = await SettingsStorage.getAutomationEmitState();
-    // Автосмену узла (`reason=urltest`) шлёт служба (`:bg`) — ей зеркало
-    // гейта. Нет канала (тест) — молча.
+    // Автосмену узла (`reason=urltest`) и `VPN_ERROR` без окна шлёт служба
+    // (`:bg`) — ей зеркало гейтов. Нет канала (тест) — молча.
     if (_sendOverride == null) {
       try {
+        await BoxVpnClient.I.setAutomationEmitLifecycle(_lifecycleEnabled);
         await BoxVpnClient.I.setAutomationEmitState(_stateEnabled);
       } catch (_) {}
     }

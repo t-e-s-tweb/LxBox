@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../controllers/subscription_controller.dart';
 import '../app_log.dart';
+import '../automation/event_emitter.dart';
 import '../build_records_store.dart' show BuildRecordsStore;
 import '../pending_group_picks.dart';
 import '../../vpn/box_vpn_client.dart' show CoreCheck;
@@ -265,6 +266,8 @@ Future<void> runBackgroundUpdatePass() async {
 /// стары, что часть их ещё у Android.
 Future<SubscriptionController?> _subsAfterUpdate(
     Future<SubscriptionController> Function() subs) async {
+  // Службе нужен гейт `VPN_ERROR`: окна после обновления ещё не было.
+  await AutomationEventEmitter.I.reload();
   if (await SnapshotStore.I.readJournal() != null ||
       !await SettingsStorage.hasNativePrefs()) {
     AppLog.I.warning('start repair: the settings are left to the window');

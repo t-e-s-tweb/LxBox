@@ -28,6 +28,14 @@
   текущим сервером, список серверов с задержками. Касание включает и выключает VPN, во время подключения — отменяет
   его. В списке касание выбирает сервер, а касание имени Направления показывает следующее. Светлый и тёмный вид — по
   теме телефона. Основа — pull request от depocoder.)
+- **The debug report lists the last 20 VPN starts**: when, where the command came from (the window, the tile, a widget,
+  automation, boot, Always-on), how it ended and why it was refused. No server names, addresses or keys. Debug API:
+  `GET /diag/vpn-starts`. (RU: в отладочном отчёте есть последние 20 запусков VPN: когда, откуда пришла команда (окно,
+  плитка, виджет, автоматизация, загрузка, «Постоянная VPN»), чем кончился и почему отказ. Имён серверов, адресов и
+  ключей там нет. Debug API: `GET /diag/vpn-starts`.)
+- **Automation gets `VPN_ERROR` when the app is closed.** A VPN that did not start or dropped with an error now reports
+  the reason without the window, if Lifecycle events are on. (RU: автоматизация получает `VPN_ERROR` и при закрытом
+  приложении. Если VPN не запустился или упал с ошибкой, причина приходит и без окна, когда события Lifecycle включены.)
 
 ### Changed
 
