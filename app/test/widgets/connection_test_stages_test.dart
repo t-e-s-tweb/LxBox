@@ -4,8 +4,7 @@ import 'package:lxbox/services/diagnostics/connection_test.dart';
 import 'package:lxbox/widgets/connection_test_stages.dart';
 
 /// §774 — общий виджет этапов (вынесен из URL Check): дерево route → group →
-/// dial, корневая причина раскрыта с ошибкой, ручное раскрытие сбрасывается
-/// новым трейсом.
+/// dial, корневая причина раскрыта с ошибкой, ручное раскрытие держится.
 void main() {
   ConnectionTestTrace trace({int root = 0}) => ConnectionTestTrace()
     ..applyStage(const TestStage(
@@ -55,12 +54,24 @@ void main() {
     expect(find.text('connection refused'), findsOneWidget);
   });
 
-  testWidgets('раскрытие по тапу сбрасывается новым трейсом', (t) async {
+  testWidgets('раскрытое и свёрнутое вручную держится при перерисовке с '
+      'заново собранным трейсом', (t) async {
     await pump(t, trace());
     await t.tap(find.textContaining('route'));
     await t.pump();
     expect(find.byIcon(Icons.expand_less), findsOneWidget);
     await pump(t, trace());
-    expect(find.byIcon(Icons.expand_less), findsNothing);
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
+
+    // Раскрытый стал корневой причиной — не сворачивается.
+    await t.tap(find.textContaining('dial'));
+    await t.pump();
+    await pump(t, trace(root: 3));
+    expect(find.text('connection refused'), findsOneWidget);
+
+    await t.tap(find.textContaining('dial'));
+    await t.pump();
+    await pump(t, trace(root: 3));
+    expect(find.text('connection refused'), findsNothing);
   });
 }
