@@ -159,6 +159,11 @@ Future<void> _setNativeThemeMode(String value) =>
         NativePrefsKeys.appThemeMode, AppThemeModeSetting.normalize(value));
 
 /// Ключ темы уже записан в секции (перенос из SharedPreferences не нужен).
+/// Секция `native_prefs` уже заведена. Заводит её окно: значения берутся у
+/// Android, у движка без окна этого канала нет.
+Future<bool> _hasNativePrefs() async =>
+    (await _load())['native_prefs'] is Map<String, dynamic>;
+
 Future<bool> _hasNativeThemeMode() async {
   final raw = (await _load())['native_prefs'];
   return raw is Map && raw.containsKey(NativePrefsKeys.appThemeMode);

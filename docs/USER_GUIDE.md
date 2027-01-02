@@ -3017,7 +3017,8 @@ so the second Start works. Auto-start after a reboot does not bring the VPN
 up; in the app opened afterwards the first Start fails once more, and the
 second works. Version 2.26.1 rebuilds a config written by another version
 before it starts; a start in the background with such a config shows a
-notification instead.
+notification instead. After 2.27.7 a start in the background rebuilds it too;
+the notification is left for the case when that fails.
 
 **After an update, every Start stops with `L×Box was updated. Open the app once to finish the update`, although the app is open.**
 After an update the app rebuilds the config before the first start. With

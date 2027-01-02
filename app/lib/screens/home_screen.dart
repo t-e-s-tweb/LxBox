@@ -8,6 +8,7 @@ import '../models/home_state.dart';
 import '../models/validation.dart';
 import '../services/ai_chat/chat_controller.dart';
 import '../services/background_update/background_update_bridge.dart';
+import '../services/background_update/start_repair.dart';
 import '../services/source_update_notice.dart';
 import '../services/core_stop_notice.dart';
 import '../services/chains/chain_trouble_state.dart';
@@ -653,6 +654,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
   }
 
   Future<void> _initSubsAndAutoUpdate() async {
+    final done = WindowStartRepair.I.bootstrapStarted();
+    try {
+      await _bootstrapScene();
+    } finally {
+      done();
+    }
+  }
+
+  Future<void> _bootstrapScene() async {
     await _subController.init();
     // Задача 772 — хранилище подписок прочитано, регидрация запущена.
     StartupTiming.I.mark('subscriptions');

@@ -1469,8 +1469,8 @@ the README names the version that ships in the APK.
 │                           # NOT the documents dir (Android: app_flutter/) (§316/§414)
 ├── singbox_config.json     # ConfigManager (Kotlin) — the final sing-box JSON
 ├── singbox_config.version  # §768 — versionCode of the app that wrote the config; another
-│                           #   version → the window rebuilds it, a background start refuses
-├── start_after_rebuild     # §768 — a background start waits for that rebuild; the window
+│                           #   version → the window rebuilds it, a background start has it rebuilt
+├── start_after_rebuild     # §768 — that rebuild failed without the window; the window
 │                           #   takes it and starts the VPN after rebuilding
 ├── cache.db                # libbox cache_file (basePath = filesDir)
 └── sub_cache/              # HttpCache — the raw body plus headers of the subscriptions;

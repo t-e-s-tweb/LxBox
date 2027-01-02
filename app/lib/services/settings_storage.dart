@@ -1798,6 +1798,7 @@ class SettingsStorage {
   static Future<void> setNativeThemeMode(String value) =>
       _setNativeThemeMode(value);
   static Future<bool> hasNativeThemeMode() => _hasNativeThemeMode();
+  static Future<bool> hasNativePrefs() => _hasNativePrefs();
 
   /// Старт: bootstrap (первый запуск §189 — seed native⇒JSON) или sync
   /// (JSON⇒native). Зовётся из app init до UI.

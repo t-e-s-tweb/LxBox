@@ -10,6 +10,15 @@
 
 ### Fixed
 
+- **The VPN starts after an update of the app without opening it** — by automation (`START_VPN`), the tile, at boot,
+  by Always-on. Before, the first such start was refused with “L×Box was updated. Open the app once to finish the
+  update”. The config is now rebuilt in the background, nodes the new core refuses are switched off as on Start. If it
+  cannot be rebuilt, the start is refused as before. The same after the settings were replaced (a workspace, a backup).
+  (RU: VPN запускается после обновления приложения, даже если его не открывали: автоматизацией (`START_VPN`), плиткой,
+  при загрузке телефона, через «Постоянную VPN». Раньше первый такой запуск отклонялся с просьбой один раз открыть
+  приложение. Теперь конфиг пересобирается в фоне, а узлы, которые не принимает новое ядро, выключаются, как при
+  «Старт». Если пересобрать не удалось, запуск отклоняется, как раньше. То же после замены настроек: слота или
+  восстановления копии.)
 - **Address check: a line you opened stays open** until you close it. Lines inside a step closed by themselves in
   about a second. (RU: Проверка адреса: раскрытая строка остаётся раскрытой, пока её не свернут. Строки внутри
   этапа сворачивались сами примерно через секунду.)
