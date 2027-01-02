@@ -890,13 +890,13 @@ class BoxService(
         } catch (t: Throwable) {
             stopAndAlert(L10n.str(
                 service, R.string.stop_alert_libbox_init_failed, t.message ?: ""),
-                reason = "core_init_failed")
+                reason = StartJournal.CORE_INIT_FAILED)
             return
         }
 
         var config = ConfigManager.load()
         if (config.isBlank() || config == "{}") {
-            stopAndAlert(L10n.str(service, R.string.stop_alert_empty_config), reason = "no_config")
+            stopAndAlert(L10n.str(service, R.string.stop_alert_empty_config), reason = StartJournal.NO_CONFIG)
             return
         }
 
@@ -918,9 +918,9 @@ class BoxService(
                 stopAndAlert(
                     L10n.str(service, f.reason as Int), usage = 0,
                     reason = if (f.reason == R.string.stop_alert_config_from_other_version) {
-                        "config_of_other_version"
+                        StartJournal.CONFIG_OF_OTHER_VERSION
                     } else {
-                        "config_of_replaced_settings"
+                        StartJournal.CONFIG_OF_REPLACED_SETTINGS
                     },
                 )
                 return
@@ -942,7 +942,7 @@ class BoxService(
         // один раз в BoxApplication.setupLibbox.
 
         val cs = commandServer.get() ?: run {
-            stopAndAlert(L10n.str(service, R.string.stop_alert_no_command_server), reason = "core_init_failed")
+            stopAndAlert(L10n.str(service, R.string.stop_alert_no_command_server), reason = StartJournal.CORE_INIT_FAILED)
             return
         }
 
@@ -1026,7 +1026,7 @@ class BoxService(
                 // Structured alert: `alert:<type>:<details>` — Flutter parses
                 // type and shows AlertDialog with "Open Settings" button.
                 stopAndAlert("alert:permission_location:${missing.joinToString(",")}", usage = USAGE_NO_LOCATION,
-                    reason = "no_location_permission")
+                    reason = StartJournal.NO_LOCATION_PERMISSION)
                 return
             }
             Log.d(TAG, "[vpn] sing-box uses WIFI state, all permissions granted: $needed")
@@ -1420,7 +1420,7 @@ class BoxService(
         message: String,
         coreError: String? = null,
         usage: Int = USAGE_START_OTHER,
-        reason: String = "error",
+        reason: String = StartJournal.OTHER,
     ) {
         if (hungStart == ledger.generation) {
             // Старт уже остановлен по сроку с причиной; запоздалый отказ того же

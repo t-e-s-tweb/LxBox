@@ -49,6 +49,14 @@ object StartJournal {
     const val IGNORED = "ignored"
     const val DIED = "died"
 
+    // Причины отказа — коды для отчёта, не текст интерфейса.
+    const val CORE_INIT_FAILED = "core_init_failed"
+    const val NO_CONFIG = "no_config"
+    const val CONFIG_OF_OTHER_VERSION = "config_of_other_version"
+    const val CONFIG_OF_REPLACED_SETTINGS = "config_of_replaced_settings"
+    const val NO_LOCATION_PERMISSION = "no_location_permission"
+    const val OTHER = "error"
+
     /// Команда принята. Возвращает номер записи для [finish].
     fun begin(ctx: Context, source: String): Int = begin(
         ctx.filesDir, source, Process.myPid(), System.currentTimeMillis(), SystemClock.elapsedRealtime(),
