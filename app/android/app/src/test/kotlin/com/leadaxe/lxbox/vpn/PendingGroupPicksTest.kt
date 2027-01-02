@@ -79,7 +79,7 @@ class PendingGroupPicksTest {
         assertEquals(mapOf("Work" to "", "Main" to "B"), picks())
         val saved = JSONObject(File(dir, PendingGroupPicks.FILE).readText())
         assertEquals("Default", saved.getString("workspace"))
-        assertEquals(listOf("Main"), saved.getJSONArray(PendingGroupPicks.WIDGET_KEY).toList())
+        assertEquals("[\"Main\"]", saved.getJSONArray(PendingGroupPicks.WIDGET_KEY).toString())
         val core = FakeCore(mapOf("Main" to selector("A", "A", "B")))
         assertEquals(1, PendingGroupPicks.applyIn(dir, core, fresh = true))
         assertEquals(0, PendingGroupPicks.applyIn(dir, core, fresh = true))
