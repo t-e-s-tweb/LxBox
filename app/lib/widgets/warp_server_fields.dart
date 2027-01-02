@@ -317,7 +317,7 @@ String? warpServerNote(WarpServerOption o) {
           : getLocalText.s("HTTP/2 only"),
       if (o.handshakeUdpOnly)
         getLocalText.s("handshake detour over UDP only")
-      else if (!o.handshakeDetour)
+      else if (!o.handshakeDetour && !o.zeroTrust)
         getLocalText.s("no handshake detour"),
     ],
     if (o.zeroTrust)

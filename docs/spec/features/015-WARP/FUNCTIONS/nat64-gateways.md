@@ -45,7 +45,7 @@ field); a wrong one is not written, the reason stands under the field and in the
 the protocol:
 
 - **Server** — `Direct` (addresses and blocks of the pool, the recommended one marked, at
-  MASQUE the HTTP versions of each; IPv6 ones have the mark `IPv6`, the network of the Zero Trust client is last) and `Through a NAT64 gateway` (city, flag,
+  MASQUE the HTTP versions of each; IPv6 ones have the mark `IPv6`, the addresses of the Zero Trust client are last) and `Through a NAT64 gateway` (city, flag,
   the `IPv6` mark, address);
 - **Port** — the ports of the pool, at MASQUE 443 and 8443 marked as reliable and the rest, except with HTTP/2, as `HTTP/3 not on every network`, `Fallback` ones at WireGuard;
   behind a gateway only the ports checked through
