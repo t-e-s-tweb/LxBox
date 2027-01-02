@@ -186,6 +186,20 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
         @Volatile
         private var startCancelled = false
 
+        private var startSentAt = 0L
+
+        /// Старт отправлен и не отменён, а статус ещё `Stopped`: виджет уже
+        /// показывает подключение и даёт его отменить. Служба, которую система
+        /// так и не создала, считается не стартовавшей через [START_WAY_MS].
+        val startOnItsWay: Boolean
+            get() = startPending && !startCancelled && TunnelState.status == VpnStatus.Stopped &&
+                SystemClock.elapsedRealtime() - startSentAt < START_WAY_MS
+
+        const val START_WAY_MS = 20_000L
+
+        /// Система не приняла старт службы.
+        internal fun startFailed() { startPending = false }
+
         /// `BoxService.onStartCommand`: старт дошёл. `true` — его успели отменить.
         internal fun startArrived(): Boolean {
             startPending = false
@@ -211,6 +225,7 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
                 return
             }
             Log.d(TAG, "[vpn] companion.start() → startForegroundService, current status=${TunnelState.status.name}")
+            startSentAt = SystemClock.elapsedRealtime()
             startPending = true
             startCancelled = false
             BgLifecycle.journal("start accepted in pid ${android.os.Process.myPid()} (status=${TunnelState.status.name})")
@@ -291,6 +306,8 @@ class BoxVpnService : VpnService(), PlatformInterfaceWrapper {
             }
             val ok = runCatching { f.delete() }.getOrDefault(false)
             Log.i(TAG, "[dns] cache.db delete=$ok (${f.absolutePath})")
+            // Вместе с файлом ядро забыло выбор групп.
+            runCatching { NativeCache.setLastSelected(BoxApplication.application, emptyMap()) }
         }
 
         /// §223 — попросить работающий сервис перерисовать foreground-уведомление

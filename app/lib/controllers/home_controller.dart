@@ -17,6 +17,7 @@ import '../services/config_dirty_check.dart';
 import '../services/config_staleness.dart';
 import '../services/error_format.dart';
 import '../services/file_import.dart';
+import '../services/home_widget_sync.dart';
 import '../services/masque_tunnel_status.dart' show kMasqueClientType;
 import '../services/probe/probe_lifecycle.dart';
 import '../services/rule_display_names.dart';
@@ -361,6 +362,7 @@ class HomeController extends ChangeNotifier
     _directionLabels = {
       for (final c in directions) c.tag: c.displayLabel,
     };
+    unawaited(pushDirectionLabels(_directionLabels));
     // §322 — auto-теги всех Направлений (различитель «двойник Направления vs группа»).
     _directionAutoTags = {for (final c in directions) c.autoTag};
     // §208 — auto-теги round_robin-Направлений (для гейта «View pool»).
@@ -481,6 +483,7 @@ class HomeController extends ChangeNotifier
         : next.copyWith(openConnect: oc);
     notifyListeners();
     _syncTailnetStatus();
+    HomeWidgetDelays.I.changed(_state);
   }
 
   /// Задача 579 — подписка ядра `SubscribeTailscaleStatus` живёт, пока VPN

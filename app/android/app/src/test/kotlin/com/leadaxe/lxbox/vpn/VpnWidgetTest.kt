@@ -1,0 +1,138 @@
+package com.leadaxe.lxbox.vpn
+
+import com.leadaxe.lxbox.R
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/// Список серверов виджетов: из конфига (VPN выключен) и от ядра.
+class VpnWidgetTest {
+    @Test
+    fun `proxy skips prepare even when another app owns VPN`() {
+        assertNull(vpnConsent<String>(false) { error("must not prepare") })
+        assertNull(vpnConsent<String>(true) { null })
+        assertEquals("dialog", vpnConsent(true) { "dialog" })
+    }
+
+    private val config = WidgetConfig(
+        """
+        {
+          "route": {"final":"vpn-1"},
+          "outbounds": [
+            {"type":"urltest","tag":"vpn-1-auto","outbounds":["A","🇳🇱 B"]},
+            {"type":"selector","tag":"Folder","outbounds":["A"]},
+            {"type":"selector","tag":"vpn-2","outbounds":["direct-out","vpn-2-auto","C"],"default":"vpn-2-auto"},
+            {"type":"selector","tag":"vpn-1","outbounds":["direct-out","vpn-1-auto","A","🇳🇱 B"],"default":"vpn-1-auto"},
+            {"type":"selector","tag":"Empty","outbounds":[]},
+            {"type":"direct","tag":"direct-out"}
+          ]
+        }
+        """.trimIndent(),
+    )
+    private val labels = linkedMapOf("vpn-2" to "Work", "vpn-1" to "VPN ①", "off" to "Disabled")
+
+    private fun saved(
+        picks: Map<String, String>? = null,
+        last: Map<String, String> = emptyMap(),
+        sha: String = config.sha,
+        names: Map<String, String> = labels,
+    ) = WidgetServers.saved(config, picks?.let { PendingGroupPicks.Picks(sha, LinkedHashMap(it)) }, last, names)
+
+    @Test
+    fun `directions follow the home screen and the default route is shown first`() {
+        val s = saved()
+        assertEquals(listOf("vpn-2", "vpn-1"), s.groups.map { it.tag })
+        assertEquals("vpn-1", s.group(null)!!.tag)
+        assertEquals("vpn-1", s.group("removed")!!.tag)
+        assertEquals("vpn-2", s.next(null))
+        assertEquals("vpn-1", s.next("vpn-2"))
+        assertTrue(s.contains("vpn-1", "A"))
+        assertFalse(s.contains("vpn-1", "C"))
+        assertFalse(s.contains("Folder", "A"))
+    }
+
+    @Test
+    fun `without names from the window only selectors with an auto twin are shown`() {
+        val s = saved(names = emptyMap())
+        assertEquals(listOf("VPN ②", "VPN ①"), s.groups.map { it.title })
+    }
+
+    @Test
+    fun `no servers give no group`() {
+        for (text in listOf("{}", "", "not json")) {
+            val s = WidgetServers.saved(WidgetConfig(text), null, emptyMap(), labels)
+            assertNull(s.group(null))
+            assertNull(s.next(null))
+        }
+    }
+
+    @Test
+    fun `auto goes first, special nodes are told by type`() {
+        val nodes = saved().group("vpn-1")!!.nodes
+        assertEquals(
+            listOf(WidgetNodeKind.AUTO, WidgetNodeKind.DIRECT, WidgetNodeKind.NODE, WidgetNodeKind.NODE),
+            nodes.map { it.kind },
+        )
+        assertEquals("🇳🇱" to "B", nodes.last().flag to nodes.last().name)
+    }
+
+    @Test
+    fun `offline selection is what the core will start with`() {
+        fun selected(s: WidgetServers) = s.group("vpn-1")!!.selected
+        assertEquals("vpn-1-auto", selected(saved()))
+        // cache.db ядра старше `default`.
+        assertEquals("A", selected(saved(last = mapOf("vpn-1" to "A"))))
+        assertEquals("vpn-1-auto", selected(saved(last = mapOf("vpn-1" to "gone"))))
+        // Ждущий выбор старше cache.db, но только под свой конфиг.
+        assertEquals("🇳🇱 B", selected(saved(mapOf("vpn-1" to "🇳🇱 B"), mapOf("vpn-1" to "A"))))
+        assertEquals("A", selected(saved(mapOf("vpn-1" to "🇳🇱 B"), mapOf("vpn-1" to "A"), sha = "old")))
+        // Пустая пара — выбор сменён, член даст `default`.
+        assertEquals("vpn-1-auto", selected(saved(mapOf("vpn-1" to ""), mapOf("vpn-1" to "A"))))
+    }
+
+    private fun item(tag: String, ms: Int = 0, time: Long = 0L) =
+        mapOf("tag" to tag, "urlTestDelay" to ms, "urlTestTime" to time)
+
+    @Test
+    fun `live list expands cut groups, follows auto and prefers the window measurements`() {
+        val main = mapOf(
+            "tag" to "vpn-1", "selectable" to true, "selected" to "vpn-1-auto",
+            "items" to listOf(item("vpn-1-auto")), "itemsTotal" to 3,
+        )
+        val auto = mapOf("tag" to "vpn-1-auto", "selectable" to false, "selected" to "🇳🇱 B",
+            "items" to emptyList<Any>(), "itemsTotal" to 0)
+        val s = WidgetServers.fromCore(
+            config, listOf(main, auto), labels,
+            delays = mapOf("vpn-1" to mapOf("A" to -1), "vpn-2" to mapOf("A" to 50, "🇳🇱 B" to 90)),
+        ) { tag ->
+            assertEquals("vpn-1", tag)
+            mapOf("items" to listOf(item("vpn-1-auto", 120, 7), item("A", 300, 7), item("🇳🇱 B", 0, 7)))
+        }
+        assertTrue(s.live)
+        val g = s.groups.single()
+        assertEquals("vpn-1-auto", g.selected)
+        assertEquals("B", g.now!!.name)
+        assertEquals(listOf(120, -1, 90), g.nodes.map { it.delay })
+    }
+
+    @Test
+    fun `flag is split from the name only when there is a name`() {
+        assertEquals("🇪🇪" to "Tallinn", WidgetServers.splitFlag("🇪🇪 Tallinn"))
+        assertEquals("🇪🇪" to "Tallinn", WidgetServers.splitFlag("🇪🇪 | Tallinn"))
+        assertEquals("🇪🇪" to "🇪🇪", WidgetServers.splitFlag("🇪🇪"))
+        for (plain in listOf("Tallinn", "⚡ Fast", "🇪", "")) {
+            assertEquals(null to plain, WidgetServers.splitFlag(plain))
+        }
+    }
+
+    @Test
+    fun `delay colours match the node list of the window`() {
+        assertEquals(R.id.widget_delay_good, WidgetViews.delayCell(199))
+        assertEquals(R.id.widget_delay_fair, WidgetViews.delayCell(200))
+        assertEquals(R.id.widget_delay_fair, WidgetViews.delayCell(499))
+        assertEquals(R.id.widget_delay_bad, WidgetViews.delayCell(500))
+        assertEquals(R.id.widget_delay_bad, WidgetViews.delayCell(-1))
+    }
+}

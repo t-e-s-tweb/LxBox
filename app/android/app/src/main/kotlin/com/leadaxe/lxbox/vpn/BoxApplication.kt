@@ -128,6 +128,9 @@ class BoxApplication : Application() {
 
         // §747 G — завершение процесса, когда он никому не нужен.
         BgLifecycle.install(this)
+        // Прошлый процесс погиб при включённом VPN — виджеты ещё показывают
+        // «Подключено».
+        VpnWidgets.onProcessStart(this)
     }
 
     /**

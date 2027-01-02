@@ -1339,6 +1339,28 @@ class BoxVpnClient {
     );
   }
 
+  /// Имена Направлений (тег → имя) по порядку главного экрана — виджетам
+  /// домашнего экрана: они рисуются и без окна. Заменяются целиком.
+  Future<void> setDirectionLabels(Map<String, String> labels) async {
+    await _invoke<void>(
+      _Methods.setDirectionLabels,
+      args: {'tags': labels.keys.toList(), 'labels': labels.values.toList()},
+      timeout: _Timeouts.settings,
+      onTimeoutValue: null,
+    );
+  }
+
+  /// Замеры узлов «Направление → узел → мс» (-1 — ошибка) — виджету со
+  /// списком серверов. Заменяются целиком.
+  Future<void> setNodeDelays(Map<String, Map<String, int>> delays) async {
+    await _invoke<void>(
+      _Methods.setNodeDelays,
+      args: {'delays': delays},
+      timeout: _Timeouts.settings,
+      onTimeoutValue: null,
+    );
+  }
+
   /// §750 — `{vpn_status, default_route, directions, connections}`.
   /// [indexJson] — индекс ассистента, собранный в момент запроса
   /// (`collectAssistantIndex`): натив ничего не хранит.

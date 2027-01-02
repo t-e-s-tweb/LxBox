@@ -8,6 +8,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Home screen widgets.** Three of them: a round VPN button, a button with the state and the current server, and a list
+  of servers with delays. A tap turns the VPN on and off, a tap while connecting cancels it. In the list a tap picks a
+  server, a tap on the Direction name shows the next Direction. Light and dark looks follow the phone theme. Based on
+  the pull request by depocoder. (RU: виджеты для домашнего экрана. Их три: круглая кнопка VPN, кнопка с состоянием и
+  текущим сервером, список серверов с задержками. Касание включает и выключает VPN, во время подключения — отменяет
+  его. В списке касание выбирает сервер, а касание имени Направления показывает следующее. Светлый и тёмный вид — по
+  теме телефона. Основа — pull request от depocoder.)
+
 ### Fixed
 
 - **The VPN starts after an update of the app without opening it** — by automation (`START_VPN`), the tile, at boot,

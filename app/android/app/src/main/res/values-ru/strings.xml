@@ -3,6 +3,20 @@
      согласована с lib/l10n/app_ru.arb (Подключено/Отключено/Остановка…,
      «узел»/«группа»). Payload-аргументы (%1$s) не переводятся. -->
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Home screen widgets -->
+    <string name="widget_button">L×Box: кнопка</string>
+    <string name="widget_bar">L×Box: кнопка и состояние</string>
+    <string name="widget_servers">L×Box: серверы</string>
+    <string name="widget_empty">Серверов пока нет. Нажмите, чтобы открыть L×Box.</string>
+    <string name="widget_outdated">Настройки сменились. Нажмите, чтобы открыть L×Box и обновить список.</string>
+    <string name="widget_error">Сервер не переключён. Попробуйте ещё раз.</string>
+    <string name="widget_cancel">Отменить</string>
+    <string name="widget_group">%1$s. Показать следующее Направление</string>
+    <string name="widget_selected">%1$s, выбран</string>
+    <string name="widget_auto">Авто</string>
+    <string name="widget_direct">Напрямую</string>
+    <string name="widget_block">Блокировка</string>
+
     <!-- Quick Connect (tile / shortcuts consent flow) -->
     <string name="qc_first_open">Открываем L×Box для разрешения VPN (однократно)</string>
     <string name="qc_consent_denied">В разрешении VPN отказано. Откройте L×Box, чтобы повторить.</string>
