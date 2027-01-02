@@ -14,6 +14,7 @@ import 'package:lxbox/services/warp/masque_http.dart';
 import 'package:lxbox/services/warp/nat64_detour_hint.dart';
 import 'package:lxbox/services/warp/scan/scan_pool.dart';
 import 'package:lxbox/services/warp/warp_server.dart';
+import 'package:lxbox/widgets/warp_server_fields.dart' show warpServerNote;
 
 import '../parser/engine_test_setup.dart';
 
@@ -101,6 +102,8 @@ void main() {
         ('own.example', null),
         ('162.159.192.1', null),
         ('2606:4700:103::2', null),
+        ('162.159.197.2', null),
+        ('162.159.197.3', null),
       ]) {
         for (final h in MasqueHttp.values) {
           expect(l(h).serverFix((host: host, port: 12345)),
@@ -110,6 +113,14 @@ void main() {
       }
       expect(l(MasqueHttp.h2).serverFix((host: '2606:4700:103::1', port: 443)),
           (host: '2606:4700:103::2', port: 443));
+      // Узлу Zero Trust — адрес Zero Trust: обычный его не примет.
+      for (final (h, host, fix) in [
+        (MasqueHttp.h2, '162.159.197.1', '162.159.197.2'),
+        (MasqueHttp.h3, '162.159.197.77', '162.159.197.2'),
+        (MasqueHttp.h2, '2606:4700:102::1', '2606:4700:102::2'),
+      ]) {
+        expect(l(h).serverFix((host: host, port: 443)), (host: fix, port: 443));
+      }
       final pool = ScanPool.fromFullJson({
         'masque': {
           'hosts_preset': ['192.0.2.1'],
@@ -154,16 +165,52 @@ void main() {
     const h3Only = ['162.159.198.1', '162.159.199.1'];
     const v6Both = '2606:4700:103::2', v6H3 = '2606:4700:103::1';
     const nets = ['162.159.198.0/24', '162.159.199.0/24'];
-    const zt = '162.159.197.2';
+    const zt2 = '162.159.197.2', zt1 = '162.159.197.1';
+    const zt62 = '2606:4700:102::2', zt61 = '2606:4700:102::1';
+    const ztNet = '162.159.197.0/24';
+    final ztRows = [
+      {'server': zt2, 'zero_trust': true, 'http': ['h3', 'h2']},
+      {'server': zt1, 'zero_trust': true, 'http': ['h3']},
+      {'block': ztNet, 'zero_trust': true, 'http': ['h2']},
+      {
+        'server': zt62, 'zero_trust': true, 'needs_ipv6': true, //
+        'http': ['h3', 'h2'],
+      },
+      {
+        'server': zt61, 'zero_trust': true, 'needs_ipv6': true, //
+        'http': ['h3'],
+      },
+    ];
     for (final (http, hosts, blocks) in [
-      (MasqueHttp.auto, [...both, ...h3Only, v6Both, v6H3, zt], nets),
-      (MasqueHttp.h3, [...both, ...h3Only, v6Both, v6H3, zt], <String>[]),
-      (MasqueHttp.h2, [...both, v6Both, zt], nets),
+      (MasqueHttp.auto, [...both, ...h3Only, v6Both, v6H3], nets),
+      (MasqueHttp.h3, [...both, ...h3Only, v6Both, v6H3], <String>[]),
+      (MasqueHttp.h2, [...both, v6Both], nets),
     ]) {
       final l = WarpServerLists(_pool(), masque: true, http: http);
-      expect(l.direct.map((o) => o.host), hosts, reason: '$http');
-      expect(l.blocks.map((o) => o.host), blocks, reason: '$http');
-      expect(l.rows.last.toJson(), {'server': zt, 'zero_trust': true});
+      List<String> usual(List<WarpServerOption> all) =>
+          [for (final o in all) if (!o.zeroTrust) o.host];
+      expect(usual(l.direct), hosts, reason: '$http');
+      expect(usual(l.blocks), blocks, reason: '$http');
+      // Zero Trust — последними и только с выбранной версией HTTP.
+      final mine = [
+        for (final r in ztRows)
+          if (http == MasqueHttp.auto || (r['http'] as List).contains(http.name))
+            r,
+      ];
+      expect([for (final o in l.rows) o.toJson()].sublist(l.rows.length - mine.length),
+          mine);
+      expect(l.rows.where((o) => o.zeroTrust), hasLength(mine.length));
+      for (final o in l.rows.where((o) => o.zeroTrust)) {
+        expect(warpServerNote(o), isNot(contains('handshake')));
+        expect(warpServerNote(o), contains('Zero Trust only'));
+      }
+      expect(l.isBlock(ztNet), isTrue);
+      for (var i = 0; i < 2000; i++) {
+        final ip = l.randomIn(ztNet, Random(i))!;
+        expect(ip, startsWith('162.159.197.'));
+        expect(int.parse(ip.split('.').last), anyOf(0, greaterThan(4)));
+        expect(l.blockOf(ip), ztNet);
+      }
       for (final o in [...l.direct, ...l.blocks]) {
         if (o.zeroTrust) continue;
         final j = o.toJson();
@@ -188,6 +235,7 @@ void main() {
       for (var i = 0; i < 200; i++) {
         final s = l.random((host: both.first, port: 443), Random(i))!;
         expect(l.fits(s.host), isTrue);
+        expect(l.keepsHost(s.host), isFalse);
         expect(s.host, isNot(contains(':')));
         ports.add(s.port);
       }
@@ -241,12 +289,19 @@ void main() {
   });
 
   test('Zero Trust: the address stays, the dice changes the port', () {
-    for (final (masque, host) in [
-      (true, '162.159.197.3'),
-      (false, '162.159.193.1'),
+    const h3 = MasqueHttp.h3, h2 = MasqueHttp.h2;
+    for (final (masque, host, http) in [
+      (true, '162.159.197.2', [h3, h2]),
+      (true, '162.159.197.1', [h3]),
+      (true, '162.159.197.3', <MasqueHttp>[]),
+      (true, '162.159.197.77', [h2]),
+      (true, '2606:4700:102::2', [h3, h2]),
+      (true, '2606:4700:102::1', [h3]),
+      (true, '2606:4700:102::100', <MasqueHttp>[]),
+      (false, '162.159.193.1', <MasqueHttp>[]),
     ]) {
       final l = WarpServerLists(_pool(), masque: masque);
-      expect(l.httpOf(host), isEmpty);
+      expect(l.httpOf(host), http);
       expect(l.serverFix((host: host, port: 443)), isNull);
       for (var i = 0; i < 50; i++) {
         final s = l.random((host: host, port: 443), Random(i))!;

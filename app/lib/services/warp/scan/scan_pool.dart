@@ -39,6 +39,9 @@ class ScanPool {
     this.masqueReliablePorts = const [],
     this.masqueZeroTrustCidr = const [],
     this.masqueZeroTrustHosts = const [],
+    this.masqueZeroTrustH3Hosts = const [],
+    this.masqueZeroTrustH2Cidr = const [],
+    this.masqueZeroTrustH2Exclude = const [],
     this.masqueHostsV6 = const [],
     this.masqueH3HostsV6 = const [],
     required this.masqueV4Cidr,
@@ -77,12 +80,17 @@ class ScanPool {
   final String wgRecommendedHost;
 
   /// Сети клиента Cloudflare Zero Trust (`zero_trust_cidr`), у MASQUE —
-  /// [masqueZeroTrustCidr]: по ним узнаётся адрес Zero Trust, случайно они не
-  /// берутся. Последней в списке у WireGuard стоит сеть, у MASQUE —
-  /// [masqueZeroTrustHosts] (`zero_trust_hosts`): прочие адреса не проверены.
+  /// [masqueZeroTrustCidr]: по ним узнаётся адрес Zero Trust, кубик обычного
+  /// узла их не берёт. В списке они последние: у WireGuard сеть, у MASQUE —
+  /// [masqueZeroTrustHosts] (обе версии HTTP), [masqueZeroTrustH3Hosts] (только
+  /// HTTP/3) и сети [masqueZeroTrustH2Cidr] (только HTTP/2, случайный адрес
+  /// кроме [masqueZeroTrustH2Exclude]).
   final List<String> wgZeroTrustCidr;
   final List<String> masqueZeroTrustCidr;
   final List<String> masqueZeroTrustHosts;
+  final List<String> masqueZeroTrustH3Hosts;
+  final List<String> masqueZeroTrustH2Cidr;
+  final List<String> masqueZeroTrustH2Exclude;
 
   /// Публичные шлюзы NAT64 (секция `nat64`).
   final Nat64Pool nat64;
@@ -221,6 +229,7 @@ class ScanPool {
       for (var i = 0; i < 16; i++) {
         final ip = randomIpInCidr(cidr, rng);
         if (!masqueH2Exclude.contains(ip) &&
+            !masqueZeroTrustH2Exclude.contains(ip) &&
             !masqueH3Hosts.contains(ip) &&
             !wgHostsPreset.contains(ip)) {
           return ip;
@@ -316,6 +325,9 @@ class ScanPool {
       wgZeroTrustCidr: strs(wg, 'zero_trust_cidr'),
       masqueZeroTrustCidr: strs(mq, 'zero_trust_cidr'),
       masqueZeroTrustHosts: strs(mq, 'zero_trust_hosts'),
+      masqueZeroTrustH3Hosts: strs(h3, 'zero_trust_hosts'),
+      masqueZeroTrustH2Cidr: strs(h2, 'zero_trust_cidr'),
+      masqueZeroTrustH2Exclude: strs(h2, 'zero_trust_exclude'),
       nat64: Nat64Pool.fromJson(json['nat64']),
       wgPorts: ints(wg, 'ports'),
       wgPortsExtra: ints(wg, 'ports_extra'),

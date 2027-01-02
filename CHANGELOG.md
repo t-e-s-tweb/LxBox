@@ -38,6 +38,16 @@
   `VPN_CONNECTED`. (RU: автоматизация получает события VPN и при закрытом приложении: `VPN_CONNECTED`,
   `VPN_DISCONNECTED`, `VPN_REVOKED` и `VPN_ERROR` с причиной, когда события Lifecycle включены. Открытие приложения при
   работающем VPN больше не повторяет `VPN_CONNECTED`.)
+- **WARP over MASQUE: more addresses for Cloudflare Zero Trust in the Server list.** `162.159.197.2` and
+  `2606:4700:102::2` work over HTTP/3 and HTTP/2, `162.159.197.1` and `2606:4700:102::1` only over HTTP/3, and from the
+  block `162.159.197.0/24`, only HTTP/2, the app takes a random address. They are last in the list and only for Zero
+  Trust, the dice does not pick them for a usual server. If a Zero Trust address does not take the chosen HTTP version, the app now offers another
+  Zero Trust address. Get WARP → Manual and the Debug API (`GET /warp/servers`, `PATCH /nodes/{tag}`) have them too.
+  (RU: WARP по MASQUE: в списке Server больше адресов для Cloudflare Zero Trust. `162.159.197.2` и `2606:4700:102::2`
+  работают по HTTP/3 и HTTP/2, `162.159.197.1` и `2606:4700:102::1` только по HTTP/3, а из блока `162.159.197.0/24`,
+  только HTTP/2, приложение берёт случайный адрес. Они последние в списке и только для Zero Trust, кубик обычного сервера
+  их не берёт. Если адрес Zero Trust не принимает выбранную версию HTTP, приложение теперь предлагает другой адрес Zero
+  Trust. То же в Get WARP → Manual и в Debug API: `GET /warp/servers`, `PATCH /nodes/{tag}`.)
 
 ### Changed
 

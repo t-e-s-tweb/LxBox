@@ -499,6 +499,25 @@ void main() {
     await patch('warp', {'server': '162.159.198.2'});
     await patch('warp', {'port': 443});
     expect(raw(), was);
+    // MASQUE, Zero Trust: о Handshake detour API не говорит.
+    final masque = (jsonDecode(jsonEncode((await warpHandler(
+            DebugRequest.forTest(path: '/warp/servers'), ctx()) as JsonResponse)
+        .body)) as Map)['masque'] as Map;
+    final zeroTrust = [
+      for (final o in [...masque['direct'] as List, ...masque['blocks'] as List])
+        if ((o as Map)['zero_trust'] == true) o,
+    ];
+    expect([for (final o in zeroTrust) o['server'] ?? o['block']], [
+      '162.159.197.2', '2606:4700:102::2', '162.159.197.1', //
+      '2606:4700:102::1', '162.159.197.0/24',
+    ]);
+    for (final o in zeroTrust) {
+      expect(o.keys.where((k) => '$k'.startsWith('handshake')), isEmpty);
+    }
+    final zt = await patch('warp', {'server': '162.159.197.0/24'});
+    expect(zt['server'], allOf(startsWith('162.159.197.'), isNot(contains('/'))));
+    await patch('warp', {'server': '162.159.198.2'});
+    expect(raw(), was);
     // WireGuard: блок из списка, свои адрес и порт, обратно.
     final wg = server('wg').rawBody;
     final lists = await servers('wg');

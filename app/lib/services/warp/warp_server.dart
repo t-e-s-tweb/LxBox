@@ -119,7 +119,8 @@ class WarpServerOption {
   /// (`handshakeOverUdp`).
   final bool udp;
 
-  bool get handshakeDetour => takesHandshakeHttp(http, udp: udp);
+  /// У адресов [zeroTrust] Handshake detour не проверен: о нём не говорим.
+  bool get handshakeDetour => !zeroTrust && takesHandshakeHttp(http, udp: udp);
   bool get handshakeUdpOnly => handshakeDetour && !takesHandshakeHttp(http);
 
   Map<String, Object?> toJson() => {
@@ -129,7 +130,7 @@ class WarpServerOption {
         if (ipv6 && gateway == null) 'needs_ipv6': true,
         if (http.isNotEmpty) ...{
           'http': [for (final h in http) h.name],
-          'handshake_detour': handshakeDetour,
+          if (!zeroTrust) 'handshake_detour': handshakeDetour,
           if (handshakeUdpOnly) 'handshake_detour_udp_only': true,
         },
         if (gateway case final g?) ...{
@@ -180,8 +181,9 @@ class WarpServerLists {
         if (httpOf(h) case final v when _fits(v))
           WarpServerOption(h,
               recommended: h == p.masqueRecommendedHost, http: v, udp: udp),
-      for (final h in p.masqueZeroTrustHosts)
-        WarpServerOption(h, zeroTrust: true, masque: true),
+      for (final h in [...p.masqueZeroTrustHosts, ...p.masqueZeroTrustH3Hosts])
+        if (httpOf(h) case final v when _fits(v))
+          WarpServerOption(h, http: v, zeroTrust: true, masque: true),
     ];
   }
 
@@ -199,9 +201,13 @@ class WarpServerLists {
           for (final b in _cidrs)
             WarpServerOption(b,
                 http: masque ? const [MasqueHttp.h2] : const [], block: true),
-        if (!masque)
-          for (final b in _zeroTrust)
-            WarpServerOption(b, block: true, zeroTrust: true),
+        if (!masque || _fits(const [MasqueHttp.h2]))
+          for (final b in _zeroTrustBlocks)
+            WarpServerOption(b,
+                http: masque ? const [MasqueHttp.h2] : const [],
+                block: true,
+                zeroTrust: true,
+                masque: masque),
       ];
 
   /// Строки списка Server без шлюзов: IPv4, IPv6, Zero Trust.
@@ -210,11 +216,16 @@ class WarpServerLists {
     return [
       ...all.where((o) => !o.zeroTrust && !o.ipv6),
       ...all.where((o) => !o.zeroTrust && o.ipv6),
-      ...all.where((o) => o.zeroTrust),
+      ...all.where((o) => o.zeroTrust && !o.ipv6),
+      ...all.where((o) => o.zeroTrust && o.ipv6),
     ];
   }
 
-  List<String> get _blocks => [..._cidrs, if (!masque) ..._zeroTrust];
+  /// Сети Zero Trust, которые в списке стоят блоком.
+  List<String> get _zeroTrustBlocks =>
+      masque ? _pool?.masqueZeroTrustH2Cidr ?? const [] : _zeroTrust;
+
+  List<String> get _blocks => [..._cidrs, ..._zeroTrustBlocks];
 
   bool isBlock(String s) => _blocks.contains(s);
 
@@ -223,10 +234,11 @@ class WarpServerLists {
 
   /// Адрес, который кубик не меняет: шлюз NAT64 или сеть Zero Trust (обычный
   /// сервер регистрацию Zero Trust не примет).
-  bool keepsHost(String host) {
+  bool keepsHost(String host) => nat64.of(host) != null || _isZeroTrust(host);
+
+  bool _isZeroTrust(String host) {
     final ip = InternetAddress.tryParse(host);
-    return nat64.of(host) != null ||
-        ip != null && _inside(ip, _zeroTrust) != null;
+    return ip != null && _inside(ip, _zeroTrust) != null;
   }
 
   /// Серверу [host] нужен IPv6 в сети или у Detour.
@@ -239,7 +251,9 @@ class WarpServerLists {
   String? blockOf(String host) {
     final p = _pool;
     final ip = InternetAddress.tryParse(host);
-    final own = masque ? p?.masqueH3Hosts : p?.wgHostsPreset;
+    final own = masque
+        ? [...?p?.masqueH3Hosts, ...?p?.masqueZeroTrustH2Exclude]
+        : p?.wgHostsPreset;
     if (ip == null || own == null || own.contains(host)) return null;
     return _inside(ip, _blocks);
   }
@@ -248,14 +262,17 @@ class WarpServerLists {
   List<MasqueHttp> httpOf(String host) {
     final p = _pool;
     if (!masque || p == null) return const [];
-    if (p.masqueHostsPreset.contains(host) || p.masqueHostsV6.contains(host)) {
+    if (p.masqueHostsPreset.contains(host) ||
+        p.masqueHostsV6.contains(host) ||
+        p.masqueZeroTrustHosts.contains(host)) {
       return _both;
     }
     if (p.masqueH3HostsExtra.contains(host) ||
-        p.masqueH3HostsV6.contains(host)) {
+        p.masqueH3HostsV6.contains(host) ||
+        p.masqueZeroTrustH3Hosts.contains(host)) {
       return const [MasqueHttp.h3];
     }
-    return p.masqueV4Cidr.contains(blockOf(host))
+    return blockOf(host) != null
         ? const [MasqueHttp.h2]
         : const [];
   }
@@ -302,7 +319,8 @@ class WarpServerLists {
       masque || nat64.of(host) != null ? const [] : _pool?.wgPortsExtra ?? const [];
 
   /// Чем заменить адрес, который не принимает выбранную версию HTTP, и порт,
-  /// которого нет в списке HTTP/2. `null` — замена не нужна или её нет.
+  /// которого нет в списке HTTP/2. Адрес Zero Trust меняется на адрес Zero
+  /// Trust. `null` — замена не нужна или её нет.
   WarpServer? serverFix(WarpServer now) {
     final p = _pool;
     if (!masque || p == null) return null;
@@ -311,7 +329,17 @@ class WarpServerLists {
         nat64.of(now.host) == null &&
         p.masquePortsH3.contains(now.port) &&
         !p.masquePortsH2.contains(now.port);
-    if (badHost && p.masqueHostsPreset.isEmpty ||
+    final v6 = now.host.contains(':');
+    final zeroTrust = _isZeroTrust(now.host);
+    final hosts = zeroTrust
+        ? [
+            for (final h in p.masqueZeroTrustHosts)
+              if (h.contains(':') == v6) h,
+          ]
+        : v6 && p.masqueHostsV6.isNotEmpty
+        ? p.masqueHostsV6
+        : p.masqueHostsPreset;
+    if (badHost && hosts.isEmpty ||
         h3Port && p.masquePortsH2.isEmpty ||
         !badHost && !h3Port) {
       return null;
@@ -319,11 +347,9 @@ class WarpServerLists {
     return (
       host: !badHost
           ? now.host
-          : now.host.contains(':') && p.masqueHostsV6.isNotEmpty
-          ? p.masqueHostsV6.first
-          : p.masqueHostsPreset.contains(p.masqueRecommendedHost)
+          : hosts.contains(p.masqueRecommendedHost)
               ? p.masqueRecommendedHost
-              : p.masqueHostsPreset.first,
+              : hosts.first,
       port: h3Port ? p.masquePortsH2.first : now.port,
     );
   }

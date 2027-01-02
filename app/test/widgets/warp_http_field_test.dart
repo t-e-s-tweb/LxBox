@@ -166,7 +166,19 @@ void main() {
                 '${getLocalText.s("random address")}'),
             findsNWidgets(blocks));
         if (blocks > 0) expect(marked('162.159.198.0/24'), isTrue);
-        expect(find.text(getLocalText.s("Zero Trust only")), findsOneWidget);
+        // Zero Trust: версии HTTP есть, о Handshake detour ни слова.
+        final zt = getLocalText.s("Zero Trust only");
+        for (final (note, n) in [
+          ('${getLocalText.s("HTTP/3 and HTTP/2")} · $zt', 2),
+          ('${getLocalText.s("HTTP/3 only")} · $zt', h3Only == 0 ? 0 : 2),
+          (
+            '${getLocalText.s("HTTP/2 only")} · $zt · '
+                '${getLocalText.s("random address")}',
+            blocks == 0 ? 0 : 1
+          ),
+        ]) {
+          expect(find.text(note), findsNWidgets(n), reason: '$http $note');
+        }
         await shot('5-server-${http.name}');
         await tester.pumpWidget(const SizedBox());
       }
