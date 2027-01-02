@@ -5,6 +5,20 @@
 <resources>
     <string name="app_name" translatable="false">L×Box</string>
 
+    <!-- Home screen widgets -->
+    <string name="widget_button">L×Box: button</string>
+    <string name="widget_bar">L×Box: button with status</string>
+    <string name="widget_servers">L×Box: servers</string>
+    <string name="widget_empty">No servers yet. Tap to open L×Box.</string>
+    <string name="widget_outdated">Settings were switched. Tap to open L×Box and update the list.</string>
+    <string name="widget_error">The server was not switched. Try again.</string>
+    <string name="widget_cancel">Cancel</string>
+    <string name="widget_group">%1$s. Show the next Direction</string>
+    <string name="widget_selected">%1$s, selected</string>
+    <string name="widget_auto">Auto</string>
+    <string name="widget_direct">Direct</string>
+    <string name="widget_block">Block</string>
+
     <!-- Quick Connect (tile / shortcuts consent flow) -->
     <string name="qc_first_open">Opening L×Box for VPN permission (one-time)</string>
     <string name="qc_consent_denied">VPN permission denied. Open L×Box to retry.</string>

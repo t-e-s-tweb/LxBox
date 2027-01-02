@@ -37,6 +37,14 @@ internal object PendingGroupPicks {
     private const val CONFIG_FILE = "singbox_config.json"
     const val REPLACED_KEY = "settings_replaced"
 
+    /// Группы, чей выбор сделан на виджете ([queue]).
+    const val WIDGET_KEY = "widget_groups"
+
+    /// Переименованные Направления, пишет окно: тег в ядре → тег в настройках
+    /// и выбор под новыми тегами для ближайшей сборки (группа → член).
+    const val RENAMED_KEY = "renamed"
+    const val CARRIED_KEY = "carried"
+
     /// Ядро ещё не отвечает на список групп — повторить позже.
     const val NOT_READY = -1
 
@@ -126,15 +134,75 @@ internal object PendingGroupPicks {
         v != null && v != JSONObject.NULL && v != false
     }.getOrDefault(false)
 
-    private fun write(dir: File, base: String, p: Picks) {
+    private fun write(dir: File, base: String, p: Picks): Boolean {
         val f = File(dir, FILE)
         if (p.picks.isEmpty() && !replacedIn(base)) {
-            f.delete()
-            return
+            return f.delete()
         }
         val tmp = File(dir, "$FILE.bg.tmp")
-        tmp.writeText(encode(base, p))
-        if (!tmp.renameTo(f)) tmp.delete()
+        try {
+            tmp.writeText(encode(base, p))
+            return tmp.renameTo(f)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /// Файл пар как есть; `""` — файла нет.
+    fun read(dir: File): String = locked(dir) {
+        File(dir, FILE).let { if (it.exists()) it.readText() else "" }
+    }
+
+    /// Выбор с виджета при выключенном VPN: служба отдаст его ядру после
+    /// старта. [configSha] — конфиг, из которого нарисован список: нажатие,
+    /// пережившее смену конфига или рабочего пространства, не принимается.
+    /// Группа отмечается в [WIDGET_KEY]: выбора нет в настройках, и окно при
+    /// следующей сборке оставит его, а не заменит на `default`.
+    fun queue(dir: File, configSha: String, group: String, member: String): Boolean = locked(dir) {
+        val cfg = File(dir, CONFIG_FILE)
+        if (!cfg.exists() || sha256Hex(cfg.readBytes()) != configSha) return@locked false
+        // Настройки уже другие, конфиг ещё прежний: выбор относился бы не к ним.
+        if (predates(dir)) return@locked false
+        val file = File(dir, FILE)
+        val base = if (file.exists()) file.readText() else ""
+        val old = if (base.isEmpty()) Picks(configSha, linkedMapOf()) else parse(base) ?: return@locked false
+        // Как в окне: пары под другой конфиг ждут сборки без члена.
+        if (old.configSha != configSha) old.picks.replaceAll { _, _ -> "" }
+        old.picks[group] = member
+        val types = WidgetConfig(cfg.readText()).types
+        val marked = (if (base.isEmpty()) JSONObject() else JSONObject(base)).apply {
+            // Пара — для конфига на диске, перенос — для сборки под новые теги.
+            carry(this, old.picks, group, member) { it in types }
+            val groups = optJSONArray(WIDGET_KEY)
+            val tags = (0 until (groups?.length() ?: 0)).mapTo(linkedSetOf()) { groups!!.optString(it) }
+            put(WIDGET_KEY, org.json.JSONArray(tags + group))
+        }
+        write(dir, marked.toString(), Picks(configSha, old.picks))
+    }
+
+    /// Направление переименовано, а [group] и [member] — ещё под прежними
+    /// тегами: выбор записывается и под новыми, иначе сборка вернула бы
+    /// перенесённый раньше. [has] — тег есть среди нынешних групп: новый на
+    /// месте — значит, прежний носит уже другое Направление. `true` — записан.
+    private fun carry(
+        file: JSONObject,
+        picks: MutableMap<String, String>,
+        group: String,
+        member: String,
+        has: (String) -> Boolean,
+    ): Boolean {
+        val renamed = file.optJSONObject(RENAMED_KEY)
+        fun now(tag: String) = renamed?.optString(tag)?.takeIf { it.isNotEmpty() && !has(it) } ?: tag
+        val g = now(group)
+        val m = now(member)
+        val carried = file.optJSONObject(CARRIED_KEY)
+        if (g == group && m == member) {
+            carried?.remove(group)
+            return false
+        }
+        file.put(CARRIED_KEY, (carried ?: JSONObject()).put(g, m))
+        if (g !in picks) picks[g] = ""
+        return true
     }
 
     /// Под блокировкой: снять из файла пары [done] (группа → значение на
@@ -215,10 +283,15 @@ internal object PendingGroupPicks {
     fun configPredatesSettings(dir: File): Boolean {
         val f = File(dir, FILE)
         if (!f.exists()) return false
+        return runCatching { locked(dir) { predates(dir) } }.getOrDefault(false)
+    }
+
+    /// Под блокировкой.
+    private fun predates(dir: File): Boolean {
+        val f = File(dir, FILE)
         return runCatching {
-            val text = locked<String?>(dir) { if (f.exists()) f.readText() else null }
-                ?: return@runCatching false
-            val j = JSONObject(text)
+            if (!f.exists()) return@runCatching false
+            val j = JSONObject(f.readText())
             if (j.optInt("format", 0) != FORMAT) return@runCatching false
             val mark = j.opt(REPLACED_KEY)
             if (mark == null || mark == JSONObject.NULL || mark == false) return@runCatching false
@@ -229,9 +302,9 @@ internal object PendingGroupPicks {
         }.getOrDefault(false)
     }
 
-    /// Выбор в группе [group] сделан при запущенном ядре (ассистент): пара
-    /// группы снимается. Сбой молча: пара применится на следующем старте.
-    fun forget(dir: File, group: String) {
+    /// В группе [group] при запущенном ядре выбран [member] (ассистент, виджет):
+    /// пара группы снимается. [has] — группа есть у ядра ([carry]). Сбой молча: пара применится на следующем старте.
+    fun forget(dir: File, group: String, member: String, has: (String) -> Boolean = { false }) {
         val f = File(dir, FILE)
         if (!f.exists()) return
         runCatching {
@@ -239,9 +312,10 @@ internal object PendingGroupPicks {
                 if (!f.exists()) return@locked
                 val text = f.readText()
                 val p = parse(text) ?: return@locked
-                if (!p.picks.containsKey(group)) return@locked
                 val left = LinkedHashMap(p.picks).apply { remove(group) }
-                write(dir, text, Picks(p.configSha, left))
+                val j = JSONObject(text)
+                if (!carry(j, left, group, member, has) && !p.picks.containsKey(group)) return@locked
+                write(dir, j.toString(), Picks(p.configSha, left))
             }
         }
     }

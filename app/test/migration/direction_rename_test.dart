@@ -277,6 +277,133 @@ void main() {
     });
   });
 
+  group('вместе с выбором на виджете', () {
+    String config(Map<String, List<String>> groups,
+            {Map<String, String> defaults = const {}}) =>
+        jsonEncode({
+          'outbounds': [
+            for (final e in groups.entries)
+              {
+                'type': 'selector',
+                'tag': e.key,
+                'outbounds': e.value,
+                'default': ?defaults[e.key],
+              },
+          ],
+        });
+    final before = config({
+      'vpn-1': ['vpn-5', 'a'],
+      'vpn-5': ['a', 'b', 'c'],
+    });
+    final after = config({
+      'vpn-1': ['work', 'a'],
+      'work': ['a', 'b', 'c'],
+    }, defaults: {
+      'work': 'a',
+    });
+    const moves = {'vpn-5': 'work', 'vpn-5-auto': 'work-auto'};
+
+    Future<String> path(String name) async =>
+        '${(await ConfigDirtyCheck.configDir()).path}/$name';
+
+    /// Файл, как его пишет служба после касания на виджете.
+    Future<void> file(Map<String, Object> keys) async {
+      File(await path('singbox_config.json')).writeAsStringSync(before);
+      final sha = sha256.convert(utf8.encode(before)).toString();
+      File(await path(BuildRecordsStore.fileName))
+          .writeAsStringSync(jsonEncode({'config_sha256': sha}));
+      File(await path(PendingGroupPicks.fileName)).writeAsStringSync(
+          jsonEncode({'format': 1, 'config_sha256': sha, ...keys}));
+    }
+
+    Future<Map<String, String>> built(String text) async {
+      await PendingGroupPicks.configSaving(text, fromBuild: true);
+      return PendingGroupPicks.read();
+    }
+
+    test('выбор с виджета до смены тега: и для прежнего конфига, и для сборки',
+        () async {
+      await file({
+        'picks': {'vpn-5': 'c'},
+        PendingGroupPicks.widgetKey: ['vpn-5'],
+      });
+      await PendingGroupPicks.renamed(moves);
+      expect(await PendingGroupPicks.read(), {'vpn-5': 'c', 'work': ''});
+      expect(await built(after), {'work': 'c'});
+      // И следующая сборка до старта.
+      expect(await built('$after '), {'work': 'c'});
+    });
+
+    test('выбор с виджета после смены тега: перенесён, а не прежний', () async {
+      await file({
+        'picks': {'work': '', 'vpn-5': 'c'},
+        PendingGroupPicks.widgetKey: ['vpn-5'],
+        'renamed': moves,
+        'carried': {'work': 'c'},
+      });
+      expect(await built(after), {'work': 'c'});
+    });
+
+    test('перенесённого узла больше нет: выбор с виджета, потом default',
+        () async {
+      Future<void> gone(String widget) => file({
+            'picks': {'work': widget},
+            PendingGroupPicks.widgetKey: ['work'],
+            'renamed': moves,
+            'carried': {'work': 'x'},
+          });
+      await gone('b');
+      expect(await built(after), {'work': 'b'});
+      await gone('y');
+      expect(await built(after), {'work': 'a'});
+    });
+
+    test('новый выбор в окне снимает и отметку виджета, и перенос', () async {
+      for (final pick in [
+        () => PendingGroupPicks.picked('work', 'b'),
+        () => PendingGroupPicks.awaitBuild('work'),
+      ]) {
+        await file({
+          'picks': {'work': 'c'},
+          PendingGroupPicks.widgetKey: ['work'],
+          'renamed': moves,
+          'carried': {'work': 'c'},
+        });
+        await pick();
+        expect(await built(after), {'work': 'a'});
+      }
+    });
+
+    test('выбор, который знает только служба (окно было закрыто)', () async {
+      await file({'picks': <String, String>{}});
+      addTearDown(() =>
+          PendingGroupPicks.renameInService = (_) async => const {});
+      PendingGroupPicks.renameInService = (m) async {
+        expect(m, moves);
+        return {'vpn-1': 'vpn-5', 'vpn-5': 'c'};
+      };
+      PendingGroupPicks.noteLive({'vpn-1': 'a', 'vpn-5': 'b'});
+      await PendingGroupPicks.renamed(moves);
+      expect(await built(after), {'vpn-1': 'work', 'work': 'c'});
+    });
+
+    test('тёзка прежнего тега не мешает узнать новый конфиг ядра', () async {
+      await file({'picks': <String, String>{}});
+      PendingGroupPicks.noteLive({'vpn-5': 'b'});
+      await PendingGroupPicks.renamed(moves);
+      await PendingGroupPicks.created('vpn-5');
+      expect(await PendingGroupPicks.renamedLive(), isEmpty);
+      expect(
+          await built(config({
+            'vpn-5': ['a', 'b'],
+            'work': ['a', 'b'],
+          }, defaults: {
+            'vpn-5': 'a',
+          })),
+          {'work': 'b', 'vpn-5': 'a'});
+    });
+  });
+
   test('до перезапуска VPN прежний тег ядра живёт с новым названием, своей '
       'сортировкой и новым местом в хранении', () async {
     for (final name in [

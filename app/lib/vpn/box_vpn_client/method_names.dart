@@ -156,6 +156,9 @@ class _Methods {
   // теги автогрупп Направлений — зеркала в `boxvpn_boot`.
   static const setAutomationEmitState = 'setAutomationEmitState';
   static const setDirectionAutoTags = 'setDirectionAutoTags';
+  static const setDirectionLabels = 'setDirectionLabels';
+  static const renameDirections = 'renameDirections';
+  static const setNodeDelays = 'setNodeDelays';
   // §721 — тумблер Android AppFunctions (зеркало + состояние функций).
   static const setAppFunctionsEnabled = 'setAppFunctionsEnabled';
   // §750 — операции ассистента над работающим ядром (native → ответ

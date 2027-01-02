@@ -14,7 +14,9 @@ import '../install_source.dart';
 import '../l10n/locale_controller.dart';
 import '../parser/engine/section_loader.dart';
 import '../parser/mappers/draft_sections.dart';
+import '../settings_before_build.dart';
 import '../settings_storage.dart';
+import '../snapshots/snapshot_store.dart';
 import '../subscription/auto_updater.dart';
 import '../subscription/subscription_identity.dart';
 import '../usage_stats/usage_events.dart';
@@ -81,10 +83,15 @@ Future<void> runBackgroundUpdatePass() async {
     final repair = reasons.repair;
     if (repair != null) {
       repairing = true;
-      final r = halted
+      // Конфиг прошлой версии: настройки сначала переводятся, как у окна.
+      // Не вышло — служба отвечает прежним отказом, доделает окно.
+      final sub = repair.isEmpty && !halted
+          ? await _subsAfterUpdate(subs)
+          : await subs();
+      final r = halted || sub == null
           ? null
           : await repairRefusedStart(
-              sub: await subs(),
+              sub: sub,
               error: repair,
               check: BackgroundUpdateBridge.checkConfig,
               matchesFile: BackgroundUpdateBridge.configMatchesFile,
@@ -250,6 +257,24 @@ Future<void> runBackgroundUpdatePass() async {
     await BackgroundUpdateBridge.reschedule();
     await BackgroundUpdateBridge.passDone(summary);
   }
+}
+
+/// Настройки прошлой версии приложения — к сборке конфига без окна: те же
+/// переводы и в том же порядке, что на запуске окна. `null` — без окна их не
+/// довести: восстановление снимка оборвано на середине или настройки так
+/// стары, что часть их ещё у Android.
+Future<SubscriptionController?> _subsAfterUpdate(
+    Future<SubscriptionController> Function() subs) async {
+  if (await SnapshotStore.I.readJournal() != null ||
+      !await SettingsStorage.hasNativePrefs()) {
+    AppLog.I.warning('start repair: the settings are left to the window');
+    return null;
+  }
+  await LocaleController.I.bootstrap(await SettingsStorage.getAppLanguage());
+  await migrateSettingsBeforeBuild();
+  final sub = await subs();
+  await sub.restoreMasqueRejects();
+  return sub;
 }
 
 /// Задача 818 — проба ядром перед перезапуском из прохода без окна. Тот же

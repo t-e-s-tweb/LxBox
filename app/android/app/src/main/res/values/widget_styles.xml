@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="WidgetTitle">
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_on_surface</item>
+    </style>
+    <style name="WidgetNote">
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_on_surface_variant</item>
+    </style>
+    <style name="WidgetDelay">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <!-- Дуга вокруг кнопки: крутит её рабочий стол, пока виджет виден. -->
+    <style name="WidgetSpinner" parent="@android:style/Widget.ProgressBar">
+        <item name="android:indeterminateDrawable">@drawable/widget_spinner</item>
+        <item name="android:indeterminateDuration">1400</item>
+        <item name="android:indeterminateBehavior">repeat</item>
+    </style>
+</resources>

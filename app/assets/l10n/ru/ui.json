@@ -4954,6 +4954,21 @@
   "Reachable from other devices on the network — auth required.": {
     "value": "Доступен с других устройств в сети — требуется аутентификация."
   },
+  "Enter a valid IPv4 (e.g. 127.0.0.1)": {
+    "value": "Введите адрес IPv4, например 127.0.0.1"
+  },
+  "Port must be 1024..65535": {
+    "value": "Порт: от 1024 до 65535"
+  },
+  "Local HTTP+SOCKS proxy only. No system-wide tunnel, no VPN key icon. Point apps at the proxy manually.": {
+    "value": "Только локальный прокси HTTP+SOCKS: без туннеля для всей системы и без значка VPN. Прокси указывается в приложениях вручную."
+  },
+  "System-wide tunnel AND a local proxy port at the same time.": {
+    "value": "Туннель для всей системы и порт локального прокси одновременно."
+  },
+  "System-wide tunnel — all traffic goes through the VPN (default).": {
+    "value": "Туннель для всей системы: весь трафик идёт через VPN (по умолчанию)."
+  },
   "Reachable only from this device.": {
     "value": "Доступен только с этого устройства."
   },

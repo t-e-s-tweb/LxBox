@@ -390,6 +390,15 @@ class SubscriptionEntry extends ChangeNotifier {
   set detourChainMode(DetourChainMode v) =>
       _replaceList(_copy(detourPolicy: detourPolicy.copyWith(chainMode: v)));
 
+  /// Свои адрес и срок Test папки; `null` — общие.
+  void setFolderPing({String? url, int? timeoutMs}) {
+    final l = list;
+    if (l is! FolderServers) return;
+    _replaceList(l.copyWith(clearPing: true).copyWith(
+        pingUrl: url == null || url.isEmpty ? null : url,
+        pingTimeoutMs: timeoutMs));
+  }
+
   /// §636 — TLS-политика записи: у подписки и папки — уровень источника, у
   /// одиночного сервера — узловой. UI после set зовёт `persistSources()`.
   TlsPolicy get tls => _list.tls;

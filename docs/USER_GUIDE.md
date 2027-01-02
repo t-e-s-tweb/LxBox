@@ -3031,7 +3031,8 @@ so the second Start works. Auto-start after a reboot does not bring the VPN
 up; in the app opened afterwards the first Start fails once more, and the
 second works. Version 2.26.1 rebuilds a config written by another version
 before it starts; a start in the background with such a config shows a
-notification instead.
+notification instead. After 2.27.7 a start in the background rebuilds it too;
+the notification is left for the case when that fails.
 
 **After an update, every Start stops with `L×Box was updated. Open the app once to finish the update`, although the app is open.**
 After an update the app rebuilds the config before the first start. With
@@ -3928,6 +3929,19 @@ request the VPN permission.
 The app icon shortcut does the same: a long press on the icon shows
 **Connect** or **Disconnect**, depending on the VPN state.
 Shortcuts work on Android 11 and newer.
+
+Widgets are put on the home screen as with any app: a long press on an empty
+place → **Widgets** → L×Box. There are three:
+
+- **button** — turns the VPN on and off; while it is connecting, a tap cancels
+  the connection;
+- **button with status** — the same and the current server;
+- **servers** — a list with delays. A tap on a server picks it; with the VPN off
+  the pick applies at the next start. A tap on the Direction name shows the next
+  Direction.
+
+On the first start Android asks for the VPN permission right over the home
+screen. The light or dark look follows the phone theme.
 
 While connected, the notification carries **Stop** and **🔄 Restart** buttons.
 With a running Tailscale node that allows Taildrop it also carries **📋 Send**: a

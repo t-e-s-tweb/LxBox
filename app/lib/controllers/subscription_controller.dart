@@ -39,6 +39,7 @@ import '../services/core_reject/core_reject_guard.dart';
 import '../services/automation/event_emitter.dart';
 import '../services/config_dirty_check.dart';
 import '../services/error_humanize.dart';
+import '../services/limited_get.dart' show ResponseTooLargeException;
 import '../services/folder_find_replace.dart';
 import '../services/parse_hints.dart';
 import '../services/usage_stats/usage_events.dart';
@@ -3825,7 +3826,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       entry.certCheckFailed = '$e'.contains('CERTIFICATE_VERIFY_FAILED');
       entry.status = entry.nodeCount > 0
           ? SubStatusUpdateFailed(entry.nodeCount, reason: humanizeError(e))
-          : PrefixedMsg(ErrPrefix.error, RawMsg('$e'));
+          : PrefixedMsg(ErrPrefix.error,
+              e is ResponseTooLargeException ? humanizeError(e) : RawMsg('$e'));
       // Записываем factual fail-статус: nodes/lastUpdated сохраняем
       // (последнее успешное состояние), но lastUpdateAttempt + status=failed
       // обновляем — чтобы AutoUpdater видел fail и считал в `_failCounts`.

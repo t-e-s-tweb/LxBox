@@ -3,14 +3,16 @@
 /// причины. Общий для URL Check и STUN-теста по правилам маршрутизации.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../services/diagnostics/connection_test.dart';
 import '../services/l10n/locale_controller.dart';
 import 'banner_palette.dart';
 
-/// Этапы [trace] столбцом. Раскрытые вручную строки сбрасываются, когда
-/// приходит другой [trace].
+/// Этапы [trace] столбцом. Раскрытое и свёрнутое вручную держится, пока жив
+/// виджет: экран перерисовывается каждую секунду и может собирать [trace]
+/// заново. Новая проверка — новый `key`.
 class ConnectionTestStages extends StatefulWidget {
   const ConnectionTestStages({
     super.key,
@@ -32,13 +34,17 @@ class ConnectionTestStages extends StatefulWidget {
 }
 
 class _ConnectionTestStagesState extends State<ConnectionTestStages> {
-  /// Этапы, которые пользователь переключил против умолчания [_autoOpen].
-  final Set<int> _toggled = {};
+  /// Этапы, которые человек раскрыл (`true`) или свернул (`false`) сам:
+  /// главнее умолчания [_autoOpen].
+  final Map<int, bool> _userOpen = {};
 
   @override
   void didUpdateWidget(ConnectionTestStages old) {
     super.didUpdateWidget(old);
-    if (!identical(old.trace, widget.trace)) _toggled.clear();
+    // Выбранная находка раскрывает свои этапы, даже свёрнутые раньше.
+    if (!setEquals(old.focus, widget.focus)) {
+      widget.focus.forEach(_userOpen.remove);
+    }
   }
 
   @override
@@ -80,8 +86,7 @@ class _ConnectionTestStagesState extends State<ConnectionTestStages> {
     final s = row.stage;
     final cs = Theme.of(context).colorScheme;
     final isRoot = widget.trace.result?.rootCause == s.id && s.id != 0;
-    final auto = _autoOpen(s);
-    final open = auto != _toggled.contains(s.id);
+    final open = _userOpen[s.id] ?? _autoOpen(s);
     final small = Theme.of(context).textTheme.bodySmall;
     final mono = small?.copyWith(fontFamily: 'monospace');
     final muted = small?.copyWith(color: cs.onSurfaceVariant);
@@ -90,11 +95,7 @@ class _ConnectionTestStagesState extends State<ConnectionTestStages> {
     final details =
         open ? _details(context, s, mono, muted) : const <Widget>[];
     return InkWell(
-      onTap: () => setState(
-        () => _toggled.contains(s.id)
-            ? _toggled.remove(s.id)
-            : _toggled.add(s.id),
-      ),
+      onTap: () => setState(() => _userOpen[s.id] = !open),
       child: Container(
         color: isRoot
             ? cs.errorContainer.withValues(alpha: 0.5)

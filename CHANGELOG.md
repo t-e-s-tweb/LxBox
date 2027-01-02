@@ -11,16 +11,23 @@
 ### Added
 
 - **The tag of a Direction can be changed** in its settings, except `vpn-1`. Rules, DNS, detours, chains, groups and
-  the chosen server follow the new tag. The old one stops working in Tasker and in JSON you wrote by hand; the field
+  the chosen server follow the new tag, widgets stay on the Direction. The old one stops working in Tasker and in JSON you wrote by hand; the field
   says how many JSON rules and mixins name it. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`. (RU: тег
   Направления можно сменить в его настройках, кроме `vpn-1`. Правила, DNS, detour, цепочки, группы и выбранный сервер
-  идут за новым тегом. Прежний перестаёт работать в Tasker и в JSON, написанном вручную; под полем видно, сколько
+  идут за новым тегом, виджеты остаются на том же Направлении. Прежний перестаёт работать в Tasker и в JSON, написанном вручную; под полем видно, сколько
   JSON-правил и миксинов его называют. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`.)
 - **Each Direction remembers its own server sort.** The sort chosen on one Direction, with the manual order, no longer
   changes the others. A Direction where nothing has been chosen yet keeps the sort you had before the update. Debug
   API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`. (RU: у каждого Направления своя сортировка серверов.
   Сортировка и ручной порядок, выбранные в одном Направлении, больше не меняют остальные. Где ещё не выбирали,
   остаётся прежняя сортировка. Debug API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`.)
+- **Home screen widgets.** Three of them: a round VPN button, a button with the state and the current server, and a list
+  of servers with delays. A tap turns the VPN on and off, a tap while connecting cancels it. In the list a tap picks a
+  server, a tap on the Direction name shows the next Direction. Light and dark looks follow the phone theme. Based on
+  the pull request by depocoder. (RU: виджеты для домашнего экрана. Их три: круглая кнопка VPN, кнопка с состоянием и
+  текущим сервером, список серверов с задержками. Касание включает и выключает VPN, во время подключения — отменяет
+  его. В списке касание выбирает сервер, а касание имени Направления показывает следующее. Светлый и тёмный вид — по
+  теме телефона. Основа — pull request от depocoder.)
 
 ### Changed
 
@@ -28,6 +35,42 @@
   they are sorted by title. Before, both went by the order of ticking and by the tag. (RU: Направления внутри
   Направления стоят в вашем порядке. При сортировке Default — как на вкладке Directions, при A–Z — по названию. Раньше
   шли в порядке, в котором их отметили, и по тегу.)
+
+### Fixed
+
+- **The VPN starts after an update of the app without opening it** — by automation (`START_VPN`), the tile, at boot,
+  by Always-on. Before, the first such start was refused with “L×Box was updated. Open the app once to finish the
+  update”. The config is now rebuilt in the background, nodes the new core refuses are switched off as on Start. If it
+  cannot be rebuilt, the start is refused as before. The same after the settings were replaced (a workspace, a backup).
+  (RU: VPN запускается после обновления приложения, даже если его не открывали: автоматизацией (`START_VPN`), плиткой,
+  при загрузке телефона, через «Постоянную VPN». Раньше первый такой запуск отклонялся с просьбой один раз открыть
+  приложение. Теперь конфиг пересобирается в фоне, а узлы, которые не принимает новое ядро, выключаются, как при
+  «Старт». Если пересобрать не удалось, запуск отклоняется, как раньше. То же после замены настроек: слота или
+  восстановления копии.)
+- **Address check: a line you opened stays open** until you close it. Lines inside a step closed by themselves in
+  about a second. (RU: Проверка адреса: раскрытая строка остаётся раскрытой, пока её не свернут. Строки внутри
+  этапа сворачивались сами примерно через секунду.)
+- **The cursor in the text of a server no longer jumps to the start** when the server list is updated in the
+  background while you edit. (RU: Курсор в тексте сервера больше не прыгает в начало, когда во время правки список
+  серверов обновляется в фоне.)
+- **A subscription larger than 10 MB says so in the list of sources.** Before, the list showed only “update failed”,
+  the reason was on the Source tab. (RU: Подписка больше 10 МБ: причина видна прямо в списке источников. Раньше там
+  было только «обновление не удалось», а причина — на вкладке «Источник».)
+- **VPN Settings → Mode is fully in the language of the app:** the description of the mode and the messages about a
+  wrong address or port were in English. (RU: Настройки VPN → Режим полностью на языке приложения: описание режима и
+  сообщения о неверном адресе или порте были на английском.)
+- **Debug API: the address and the wait of a folder's Test** (`ping_url`, `ping_timeout_ms`) are shown by `GET /folders`
+  and `GET /subs` and set by `PATCH /subs/{id}`; `null` means the global ones. `POST /folders/{id}/probe` uses them by
+  default, like the Test button. (RU: Debug API: адрес проверки и время ожидания папки (`ping_url`, `ping_timeout_ms`)
+  видны в `GET /folders` и `GET /subs`, меняются через `PATCH /subs/{id}`; `null` — общие. `POST /folders/{id}/probe`
+  по умолчанию берёт их, как кнопка Test.)
+- **A mixin from a launcher backup finds its DNS rule.** The preset for Russia has different names in the two apps, and
+  the name of its server stayed the launcher's inside the target of a mixin, for example
+  `dns.rules[server=russian:yandex_doh]`, so the mixin changed nothing. It is now read as
+  `dns.rules[server=ru-direct:yandex_doh]`. Contract 1.1.310. (RU: миксин из копии лаунчера находит своё DNS-правило.
+  Пресет для России называется в двух приложениях по-разному, и внутри цели миксина имя его сервера оставалось
+  лаунчерским, например `dns.rules[server=russian:yandex_doh]`, поэтому миксин ничего не менял. Теперь оно читается
+  как `dns.rules[server=ru-direct:yandex_doh]`. Контракт 1.1.310.)
 
 ## [2.27.7] — 2027-01-02
 

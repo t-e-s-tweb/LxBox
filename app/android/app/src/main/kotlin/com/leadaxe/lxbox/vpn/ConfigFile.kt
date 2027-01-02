@@ -81,9 +81,18 @@ object ConfigFile {
     /// §768 — фоновый старт отказал из-за конфига другой версии: окно после
     /// пересборки поднимет VPN само ([takeStartAfterRebuild]).
     fun markStartAfterRebuild(ctx: Context) {
-        runCatching { File(ctx.filesDir, START_AFTER_REBUILD_FILE).writeText("1") }
-            .onFailure { Log.w(TAG, "markStartAfterRebuild failed: ${it.message}") }
+        runCatching {
+            File(ctx.filesDir, START_AFTER_REBUILD_FILE).writeText(appVersionCode(ctx).toString())
+        }.onFailure { Log.w(TAG, "markStartAfterRebuild failed: ${it.message}") }
     }
+
+    /// Эта версия приложения уже пробовала пересобрать конфиг без окна и не
+    /// смогла: следующие старты отказывают сразу, пока пометку не заберёт окно.
+    /// Иначе автоматизация запускала бы безнадёжную сборку раз за разом.
+    fun rebuildLeftToWindow(ctx: Context): Boolean = runCatching {
+        File(ctx.filesDir, START_AFTER_REBUILD_FILE).readText().trim() ==
+            appVersionCode(ctx).toString()
+    }.getOrDefault(false)
 
     /// §768 — забрать пометку (файл удаляется): true, если фоновый старт ждал
     /// пересборки.
