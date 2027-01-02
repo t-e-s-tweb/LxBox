@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lxbox/controllers/home_controller.dart';
+import 'package:lxbox/models/direction.dart';
 import 'package:lxbox/models/home_state.dart';
 import 'package:lxbox/services/haptic_service.dart';
 import 'package:lxbox/services/settings_storage.dart';
@@ -46,6 +47,7 @@ void main() {
   late HomeController controller;
 
   setUp(() async {
+    SettingsStorage.resetCacheForTesting();
     tempDir = await Directory.systemTemp.createTemp('node_sort_no_dirty_');
     PathProviderPlatform.instance = _FakePathProvider(tempDir.path);
     HapticService.I.enabled = false;
@@ -107,8 +109,54 @@ void main() {
         reason: 'ручной порядок — UI-состояние, не идёт в конфиг ядра');
 
     // Персист в lxbox_settings.json — восстановление после рестарта.
-    final persisted = await SettingsStorage.getNodeSort();
-    expect(persisted.mode, 'manual');
-    expect(persisted.order, ['c', 'a', 'b']);
+    final persisted = (await SettingsStorage.getDirectionNodeSorts())['vpn-1'];
+    expect(persisted?.mode, 'manual');
+    expect(persisted?.order, ['c', 'a', 'b']);
+  });
+
+  group('своя сортировка Направления (issue 277)', () {
+    test('выбор остаётся у своего Направления, остальные берут общий',
+        () async {
+      await SettingsStorage.setNodeSort('nameAsc', const ['x', 'y']);
+      await controller.reloadNodeSort();
+      controller.setSelectedGroup('vpn-1');
+      expect(controller.state.sortMode, NodeSortMode.nameAsc);
+
+      controller.setSortMode(NodeSortMode.defaultOrder);
+      controller.setSelectedGroup('vpn-2');
+      expect(controller.state.sortMode, NodeSortMode.nameAsc);
+      controller.commitManualReorder(const ['b', 'a']);
+
+      controller.setSelectedGroup('vpn-1');
+      expect(controller.state.sortMode, NodeSortMode.defaultOrder);
+      expect(controller.state.manualOrder, ['x', 'y'],
+          reason: 'своего порядка нет — прежний общий');
+      controller.setSelectedGroup('vpn-2');
+      expect(controller.state.sortMode, NodeSortMode.manual);
+      expect(controller.state.manualOrder, ['b', 'a']);
+
+      // Общая не тронута, после перезапуска всё на месте.
+      await SettingsStorage.settleSavesForTesting();
+      expect((await SettingsStorage.getNodeSort()).mode, 'nameAsc');
+      final next = HomeController();
+      addTearDown(next.dispose);
+      await next.reloadNodeSort();
+      next.setSelectedGroup('vpn-2');
+      expect(next.state.manualOrder, ['b', 'a']);
+      next.setSelectedGroup('vpn-3');
+      expect(next.state.sortMode, NodeSortMode.nameAsc);
+    });
+
+    test('удаление Направления снимает его сортировку', () async {
+      await SettingsStorage.setDirections([
+        Direction(tag: 'vpn-1', label: 'Main'),
+        Direction(tag: 'vpn-2', label: 'Aux'),
+      ]);
+      await SettingsStorage.setDirectionNodeSort('vpn-1', 'nameAsc', null);
+      await SettingsStorage.setDirectionNodeSort('vpn-2', 'manual', ['a']);
+      await SettingsStorage.deleteDirection('vpn-2');
+      expect(
+          (await SettingsStorage.getDirectionNodeSorts()).keys, ['vpn-1']);
+    });
   });
 }

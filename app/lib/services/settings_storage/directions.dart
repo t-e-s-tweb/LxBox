@@ -197,6 +197,7 @@ Future<DirectionHealResult> _deleteDirection(String tag,
   final groups = await _dropLinkGroupDirectionRefs(tag, flush: false);
   // Задача 083 — набор фильтров главной уходит вместе с Направлением.
   _dropHomeFiltersDirection(await _load(), tag);
+  SettingsStorage._dropDirectionNodeSort(await _load(), tag); // issue 277
   await _save();
   SettingsStorage.afterCommit(
       () => SettingsStorage._directionDeleted.add(tag));
@@ -208,6 +209,156 @@ Future<DirectionHealResult> _deleteDirection(String tag,
     dnsServers: dnsServers,
     groups: groups,
   );
+}
+
+Future<Set<String>> _tagsTakenForDirection(String except) async => {
+      for (final d in await _getDirections())
+        if (d.tag != except) d.tag,
+      for (final c in await _getChains()) c.tag,
+      for (final g in await _getLinkGroups()) g.tag,
+      for (final e in await _getSourceEntries())
+        if (e case ContainerEntry(:final list)) ...?list.replace?.names,
+    };
+
+/// Записать Направление [next], открытое под тегом [oldTag], под новым тегом
+/// и переписать все ссылки (NODE_LINK §6): правила, пресеты, `route_final`,
+/// DNS, detour, позиции цепочек, члены групп, состав и «Default» других
+/// Направлений; с ними — настройки пинга, сортировка, фильтры главной и
+/// последнее выбранное Направление. `<old>-auto` идёт следом как `<new>-auto`.
+///
+/// Вся перепись — на копии настроек ([SettingsDraft]): она становится
+/// настройками целиком и ложится на диск одной записью. Сбой посередине
+/// оставляет всё как было.
+///
+/// throws [StateError] — Направления нет, это vpn-1, тег занят или настройки
+/// заняты другой записью.
+Future<DirectionHealResult> _renameDirection(
+    String oldTag, Direction next) async {
+  // Правка уже идёт на копии (API, помощник): отказ отбросит её целиком.
+  if (SettingsStorage.inDraft) return _renameDirectionRefs(oldTag, next);
+  for (var i = 0; i < 20; i++) {
+    final draft = await SettingsDraft.open();
+    final healed = await draft.run(() => _renameDirectionRefs(oldTag, next));
+    if (!draft.baseIsCurrent) {
+      // Настройки сменились, пока шла перепись: начать с них.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      continue;
+    }
+    draft.commit(withBuild: false);
+    await _save();
+    return healed;
+  }
+  throw StateError('direction not renamed: the settings are being written');
+}
+
+Future<DirectionHealResult> _renameDirectionRefs(
+    String oldTag, Direction next) async {
+  final newTag = next.tag.trim();
+  if (oldTag == 'vpn-1') throw StateError('the tag of vpn-1 cannot be changed');
+  final conflict =
+      directionTagConflict(newTag, await _tagsTakenForDirection(oldTag));
+  if (conflict != null) {
+    throw StateError('direction tag "$newTag" rejected: $conflict');
+  }
+  // Остальные поля правки — прежним путём, с лечением ссылок при выключении.
+  final healed = await _updateDirection(next.copyWith(tag: oldTag));
+  final retarget = {
+    oldTag: newTag,
+    '$oldTag$kDirectionAutoSuffix': '$newTag$kDirectionAutoSuffix',
+  };
+  String moved(String t) => retarget[t] ?? t;
+
+  await _setDirections([
+    for (final d in await _getDirections())
+      retargetDirectionNames(
+        d.tag != oldTag
+            ? d
+            : d.copyWith(
+                tag: newTag,
+                // Названия не было, им служил тег.
+                label: d.label == Direction.normalizeLabel(oldTag, d.isDetour)
+                    ? newTag
+                    : null,
+              ),
+        retarget,
+      ),
+  ], flush: false);
+  await _saveSourceEntries([
+    for (final e in await _getSourceEntries())
+      switch (e) {
+        ChainEntry(:final chain) =>
+          ChainEntry(retargetChainHopRefs([chain], retarget).single),
+        GroupEntry(:final group) => GroupEntry(retargetGroupDirectionMembers(
+            retargetGroupRootNodeMembers(group, retarget), retarget)),
+        ContainerEntry(:final list) =>
+          ContainerEntry(retargetDetourRefs(list, retarget).healed ?? list),
+        OpaqueEntry() => e,
+      },
+  ], flush: false);
+  await _retargetOutboundRefs(retarget);
+
+  final data = await _load();
+  void moveKeys(Object? map) {
+    if (map is! Map || !map.keys.any(retarget.containsKey)) return;
+    final next = {for (final e in map.entries) moved('${e.key}'): e.value};
+    map
+      ..clear()
+      ..addAll(next);
+  }
+
+  void moveItems(Object? holder, String key) {
+    if (holder is! Map) return;
+    if (holder[key] case final List l) {
+      holder[key] = [for (final t in l) t is String ? moved(t) : t];
+    }
+  }
+
+  final ping = data['ping_options'];
+  if (ping is Map) moveKeys(ping['groups']);
+  final sorts = data[SettingsStorage.nodeSortDirectionsKey];
+  moveKeys(sorts);
+  if (sorts is Map) {
+    for (final v in sorts.values) {
+      moveItems(v, 'order');
+    }
+  }
+  moveItems(data, 'node_manual_order');
+  final filters = data[SettingsStorage.homeFiltersKey];
+  if (filters is Map) moveKeys(filters['directions']);
+  if (await SettingsStorage.getHomeDirection() == oldTag) {
+    await SettingsStorage.setHomeDirection(newTag);
+  }
+  await _save();
+  SettingsStorage.afterCommit(() =>
+      SettingsStorage._directionRenamed.add((from: oldTag, to: newTag)));
+  return healed;
+}
+
+Future<int> _directionTagJsonMentions(String tag) async {
+  final names = {tag, '$tag$kDirectionAutoSuffix'};
+  bool hit(Object? v) => switch (v) {
+        final String s => names.contains(s),
+        final List l => l.any(hit),
+        final Map m => m.keys.any(hit) || m.values.any(hit),
+        _ => false,
+      };
+  bool inText(String text) => names.any((n) => text.contains(jsonEncode(n)));
+  bool inRule(String json) {
+    try {
+      return hit(jsonDecode(json));
+    } on FormatException {
+      return inText(json); // недописанный JSON
+    }
+  }
+
+  // Путь миксина называет узел по тегу внутри строки: целым словом.
+  final inPath = RegExp('(?<![\\w-])${RegExp.escape(tag)}(-auto)?(?![\\w-])');
+  return [
+    for (final r in await SettingsStorage.getCustomRules())
+      if (r is CustomRuleJson && inRule(r.json)) r,
+    for (final m in await SettingsStorage.getMixins())
+      if (hit(m.value) || inPath.hasMatch(m.target)) m,
+  ].length;
 }
 
 /// §408 — снятие per-direction override'а ping/URLTest (`ping_options.groups`)

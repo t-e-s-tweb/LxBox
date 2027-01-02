@@ -1361,6 +1361,22 @@ class BoxVpnClient {
     );
   }
 
+  /// Теги Направлений сменились (прежний → новый): открытое в виджете
+  /// Направление остаётся тем же. Ответ — последний выбор групп, принятый
+  /// ядром.
+  Future<Map<String, String>> renameDirections(
+      Map<String, String> moves) async {
+    final picks = await _invoke<Map<Object?, Object?>>(
+      _Methods.renameDirections,
+      args: {'from': moves.keys.toList(), 'to': moves.values.toList()},
+      timeout: _Timeouts.settings,
+      onTimeoutValue: null,
+    );
+    return {
+      for (final e in (picks ?? const {}).entries) '${e.key}': '${e.value}',
+    };
+  }
+
   /// Замеры узлов «Направление → узел → мс» (-1 — ошибка) — виджету со
   /// списком серверов. Заменяются целиком.
   Future<void> setNodeDelays(Map<String, Map<String, int>> delays) async {

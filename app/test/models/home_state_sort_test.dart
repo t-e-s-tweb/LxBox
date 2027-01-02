@@ -306,4 +306,39 @@ void main() {
       expect(s.sortedNodes, ['y', 'direct-out', 'x']);
     });
   });
+
+  group('вложенные Направления (issue 276)', () {
+    HomeState st(NodeSortMode mode, {List<String> order = const []}) =>
+        HomeState(
+          configRaw: cfg(['vpn-5', 'n1', 'vpn-2', 'vpn-3']),
+          nodes: const ['vpn-5', 'n1', 'vpn-2', 'vpn-3'],
+          // Порядок ключей — порядок вкладки Directions.
+          groupLabels: const {
+            'vpn-1': 'Main',
+            'vpn-2': 'Zurich',
+            'vpn-5': 'Oslo',
+            'vpn-3': 'Berlin',
+          },
+          selectedGroup: 'vpn-1',
+          sortMode: mode,
+          manualOrder: order,
+        );
+
+    test('Default: как на вкладке Directions, серверы на своих местах', () {
+      expect(st(NodeSortMode.defaultOrder).sortedNodes,
+          ['vpn-2', 'n1', 'vpn-5', 'vpn-3']);
+    });
+
+    test('A–Z: по названию, а не по тегу', () {
+      expect(st(NodeSortMode.nameAsc).sortedNodes,
+          ['vpn-3', 'n1', 'vpn-5', 'vpn-2']);
+    });
+
+    test('Ping без замеров и новые строки Custom — в порядке Default', () {
+      expect(st(NodeSortMode.latencyAsc).sortedNodes,
+          ['vpn-2', 'n1', 'vpn-5', 'vpn-3']);
+      expect(st(NodeSortMode.manual, order: const ['n1']).sortedNodes,
+          ['n1', 'vpn-2', 'vpn-5', 'vpn-3']);
+    });
+  });
 }

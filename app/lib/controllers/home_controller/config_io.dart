@@ -16,6 +16,8 @@ mixin _ConfigIoMixin on ChangeNotifier {
   void _emit(HomeState next);
   void _addDebug(DebugSource source, String message);
 
+  Future<void> reloadNodeSort();
+
   Future<void> _loadSavedConfig() async {
     try {
       final config = await _vpn.getConfig();
@@ -28,14 +30,7 @@ mixin _ConfigIoMixin on ChangeNotifier {
     }
     // §100 — restore last node sort (mode + manual order) из storage.
     try {
-      final saved = await SettingsStorage.getNodeSort();
-      if (saved.mode.isNotEmpty) {
-        final mode = NodeSortMode.values.firstWhere(
-          (m) => m.name == saved.mode,
-          orElse: () => _state.sortMode,
-        );
-        _emit(_state.copyWith(sortMode: mode, manualOrder: saved.order));
-      }
+      await reloadNodeSort();
     } catch (e) {
       _addDebug(DebugSource.app, 'Load sort: $e');
     }

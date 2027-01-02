@@ -10,6 +10,17 @@
 
 ### Added
 
+- **The tag of a Direction can be changed** in its settings, except `vpn-1`. Rules, DNS, detours, chains, groups and
+  the chosen server follow the new tag, widgets stay on the Direction. The old one stops working in Tasker and in JSON you wrote by hand; the field
+  says how many JSON rules and mixins name it. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`. (RU: тег
+  Направления можно сменить в его настройках, кроме `vpn-1`. Правила, DNS, detour, цепочки, группы и выбранный сервер
+  идут за новым тегом, виджеты остаются на том же Направлении. Прежний перестаёт работать в Tasker и в JSON, написанном вручную; под полем видно, сколько
+  JSON-правил и миксинов его называют. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`.)
+- **Each Direction remembers its own server sort.** The sort chosen on one Direction, with the manual order, no longer
+  changes the others. A Direction where nothing has been chosen yet keeps the sort you had before the update. Debug
+  API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`. (RU: у каждого Направления своя сортировка серверов.
+  Сортировка и ручной порядок, выбранные в одном Направлении, больше не меняют остальные. Где ещё не выбирали,
+  остаётся прежняя сортировка. Debug API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`.)
 - **Home screen widgets.** Three of them: a round VPN button, a button with the state and the current server, and a list
   of servers with delays. A tap turns the VPN on and off, a tap while connecting cancels it. In the list a tap picks a
   server, a tap on the Direction name shows the next Direction. Light and dark looks follow the phone theme. Based on
@@ -25,6 +36,13 @@
 - **Automation gets `VPN_ERROR` when the app is closed.** A VPN that did not start or dropped with an error now reports
   the reason without the window, if Lifecycle events are on. (RU: автоматизация получает `VPN_ERROR` и при закрытом
   приложении. Если VPN не запустился или упал с ошибкой, причина приходит и без окна, когда события Lifecycle включены.)
+
+### Changed
+
+- **Directions inside a Direction stand in your order.** With the Default sort they follow the Directions tab, with A–Z
+  they are sorted by title. Before, both went by the order of ticking and by the tag. (RU: Направления внутри
+  Направления стоят в вашем порядке. При сортировке Default — как на вкладке Directions, при A–Z — по названию. Раньше
+  шли в порядке, в котором их отметили, и по тегу.)
 
 ### Fixed
 

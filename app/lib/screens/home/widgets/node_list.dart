@@ -833,7 +833,7 @@ class HomeNodeList extends StatelessWidget {
   /// главной нет routing-стейта, который пишет direction-edit).
   Future<void> _saveRegexToDirection(
       BuildContext context, String pattern, bool invert) async {
-    final tag = state.selectedGroup;
+    final tag = controller.storedDirection(state.selectedGroup);
     if (tag == null) return;
     final directions = await SettingsStorage.getDirections();
     final idx = directions.indexWhere((c) => c.tag == tag);
@@ -932,13 +932,21 @@ class HomeNodeList extends StatelessWidget {
         subController.followReplaceRenames(result.saved!, since: renameMark));
     if (!context.mounted) return;
     if (saved == null) return tellRecordGone(context, direction.displayLabel);
-    final healed = await DirectionMutations.update(saved, subController);
+    final DirectionHealResult healed;
+    try {
+      healed =
+          await DirectionMutations.save(direction.tag, saved, subController);
+    } on StateError {
+      if (context.mounted) tellDirectionTagRefused(context, saved.tag);
+      return;
+    }
     // Задача 811 — сервер по умолчанию сменился: ядро держит члена из
     // `cache.db`, новый `default` ждёт старта или перезагрузки ядра парой.
     // Без ожидания: пересчёт пар при записи конфига ниже ждёт очередь.
-    unawaited(PendingGroupPicks.defaultFilterEdited(direction.tag,
+    unawaited(PendingGroupPicks.defaultFilterEdited(saved.tag,
         direction.defaultFilter, saved.defaultFilter));
     await controller.refreshDirectionLabels();
+    if (saved.tag != direction.tag) await controller.reloadPingOptions();
     if (!context.mounted) return;
     final config = await subController.generateConfig();
     var applied = false;

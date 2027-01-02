@@ -1,6 +1,8 @@
 import 'dart:io' show Platform;
 
+import '../../models/direction.dart' show kDirectionAutoSuffix;
 import '../../vpn/box_vpn_client.dart';
+import '../pending_group_picks.dart';
 import '../settings_storage.dart';
 import '../home_widget_sync.dart';
 import 'event_emitter.dart';
@@ -42,8 +44,12 @@ Future<void> pushDirectionAutoTags() async {
   if (!Platform.isAndroid) return;
   try {
     final directions = await SettingsStorage.getDirections();
-    await BoxVpnClient.I
-        .setDirectionAutoTags([for (final d in directions) d.autoTag]);
+    // До перезапуска ядро знает переименованное Направление под прежним тегом.
+    final former = await PendingGroupPicks.renamedLive();
+    await BoxVpnClient.I.setDirectionAutoTags({
+      for (final d in directions) d.autoTag,
+      for (final t in former.keys) '$t$kDirectionAutoSuffix',
+    }.toList());
     await pushDirectionLabels({for (final d in directions) d.tag: d.displayLabel});
   } catch (_) {}
 }

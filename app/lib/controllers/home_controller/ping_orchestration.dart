@@ -14,6 +14,7 @@ mixin _PingMixin on ChangeNotifier {
   void _emit(HomeState next);
   void _addDebug(DebugSource source, String message);
   Future<void> reloadProxies();
+  String? storedDirection(String? tag);
 
   /// §355 — пересчёт графа detour-зависимостей после свежих замеров.
   /// Реализация — HomeController; ping-пути дёргают после записи delay.
@@ -34,8 +35,9 @@ mixin _PingMixin on ChangeNotifier {
     final pingBusy = Map<String, String>.from(_state.pingBusy)..[nodeTag] = '…';
     _emit(_state.copyWith(pingBusy: pingBusy));
     final group = _state.selectedGroup;
-    final url = pingUrlFor(group);
-    final timeoutMs = pingTimeoutFor(group);
+    final stored = storedDirection(group);
+    final url = pingUrlFor(stored);
+    final timeoutMs = pingTimeoutFor(stored);
     // §349 — Направление снимаем ДО await (как massPingDirection в §325): замер,
     // снятый URL'ом Направления A, не должен уехать в карту Направления B, если юзер
     // переключился за время висящего пинга (до 10с таймаута).
@@ -430,8 +432,9 @@ mixin _PingMixin on ChangeNotifier {
     // resolved url/timeout — снимок на старте сессии, чтобы все ноды
     // получили одинаковый test endpoint (юзер не сменит group в середине).
     final massPingGroup = _state.selectedGroup;
-    final massPingUrl = pingUrlFor(massPingGroup);
-    final massPingTimeout = pingTimeoutFor(massPingGroup);
+    final storedGroup = storedDirection(massPingGroup);
+    final massPingUrl = pingUrlFor(storedGroup);
+    final massPingTimeout = pingTimeoutFor(storedGroup);
     // §325 — Направление-получатель результатов фиксируем тем же снимком: юзер может
     // переключить Направление посреди прогона, и тогда замеры, сделанные URL'ом и
     // таймаутом Направления A, не должны осесть в Направлении B.

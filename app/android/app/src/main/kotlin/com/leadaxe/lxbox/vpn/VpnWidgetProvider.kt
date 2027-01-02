@@ -251,7 +251,7 @@ internal object VpnWidgets {
         }
         val client = CoreSession.client ?: return false
         if (client.selectOutbound(group, member) != null) return false
-        PendingGroupPicks.forget(ctx.filesDir, group)
+        PendingGroupPicks.forget(ctx.filesDir, group, member) { tag -> servers.groups.any { it.tag == tag } }
         ScreenCoreSession.client?.pushGroupsSnapshot()
         return true
     }

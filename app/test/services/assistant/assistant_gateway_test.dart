@@ -36,6 +36,11 @@ void main() {
       ('GET', '/pool', allow),
       ('GET', '/assistant/overview', allow),
       ('GET', '/settings/node_sort', allow),
+      ('GET', '/settings/node_sort/directions', allow),
+      ('GET', '/settings/node_sort/directions/vpn-1', allow),
+      ('PUT', '/settings/node_sort/directions/vpn-1', changes),
+      ('DELETE', '/settings/node_sort/directions/vpn-1', changes),
+      ('DELETE', '/settings/node_sort', deny),
       ('GET', '/settings/ping_options', allow),
       // Диагностика.
       ('POST', '/assistant/check-url', allow),

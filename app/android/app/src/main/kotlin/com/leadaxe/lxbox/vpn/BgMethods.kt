@@ -218,6 +218,12 @@ object BgMethods {
                 if (NativeCache.setDirectionLabels(ctx, tags.zip(labels).toMap())) VpnWidgets.refresh(ctx)
                 true
             }
+            "renameDirections" -> {
+                val moves = a.strings("from").zip(a.strings("to")).toMap()
+                NativeCache.renameDirections(ctx, moves)
+                VpnWidgets.refresh(ctx)
+                NativeCache.lastSelected(ctx)
+            }
             "setNodeDelays" -> {
                 VpnWidgets.setDelays(ctx, a.get<Map<*, *>>("delays") ?: emptyMap<Any, Any>())
                 true

@@ -3933,6 +3933,15 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
 
   int get replaceRenameMark => _replaceRenames.length;
 
+  /// Направление переименовано в хранении: detour источников и открытые
+  /// экраны идут за новым именем.
+  void followDirectionRename(Map<String, String> moves) {
+    _replaceRenames.add(moves);
+    syncDetourRefsRetargeted(moves);
+    _chainsRelinked = true;
+    notifyListeners();
+  }
+
   Direction followReplaceRenames(Direction d, {required int since}) =>
       _replaceRenames.skip(since).fold(d, retargetDirectionNames);
 

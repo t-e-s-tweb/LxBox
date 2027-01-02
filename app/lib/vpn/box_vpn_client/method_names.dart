@@ -158,6 +158,7 @@ class _Methods {
   static const setAutomationEmitLifecycle = 'setAutomationEmitLifecycle';
   static const setDirectionAutoTags = 'setDirectionAutoTags';
   static const setDirectionLabels = 'setDirectionLabels';
+  static const renameDirections = 'renameDirections';
   static const setNodeDelays = 'setNodeDelays';
   // §721 — тумблер Android AppFunctions (зеркало + состояние функций).
   static const setAppFunctionsEnabled = 'setAppFunctionsEnabled';

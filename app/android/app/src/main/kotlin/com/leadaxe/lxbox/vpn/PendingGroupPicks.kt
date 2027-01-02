@@ -40,6 +40,11 @@ internal object PendingGroupPicks {
     /// Группы, чей выбор сделан на виджете ([queue]).
     const val WIDGET_KEY = "widget_groups"
 
+    /// Переименованные Направления, пишет окно: тег в ядре → тег в настройках
+    /// и выбор под новыми тегами для ближайшей сборки (группа → член).
+    const val RENAMED_KEY = "renamed"
+    const val CARRIED_KEY = "carried"
+
     /// Ядро ещё не отвечает на список групп — повторить позже.
     const val NOT_READY = -1
 
@@ -164,12 +169,40 @@ internal object PendingGroupPicks {
         // Как в окне: пары под другой конфиг ждут сборки без члена.
         if (old.configSha != configSha) old.picks.replaceAll { _, _ -> "" }
         old.picks[group] = member
+        val types = WidgetConfig(cfg.readText()).types
         val marked = (if (base.isEmpty()) JSONObject() else JSONObject(base)).apply {
+            // Пара — для конфига на диске, перенос — для сборки под новые теги.
+            carry(this, old.picks, group, member) { it in types }
             val groups = optJSONArray(WIDGET_KEY)
             val tags = (0 until (groups?.length() ?: 0)).mapTo(linkedSetOf()) { groups!!.optString(it) }
             put(WIDGET_KEY, org.json.JSONArray(tags + group))
         }
         write(dir, marked.toString(), Picks(configSha, old.picks))
+    }
+
+    /// Направление переименовано, а [group] и [member] — ещё под прежними
+    /// тегами: выбор записывается и под новыми, иначе сборка вернула бы
+    /// перенесённый раньше. [has] — тег есть среди нынешних групп: новый на
+    /// месте — значит, прежний носит уже другое Направление. `true` — записан.
+    private fun carry(
+        file: JSONObject,
+        picks: MutableMap<String, String>,
+        group: String,
+        member: String,
+        has: (String) -> Boolean,
+    ): Boolean {
+        val renamed = file.optJSONObject(RENAMED_KEY)
+        fun now(tag: String) = renamed?.optString(tag)?.takeIf { it.isNotEmpty() && !has(it) } ?: tag
+        val g = now(group)
+        val m = now(member)
+        val carried = file.optJSONObject(CARRIED_KEY)
+        if (g == group && m == member) {
+            carried?.remove(group)
+            return false
+        }
+        file.put(CARRIED_KEY, (carried ?: JSONObject()).put(g, m))
+        if (g !in picks) picks[g] = ""
+        return true
     }
 
     /// Под блокировкой: снять из файла пары [done] (группа → значение на
@@ -269,9 +302,9 @@ internal object PendingGroupPicks {
         }.getOrDefault(false)
     }
 
-    /// Выбор в группе [group] сделан при запущенном ядре (ассистент): пара
-    /// группы снимается. Сбой молча: пара применится на следующем старте.
-    fun forget(dir: File, group: String) {
+    /// В группе [group] при запущенном ядре выбран [member] (ассистент, виджет):
+    /// пара группы снимается. [has] — группа есть у ядра ([carry]). Сбой молча: пара применится на следующем старте.
+    fun forget(dir: File, group: String, member: String, has: (String) -> Boolean = { false }) {
         val f = File(dir, FILE)
         if (!f.exists()) return
         runCatching {
@@ -279,9 +312,10 @@ internal object PendingGroupPicks {
                 if (!f.exists()) return@locked
                 val text = f.readText()
                 val p = parse(text) ?: return@locked
-                if (!p.picks.containsKey(group)) return@locked
                 val left = LinkedHashMap(p.picks).apply { remove(group) }
-                write(dir, text, Picks(p.configSha, left))
+                val j = JSONObject(text)
+                if (!carry(j, left, group, member, has) && !p.picks.containsKey(group)) return@locked
+                write(dir, j.toString(), Picks(p.configSha, left))
             }
         }
     }

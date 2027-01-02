@@ -104,6 +104,74 @@ class PendingGroupPicksTest {
         assertEquals(mapOf("Work" to "", "Main" to "B"), picks())
     }
 
+    // Конфиг на диске ещё с прежним тегом vpn-5, в настройках он уже work.
+    private val beforeRename = """{"outbounds":[
+        {"type":"selector","tag":"vpn-5","outbounds":["vpn-5-auto","A","B"]},
+        {"type":"urltest","tag":"vpn-5-auto","outbounds":["A","B"]},
+        {"type":"selector","tag":"vpn-1","outbounds":["vpn-5","A"]}]}"""
+
+    private fun writeRenamed(text: String) {
+        File(dir, "singbox_config.json").writeText(text)
+        val j = JSONObject().put("format", 1).put("config_sha256", sha(text)).put("workspace", "Default")
+            .put("picks", JSONObject(mapOf("work" to "")))
+            .put(PendingGroupPicks.RENAMED_KEY, JSONObject(mapOf("vpn-5" to "work", "vpn-5-auto" to "work-auto")))
+            .put(PendingGroupPicks.CARRIED_KEY, JSONObject(mapOf("work" to "A")))
+        File(dir, PendingGroupPicks.FILE).writeText(j.toString())
+    }
+
+    private fun carried(): Map<String, String> {
+        val j = JSONObject(File(dir, PendingGroupPicks.FILE).readText())
+        assertEquals("work", j.getJSONObject(PendingGroupPicks.RENAMED_KEY).getString("vpn-5"))
+        val c = j.getJSONObject(PendingGroupPicks.CARRIED_KEY)
+        return c.keys().asSequence().associateWith { c.getString(it) }
+    }
+
+    @Test
+    fun `widget pick after a rename is kept for the old config and for the next build`() {
+        writeRenamed(beforeRename)
+        assertTrue(PendingGroupPicks.queue(dir, sha(beforeRename), "vpn-5", "B"))
+        assertEquals(mapOf("work" to "", "vpn-5" to "B"), picks())
+        assertEquals(mapOf("work" to "B"), carried())
+        // VPN запустили на прежнем конфиге: выбор отдан, перенос остался.
+        val core = FakeCore(mapOf("vpn-5" to selector("A", "A", "B"), "vpn-1" to selector("A", "vpn-5", "A")))
+        assertEquals(1, PendingGroupPicks.applyIn(dir, core, fresh = true))
+        assertEquals(mapOf("work" to ""), picks())
+        assertEquals(mapOf("work" to "B"), carried())
+    }
+
+    @Test
+    fun `widget pick of auto and of the renamed direction itself is carried under the new tags`() {
+        writeRenamed(beforeRename)
+        assertTrue(PendingGroupPicks.queue(dir, sha(beforeRename), "vpn-5", "vpn-5-auto"))
+        assertTrue(PendingGroupPicks.queue(dir, sha(beforeRename), "vpn-1", "vpn-5"))
+        assertEquals(mapOf("work" to "work-auto", "vpn-1" to "work"), carried())
+        // Передумали: под новыми тегами менять нечего.
+        assertTrue(PendingGroupPicks.queue(dir, sha(beforeRename), "vpn-1", "A"))
+        assertEquals(mapOf("work" to "work-auto"), carried())
+        assertEquals("A", picks()!!["vpn-1"])
+    }
+
+    @Test
+    fun `pick in the running core after a rename replaces the carried one`() {
+        writeRenamed(beforeRename)
+        PendingGroupPicks.forget(dir, "vpn-5", "B") { it in setOf("vpn-5", "vpn-1") }
+        assertEquals(mapOf("work" to "B"), carried())
+        assertEquals(mapOf("work" to ""), picks())
+    }
+
+    @Test
+    fun `after the rebuild the pick goes by the new tag, a new direction with the old tag is not mixed up`() {
+        val rebuilt = """{"outbounds":[
+            {"type":"selector","tag":"work","outbounds":["A","B"]},
+            {"type":"selector","tag":"vpn-5","outbounds":["A","B"]}]}"""
+        writeRenamed(rebuilt)
+        assertTrue(PendingGroupPicks.queue(dir, sha(rebuilt), "vpn-5", "B"))
+        assertEquals(mapOf("work" to "A"), carried())
+        assertTrue(PendingGroupPicks.queue(dir, sha(rebuilt), "work", "B"))
+        assertEquals(emptyMap<String, String>(), carried())
+        assertEquals(mapOf("work" to "B", "vpn-5" to "B"), picks())
+    }
+
     @Test
     fun `decision table`() {
         val g = selector("G1", "G1", "G2")
@@ -205,9 +273,9 @@ class PendingGroupPicksTest {
     @Test
     fun `assistant pick forgets the group`() {
         writePicks(mapOf("GSel" to "G2", "vpn-1" to "x"))
-        PendingGroupPicks.forget(dir, "GSel")
+        PendingGroupPicks.forget(dir, "GSel", "any")
         assertEquals(mapOf("vpn-1" to "x"), picks())
-        PendingGroupPicks.forget(dir, "vpn-1")
+        PendingGroupPicks.forget(dir, "vpn-1", "any")
         assertFalse(File(dir, PendingGroupPicks.FILE).exists())
     }
 
@@ -248,7 +316,7 @@ class PendingGroupPicksTest {
         val core = FakeCore(
             mapOf("GSel" to selector("G1", "G1", "G2")),
             onSelect = {
-                val t = Thread { PendingGroupPicks.forget(dir, "Nope"); forgotten = true }
+                val t = Thread { PendingGroupPicks.forget(dir, "Nope", "any"); forgotten = true }
                 t.start()
                 t.join(2000)
             },
@@ -277,7 +345,7 @@ class PendingGroupPicksTest {
         val core = FakeCore(mapOf("GSel" to selector("G1", "G1", "G2")))
         assertEquals(0, PendingGroupPicks.applyIn(dir, core, fresh = true))
         assertEquals(0, PendingGroupPicks.applyIn(dir, core, fresh = false))
-        PendingGroupPicks.forget(dir, "GSel")
+        PendingGroupPicks.forget(dir, "GSel", "any")
         assertTrue(core.selects.isEmpty())
         assertEquals(before, File(dir, PendingGroupPicks.FILE).readText())
     }
@@ -292,7 +360,7 @@ class PendingGroupPicksTest {
         assertEquals("Default", JSONObject(File(dir, PendingGroupPicks.FILE).readText()).getString("workspace"))
 
         writePicks(mapOf("GSel" to "G2"), replaced = true)
-        PendingGroupPicks.forget(dir, "GSel")
+        PendingGroupPicks.forget(dir, "GSel", "any")
         assertEquals(emptyMap<String, String>(), picks())
         assertEquals(true, replacedMark())
     }

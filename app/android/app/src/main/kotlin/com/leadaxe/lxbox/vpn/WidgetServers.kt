@@ -72,15 +72,20 @@ internal class WidgetServers(
     val outdated: Boolean = false,
     /// Список от работающего ядра.
     val live: Boolean = false,
+    /// Переименованные Направления: прежний тег → нынешний.
+    private val renamed: Map<String, String> = emptyMap(),
 ) {
     val main: WidgetGroup? get() = groups.find { it.tag == primary } ?: groups.firstOrNull()
 
-    fun group(tag: String?): WidgetGroup? = groups.find { it.tag == tag } ?: main
+    /// [tag] — нынешний тег; в списке Направление может быть ещё под прежним.
+    fun group(tag: String?): WidgetGroup? =
+        groups.find { it.tag == tag } ?: groups.find { tag != null && renamed[it.tag] == tag } ?: main
 
-    /// Следующее Направление после показанного по [tag].
+    /// Следующее Направление после показанного по [tag]; ответ — нынешний тег.
     fun next(tag: String?): String? {
         val i = groups.indexOf(group(tag) ?: return null)
-        return groups[(i + 1) % groups.size].tag
+        val next = groups[(i + 1) % groups.size].tag
+        return renamed[next]?.takeIf { now -> groups.none { it.tag == now } } ?: next
     }
 
     fun contains(group: String, member: String): Boolean =
@@ -94,6 +99,7 @@ internal class WidgetServers(
             pending: PendingGroupPicks.Picks?,
             last: Map<String, String>,
             labels: Map<String, String>,
+            renamed: Map<String, String> = emptyMap(),
         ): WidgetServers {
             val picks = pending?.takeIf { it.configSha == config.sha }?.picks.orEmpty()
             return build(config, labels, config.selectors.map { s ->
@@ -103,7 +109,7 @@ internal class WidgetServers(
                     ?: last[s.tag]?.takeIf { pick != "" && it in s.members }
                     ?: s.default ?: s.members.first()
                 Live(s.tag, s.members, selected)
-            }, emptyMap()) { _, _ -> null }
+            }, emptyMap(), renamed) { _, _ -> null }
         }
 
         /// Ядро работает: [groups] — его группы, [fullGroup] — группа целиком
@@ -114,6 +120,7 @@ internal class WidgetServers(
             groups: List<Map<String, Any>>,
             labels: Map<String, String>,
             delays: Map<String, Map<String, Int>>,
+            renamed: Map<String, String> = emptyMap(),
             fullGroup: (String) -> Map<String, Any>?,
         ): WidgetServers {
             val core = HashMap<String, Int>()
@@ -133,7 +140,7 @@ internal class WidgetServers(
                 }
                 if (members.isEmpty()) null else Live(tag, members, summary["selected"] as? String)
             }
-            return build(config, labels, live, selected, fromCore = true) { group, node ->
+            return build(config, labels, live, selected, renamed, fromCore = true) { group, node ->
                 // Как в окне: свой замер, потом другого Направления, потом ядра.
                 delays[group]?.get(node)
                     ?: delays.values.firstNotNullOfOrNull { it[node] }
@@ -145,12 +152,14 @@ internal class WidgetServers(
 
         private fun build(
             config: WidgetConfig,
-            labels: Map<String, String>,
+            names: Map<String, String>,
             live: List<Live>,
             autoNow: Map<String, String>,
+            renamed: Map<String, String>,
             fromCore: Boolean = false,
             delay: (group: String, node: String) -> Int?,
         ): WidgetServers {
+            val labels = withFormer(names, renamed)
             val groups = directions(live, labels).map { g ->
                 fun node(tag: String): WidgetNode {
                     val kind = when {
@@ -168,7 +177,20 @@ internal class WidgetServers(
                     ?.let { autoNow[it.tag] }?.takeIf { it.isNotEmpty() }
                 WidgetGroup(g.tag, title(g.tag, labels), nodes, selected?.tag, through?.let(::node) ?: selected)
             }
-            return WidgetServers(groups, config.final, config.sha, live = fromCore)
+            return WidgetServers(groups, config.final, config.sha, live = fromCore, renamed = renamed)
+        }
+
+        /// Прежний тег — под именем и на месте своего Направления: конфиг или
+        /// ядро ещё знают его так. Имени не было, им служил тег — тег и виден.
+        fun withFormer(labels: Map<String, String>, renamed: Map<String, String>): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for ((tag, label) in labels) {
+                out[tag] = label
+                for ((from, now) in renamed) {
+                    if (now == tag && from !in labels) out[from] = if (label == tag) from else label
+                }
+            }
+            return out
         }
 
         /// Направления по порядку главного экрана. Ручные группы виджет не
@@ -209,13 +231,14 @@ internal class WidgetServers(
         fun load(ctx: Context, status: VpnStatus, delays: Map<String, Map<String, Int>>): WidgetServers {
             val config = config()
             val labels = NativeCache.directionLabels(ctx)
+            val renamed = NativeCache.renamedDirections(ctx)
             val client = if (status == VpnStatus.Started) CoreSession.client else null
             val core = client?.groups()
-            if (core != null) return fromCore(config, core, labels, delays) { client.group(it) }
+            if (core != null) return fromCore(config, core, labels, delays, renamed) { client.group(it) }
             if (PendingGroupPicks.configPredatesSettings(ctx.filesDir)) {
                 return WidgetServers(emptyList(), outdated = true)
             }
-            return saved(config, PendingGroupPicks.parse(PendingGroupPicks.read(ctx.filesDir)), NativeCache.lastSelected(ctx), labels)
+            return saved(config, PendingGroupPicks.parse(PendingGroupPicks.read(ctx.filesDir)), NativeCache.lastSelected(ctx), labels, renamed)
         }
     }
 }

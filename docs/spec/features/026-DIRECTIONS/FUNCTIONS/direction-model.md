@@ -13,8 +13,8 @@ custom tag — that rules, Default traffic, DNS servers and detour fields point 
 
 ## What it does
 
-Holds the list of Directions and everything that refers to them. Each Direction has an
-immutable **tag** (the system id), a **title** (a client-only name), an on/off switch and a
+Holds the list of Directions and everything that refers to them. Each Direction has a
+**tag** (the system id), a **title** (a client-only name), an on/off switch and a
 description of its members: which nodes it takes and which service options it offers.
 Three tags are built in and cannot be taken by a Direction: `direct-out` (leave the phone
 directly) and `block` (drop the traffic) are template outbounds offered inside a Direction
@@ -35,7 +35,7 @@ the selection lists — [012-LIVE_STATE · P19](../../012-LIVE_STATE/FEATURE.md#
 
 | Field | Values | Default | Where it goes |
 |---|---|---|---|
-| Tag | `vpn-N` (the first free one) or custom; "System id, cannot be changed later" | `vpn-N` | the `selector` tag; the reference in rules, DNS, detour |
+| Tag | `vpn-N` (the first free one) or custom; changed in the editor, except `vpn-1` | `vpn-N` | the `selector` tag; the reference in rules, DNS, detour |
 | Title | any text; "optional — defaults to the tag" | "VPN ⓝ" for `vpn-N` (1–10; "VPN 11" above), otherwise the tag | client only; carries the `⚙ ` marker of a detour Direction |
 | On/off | switch in the row; `vpn-1` locked on | `vpn-1` on, `vpn-2` off | a disabled Direction is not emitted |
 | Include direct-out / Include block | checkboxes | off | options `direct-out` / `block` |
@@ -67,12 +67,30 @@ counters; the tag conflict reason in the dialog.
 
 ## Rules and invariants
 
-- **Identity is the tag.** Only the title is edited; references (rules, `route.final`,
+- **Identity is the tag.** References (rules, `route.final`,
   DNS servers, detour fields, `include`, chain positions, ping overrides) name the tag or
-  `<tag>-auto` and therefore survive renames. A node is not referenced by the Direction:
+  `<tag>-auto` and therefore survive a change of the title. A node is not referenced by the Direction:
   membership is a regex over final node tags, so node addresses `{folder_id?, tag}`
   ([017-BACKUP_AND_STORAGE · P17](../../017-BACKUP_AND_STORAGE/FEATURE.md#promises)) play
   no part here.
+- **Renaming the tag.** The Tag field of the editor, or `PATCH /directions/{tag}` with another
+  `tag`. Everything that names the tag or `<tag>-auto` follows in one write, or nothing is
+  changed: rules, preset overrides, Default traffic, DNS servers, detours, chain positions, link
+  group members, "Other directions" and a literal Default of other Directions, the ping
+  override, the sort, the main screen filters and the Direction last chosen there. The title
+  changes only if it was the tag itself. `vpn-1` cannot be renamed; the reasons for refusing a
+  tag are those of creation, and names of chains, link groups and source groups are taken too.
+  - **Not rewritten:** JSON rules, mixins and automation outside the app (Tasker, scripts). The
+    line under the field says so and gives the number of JSON rules and mixins that name the tag.
+  - **The chosen server** is kept: the core remembers it by tag, so the app hands it over after
+    the next start, including a choice made before the restart. Groups where the Direction itself
+    was chosen keep it too. With the VPN off it is the last choice the core accepted, also with
+    the window closed. Home screen widgets stay on the Direction; a pick made there is kept too.
+  - **Until the VPN restarts** the core knows the old tag; the main screen shows it under the
+    current title. The VPN is not restarted by the rename: the usual banner asks for it.
+  - **Backups and the launcher** match Directions by tag. Merging a copy made before the rename
+    adds the old Direction as a second one; nothing is lost. Replacing brings back the old tag
+    with its references.
 - **Shown by title, tag beside it.** Wherever a Direction is shown to the user, the
   primary text is its title (with the ⚙ prefix of a detour Direction); the tag stays as a
   secondary line or in brackets, so it can be matched against Debug API and rules: the
@@ -153,3 +171,4 @@ counters; the tag conflict reason in the dialog.
 | 13 | [441](../../../tasks/441-template-preset-vars-in-record.md) | Released v2.24.0 | Healing the target in preset and DNS server variables → `vpn-1` |
 | 14 | [604](../../../tasks/604-dns-build-health-directions-bugs.md) | Done | The row's node count honours "Exclude matching" |
 | 15 | [676](../../../tasks/676-route-final-on-rules-tab.md) | Done | The Default traffic tile moved from Directions to the bottom of Rules |
+| 16 | issue 276 (2027-01-02) | Done | The tag of a Direction can be changed; references and the chosen server follow |

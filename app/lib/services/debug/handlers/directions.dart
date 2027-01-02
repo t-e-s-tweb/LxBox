@@ -29,11 +29,12 @@ import '_shared.dart';
 /// - `GET    /directions`            → list (Direction.toJson, snake_case)
 /// - `POST   /directions`            → create (body: `{"label":"...",
 ///                                    "tag":"..."}` + опционально любые
-///                                    PATCH-поля; `tag` только при создании)
+///                                    PATCH-поля)
 /// - `POST   /directions/reorder`    → reorder (body: `{"order":[tag,...]}`;
 ///                                    ссылка include «вниз» → 409, §673)
 /// - `GET    /directions/{tag}`      → single
-/// - `PATCH  /directions/{tag}`      → partial update
+/// - `PATCH  /directions/{tag}`      → partial update; другой `tag` в body —
+///                                    переименование со всеми ссылками
 /// - `DELETE /directions/{tag}`      → remove (`?target=` — цель замены для
 ///                                    правил, route_final и DNS; по
 ///                                    умолчанию vpn-1)
@@ -123,8 +124,7 @@ Future<DebugResponse> _create(DebugRequest req, DebugContext ctx) async {
         tag ?? '(new)', include, ctx);
   }
   // 031F — всё тело проверяется до создания: отказ не оставляет Направления.
-  _applyPatch(Direction(tag: tag ?? '', label: label ?? ''), body,
-      tagConsumed: true);
+  _applyPatch(Direction(tag: tag ?? '', label: label ?? ''), body);
   final Direction created;
   try {
     created = await DirectionMutations.add(label: label, tag: tag);
@@ -148,7 +148,7 @@ Future<DebugResponse> _create(DebugRequest req, DebugContext ctx) async {
     dnsServers: 0,
     groups: const <String>[],
   );
-  final patched = _applyPatch(ch, body, tagConsumed: true);
+  final patched = _applyPatch(ch, body);
   if (patched != null) {
     ch = patched;
     healed = await DirectionMutations.update(ch, ctx.registry.sub);
@@ -177,20 +177,23 @@ Future<DebugResponse> _update(String tag, DebugRequest req, DebugContext ctx) as
   final directions = await SettingsStorage.getDirections();
   final ch = directions.where((c) => c.tag == tag).firstOrNull;
   if (ch == null) throw NotFound('direction: $tag');
-  final shown = [ch.toJson()];
   final body = strictBody(
     req,
     _directionFields,
     ignored: const {
       'healed',
+      'renamed',
       ...kRebuildReplyFields,
       ...kDirectionFacts,
       ...kDirectionMatch,
     },
   );
-  if (isShown(shown, 'tag', body['tag'])) body.remove('tag');
+  // Новый тег — переименование: ссылки идут за ним.
+  final newTag = (fieldString(body, 'tag') ?? tag).trim();
+  final renaming = newTag != tag;
+  body.remove('tag');
 
-  final next = _applyPatch(ch, body) ?? ch;
+  var next = _applyPatch(ch, body) ?? ch;
   // §673 — правка include, нарушающая правило «только выше», отвергается,
   // а не лечится. Проверяется только переданный include: старые ссылки
   // вниз (бэкап) PATCH других полей не блокируют — их снимает сборка.
@@ -198,15 +201,35 @@ Future<DebugResponse> _update(String tag, DebugRequest req, DebugContext ctx) as
   if (include != null) {
     _requireIncludeAbove(directions, tag, include, ctx);
   }
-  final healed = await DirectionMutations.update(next, ctx.registry.sub);
+  final int mentions;
+  final DirectionHealResult healed;
+  if (renaming) {
+    mentions = await SettingsStorage.directionTagJsonMentions(tag);
+    try {
+      healed = await DirectionMutations.save(
+          tag, next.copyWith(tag: newTag), ctx.registry.sub);
+    } on StateError catch (e) {
+      // vpn-1, занятый или служебный тег.
+      throw Conflict(e.message);
+    }
+    next = (await SettingsStorage.getDirections())
+        .firstWhere((d) => d.tag == newTag);
+  } else {
+    mentions = 0;
+    healed = await DirectionMutations.update(next, ctx.registry.sub);
+  }
   // Задача 811 — сервер по умолчанию сменился: тот же путь, что у экрана.
-  await PendingGroupPicks.defaultFilterEdited(
-      tag, ch.defaultFilter, next.defaultFilter);
+  if (body.containsKey('default_filter')) {
+    await PendingGroupPicks.defaultFilterEdited(
+        next.tag, ch.defaultFilter, next.defaultFilter);
+  }
   final extras = await maybeRebuild(req, ctx);
   // §238-паттерн «снапшот в ответе»: healed-счётчики — API-аналог
   // UI-SnackBar'а о вылеченных ссылках (§202/§248), heal молчаливым не бывает.
   return JsonResponse({
     ...next.toJson(),
+    // JSON, написанный руками, за тегом не идёт: сколько мест править.
+    if (renaming) 'renamed': {'from': tag, 'json_mentions': mentions},
     'healed': {
       'rules': healed.rules,
       'detours': healed.detours,
@@ -352,15 +375,7 @@ const _balancerFields = {'pool', 'pool_tolerance', 'sticky_hash'};
 /// Применяет PATCH-поля body к [ch]. Возвращает новый Direction или null,
 /// если ни одно изменяемое поле не передано. Бросает [BadRequest] /
 /// [Conflict] на невалидные значения и нарушение инвариантов.
-Direction? _applyPatch(Direction ch, Map<String, dynamic> body,
-    {bool tagConsumed = false}) {
-  // §393 A3 — POST принимает `tag` (пожелание для СОЗДАНИЯ, уже применён
-  // выше); PATCH — нет: после создания тег immutable, на него ссылаются
-  // правила/detour'ы.
-  if (!tagConsumed && body.containsKey('tag')) {
-    throw const BadRequest('field "tag" is immutable (system id, edit "label" instead)');
-  }
-
+Direction? _applyPatch(Direction ch, Map<String, dynamic> body) {
   final enabled = fieldBool(body, 'enabled');
   if (enabled == false && ch.isRequired) {
     throw Conflict('direction ${ch.tag} is always enabled and cannot be disabled');

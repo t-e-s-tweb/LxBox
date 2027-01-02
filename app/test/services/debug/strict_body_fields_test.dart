@@ -205,6 +205,7 @@ void main() {
     (rulesHandler, 'POST', '/rules/move', {'id': 'x', 'after': null}),
     (settingsHandler, 'PUT', '/settings/route_final', {'outbound': 'vpn-1'}),
     (settingsHandler, 'PUT', '/settings/node_sort', {'mode': 'manual', 'order': ['a']}),
+    (settingsHandler, 'PUT', '/settings/node_sort/directions/vpn-1', {'mode': 'manual', 'order': ['a']}),
     (settingsHandler, 'PUT', '/settings/vpn_mode', {'proxy_port': 2080}),
     (settingsHandler, 'PUT', '/settings/vars/dns_strategy', {'value': 'ipv4_only'}),
     (settingsHandler, 'PUT', '/settings/dns_options/servers', {'servers': <Object>[]}),
@@ -508,8 +509,6 @@ void main() {
     await refused(subsHandler, 'PATCH', '/subs/$serverId', {'kind': 'FolderServers'}, 'kind');
     await refused(foldersHandler, 'PATCH', '/folders/$folderId/members/1',
         {'index': 0, 'enabled': false}, 'index');
-    await refused(directionsHandler, 'PATCH', '/directions/vpn-2',
-        {'tag': 'vpn-7', 'label': 'X'}, 'immutable');
     await refused(chainsHandler, 'PATCH', '/chains/chain-1',
         {'folder_id': 'zz'}, 'zz');
   });

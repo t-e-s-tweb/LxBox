@@ -55,6 +55,11 @@ rows), `WidgetConnectActivity` (turning on), `WidgetDeathWatch`.
 - **Direction names and order** come from the window (`setDirectionLabels`) and
   are stored. Manual groups are not offered: their choice lives in the settings
   of the window.
+- **A tag change of a Direction** keeps the widget on it. The window tells the
+  service the new tag (`renameDirections`): the Direction open in the list is
+  stored under the new tag and is found under the old one while the config or
+  the core still use it, with the current title. A pick made in between is
+  written twice: a pair for the config on disk and `carried` for the next build.
 - **Workspace switched, the config not rebuilt yet**: the old list would belong
   to other settings, so the widget asks to open L×Box.
 - **No servers**: the text opens L×Box.

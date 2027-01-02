@@ -93,8 +93,8 @@ and traffic — [012-LIVE_STATE](../012-LIVE_STATE/FEATURE.md).
   Directions. Reset on application restart — `no witness`.
 - **P9. The manual order lives across modes and restarts.** Leaving "Custom"
   does not erase the order; new nodes go to the end, vanished ones drop out;
-  the mode and the order are restored after a restart and do not mark the
-  config as changed. **Witness:** units "new node → end", "deleted node
+  the mode and the order belong to the Direction, are restored after a
+  restart and do not mark the config as changed. **Witness:** units "new node → end", "deleted node
   filtered out" (`test/models/home_state_sort_test.dart`); "setSortMode/
   cycleSortMode/commitManualReorder do NOT raise configChangedNeedRestart" —
   **покрыто 2026-09-30:** `test/controllers/node_sort_no_dirty_test.dart`;
@@ -178,7 +178,7 @@ group member selection), ping measurements, user gestures.
 **Outputs:** node selection in the core; the saved member selection of a
 source group; changes of folders and folds in sources (→ config rebuild);
 mass ping order = the visible list order; the saved sort mode and manual
-order.
+order of each Direction.
 
 ## Data flow
 

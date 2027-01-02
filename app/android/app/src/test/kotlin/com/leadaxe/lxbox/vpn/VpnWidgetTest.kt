@@ -92,6 +92,44 @@ class VpnWidgetTest {
         assertEquals("vpn-1-auto", selected(saved(mapOf("vpn-1" to ""), mapOf("vpn-1" to "A"))))
     }
 
+    @Test
+    fun `renamed direction stays on the widget before and after the rebuild`() {
+        val renamed = mapOf("vpn-2" to "work", "vpn-2-auto" to "work-auto")
+        val names = linkedMapOf("work" to "Work", "vpn-1" to "VPN ①")
+        // Конфиг ещё прежний, виджет уже помнит новый тег.
+        val before = WidgetServers.saved(config, null, mapOf("vpn-2" to "C"), names, renamed)
+        assertEquals(listOf("vpn-2", "vpn-1"), before.groups.map { it.tag })
+        val g = before.group("work")!!
+        assertEquals(listOf("vpn-2", "Work", "C"), listOf(g.tag, g.title, g.selected))
+        // Касание имени запоминает нынешний тег.
+        assertEquals("work", before.next("vpn-1"))
+        assertEquals("vpn-1", before.next("work"))
+
+        // То же от ядра, которое ещё не перезапускали.
+        val core = listOf("vpn-1", "vpn-2").map {
+            mapOf("tag" to it, "selectable" to true, "selected" to "C", "items" to listOf(item("C")), "itemsTotal" to 1)
+        }
+        val live = WidgetServers.fromCore(config, core, names, emptyMap(), renamed) { null }
+        assertEquals("Work", live.group("work")!!.title)
+
+        // Собран новый конфиг: выбор ждёт парой под новым тегом.
+        val rebuilt = WidgetConfig(
+            """{"route":{"final":"vpn-1"},"outbounds":[
+              {"type":"selector","tag":"work","outbounds":["work-auto","C"],"default":"work-auto"},
+              {"type":"selector","tag":"vpn-1","outbounds":["A"]}]}""",
+        )
+        val pending = PendingGroupPicks.Picks(rebuilt.sha, linkedMapOf("work" to "C"))
+        val after = WidgetServers.saved(rebuilt, pending, mapOf("vpn-2" to "C"), names, renamed)
+        assertEquals(listOf("work", "C"), after.group("work")!!.let { listOf(it.tag, it.selected) })
+    }
+
+    @Test
+    fun `renames are joined, the returned tag is forgotten`() {
+        val one = NativeCache.composeRenames(emptyMap(), mapOf("vpn-2" to "a"))
+        assertEquals(mapOf("vpn-2" to "b", "a" to "b"), NativeCache.composeRenames(one, mapOf("a" to "b")))
+        assertEquals(mapOf("a" to "vpn-2"), NativeCache.composeRenames(one, mapOf("a" to "vpn-2")))
+    }
+
     private fun item(tag: String, ms: Int = 0, time: Long = 0L) =
         mapOf("tag" to tag, "urlTestDelay" to ms, "urlTestTime" to time)
 

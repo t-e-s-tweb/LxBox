@@ -1029,7 +1029,14 @@ curl -X PATCH -H "$HDR" -H "Content-Type: application/json" \
 - `auto` в PATCH — **merge**, не replace: `{"auto":{"url":...}}` меняет только
   `url`, остальные urltest-опции (и вложенный `balancer{}`) сохраняются.
   Полный reset — прислать все поля явно. `"auto": null` — снять галку.
-- `tag` immutable (системный id) → передан в PATCH → 400. Юзер-имя — `label`.
+- Другой `tag` в PATCH — переименование: за новым тегом идут правила, пресеты,
+  `route_final`, DNS, detour, цепочки, группы, `include` и «Default» других
+  Направлений, настройки пинга, сортировка и выбранный сервер; всё одной
+  записью. JSON, написанный руками (JSON-правила, миксины), и автоматизация
+  снаружи не переписываются; ответ несёт
+  `"renamed":{"from":"vpn-3","json_mentions":N}`. Занятый или служебный тег и
+  переименование `vpn-1` → 409 `conflict`, ничего не записано. Ядро знает новый
+  тег после пересборки и перезапуска VPN. Юзер-имя — `label`.
 - `include` — теги **других** Направлений, предлагаемых опциями внутри
   этого (и группы свёрток источников). Законны только Направления **выше** по
   списку — UX-правило, порядок исключает циклы. `include` в
@@ -1052,7 +1059,7 @@ curl -X PATCH -H "$HDR" -H "Content-Type: application/json" \
   `detour:false` срезает; присланный `label` нормализуется так же (маркер у
   не-detour Направления молча срезается). Ответ мутации несёт УЖЕ
   нормализованный `label` — он может отличаться от присланного; скрипты,
-  матчащие Направления, должны ключеваться по `tag` (он для этого и immutable).
+  матчащие Направления, должны ключеваться по `tag`.
 - Ответы мутаций (POST/PATCH/DELETE) содержат `"healed": {"rules": N,
   "detours": M, "includes": K, "chain_positions": C, "dns_servers": D}` —
   счётчики вылеченных ссылок (API-аналог
@@ -1729,6 +1736,10 @@ Scoped writes на `SettingsStorage`. Generic `PUT /state/storage?key=X` **на�
 | `/settings/route_final` | PUT | `{"outbound":"<tag>"}` (пустая строка = дефолт) |
 | `/settings/node_sort` | GET | →`{"ok":true,"mode":"<str>","order":["tag",...]}` — режим сортировки списка нод + ручной порядок. |
 | `/settings/node_sort` | PUT | `{"mode": "<str>", "order"?: ["tag",...]}`. `mode` = `""` (не выбран)/`defaultOrder`/`latencyAsc`/`nameAsc`/`manual`, другое → 400 с перечнем, ничего не записано; `order` опц. (для manual). UI-only (не config-significant). → `{ok, action:"settings-node-sort", mode, order_count}`. |
+| `/settings/node_sort/directions` | GET | →`{"ok":true,"directions":{"<tag>":{"mode","order"?}}}` — Направления со своей сортировкой. Остальные берут общую (`/settings/node_sort`). |
+| `/settings/node_sort/directions/{tag}` | GET | →`{"mode","order"?}` или **404**, если своей сортировки нет. |
+| `/settings/node_sort/directions/{tag}` | PUT | `{"mode": "defaultOrder"\|"latencyAsc"\|"nameAsc"\|"manual", "order"?: ["tag",...]}`. Другой `mode` → 400. Без `order` ручной порядок прежний, `[]` снимает свой. Экран меняется сразу. |
+| `/settings/node_sort/directions/{tag}` | DELETE | вернуть Направление к общей сортировке. |
 | `/settings/enabled_groups` | GET | →`{"ok":true,"groups":["tag",...]}` — членство preset-групп в selector'е. **Legacy** — см. PUT-примечание. |
 | `/settings/enabled_groups` | PUT | 409: сборка берёт состав из Направлений, список старой формы до конфига не доходит. Включить и выключить — `PATCH /directions/{tag}` `{"enabled": …}` |
 | `/settings/vpn_mode` | GET | →`{"ok":true,"vpn_mode":{...}}` — текущий `VpnModeConfig`. |

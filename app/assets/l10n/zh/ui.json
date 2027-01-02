@@ -6097,8 +6097,17 @@
   "System default": {
     "value": "跟随系统"
   },
-  "System id, cannot be changed later": {
-    "value": "系统 id，之后无法修改"
+  "If you change the tag, the old one stops working in automation and in JSON you wrote by hand.": {
+    "value": "更改标签后，旧标签在自动化和手写的 JSON 中将不再有效。"
+  },
+  "JSON rules and mixins with this tag: %s. Change them too, or the VPN may not start.": {
+    "value": "使用此标签的 JSON 规则和混入：%s。请一并修改，否则 VPN 可能无法启动。"
+  },
+  "This tag is already in use": {
+    "value": "此标签已被使用"
+  },
+  "Not saved: the tag \"%s\" is already in use": {
+    "value": "未保存：标签“%s”已被使用"
   },
   "System setup": {
     "value": "系统设置"

@@ -19,8 +19,10 @@ String listedValuesText(Iterable<String> values) =>
 bool isNodeSortMode(String mode) => nodeSortModes.contains(mode);
 
 /// Режимы списка узлов, как их пишет приложение.
-final List<String> nodeSortModes = [
-  '',
+final List<String> nodeSortModes = ['', ...nodeSortModeNames];
+
+/// То же без `''`: своя сортировка Направления всегда с режимом.
+final List<String> nodeSortModeNames = [
   for (final m in NodeSortMode.values) m.name,
 ];
 
@@ -126,6 +128,25 @@ List<String> refuseForeignValues(
     refused.add('node_sort_mode');
     final have = current['node_sort_mode'];
     have == null ? doc.remove('node_sort_mode') : doc['node_sort_mode'] = have;
+  }
+
+  // Issue 277 — то же у своей сортировки Направления, по записям.
+  const sortsKey = SettingsStorage.nodeSortDirectionsKey;
+  final sorts = doc[sortsKey];
+  if (doc.containsKey(sortsKey) && sorts is! Map) {
+    refused.add(sortsKey);
+    final have = current[sortsKey];
+    have is Map ? doc[sortsKey] = have : doc.remove(sortsKey);
+  }
+  if (sorts is Map) {
+    final have = current[sortsKey];
+    for (final tag in sorts.keys.toList()) {
+      final v = sorts[tag];
+      if (v is Map && nodeSortModeNames.contains(v['mode'])) continue;
+      refused.add('$sortsKey.$tag');
+      final own = have is Map ? have[tag] : null;
+      own is Map ? sorts[tag] = own : sorts.remove(tag);
+    }
   }
 
   // Без годного `mode` чтение берёт умолчания всего блока, поэтому режим

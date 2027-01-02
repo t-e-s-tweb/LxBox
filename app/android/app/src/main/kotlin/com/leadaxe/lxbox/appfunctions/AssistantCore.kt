@@ -256,7 +256,7 @@ object AssistantCore {
             }
             // Выбор при запущенном ядре: выбор группы, сделанный без VPN и
             // ещё ждущий старта, ядру больше не отдаётся.
-            PendingGroupPicks.forget(ctx.filesDir, tag)
+            PendingGroupPicks.forget(ctx.filesDir, tag, member) { it in live }
             mapOf(
                 "direction" to AssistantLogic.clean(tag),
                 "exit" to AssistantLogic.clean(member),

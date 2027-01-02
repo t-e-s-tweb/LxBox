@@ -122,6 +122,12 @@ AssistantAccess assistantPolicy(
   const allow = AssistantAccess.allow;
   const changes = AssistantAccess.changes;
   const deny = AssistantAccess.deny;
+  // /settings/node_sort/directions[/{tag}] — сортировка одного Направления.
+  final isDirectionSort = n >= 3 &&
+      s[0] == 'settings' &&
+      s[1] == 'node_sort' &&
+      s[2] == 'directions';
+  final isDirectionSortItem = isDirectionSort && n == 4;
 
   switch (m) {
     case 'GET':
@@ -141,6 +147,8 @@ AssistantAccess assistantPolicy(
         'pool' when n == 1 => allow,
         'assistant' when n == 2 => allow,
         'settings' when n == 2 && _kSettingsReads.contains(s[1]) => allow,
+        'settings' when n == 3 && isDirectionSort => allow,
+        'settings' when isDirectionSortItem => allow,
         _ => deny,
       };
 
@@ -170,11 +178,13 @@ AssistantAccess assistantPolicy(
     case 'DELETE':
       return switch (s[0]) {
         'rules' || 'directions' => changes,
+        'settings' when isDirectionSortItem => changes,
         _ => deny,
       };
 
     case 'PUT':
-      return s[0] == 'settings' && n == 2 && _kSettingsWrites.contains(s[1])
+      return s[0] == 'settings' &&
+              (n == 2 && _kSettingsWrites.contains(s[1]) || isDirectionSortItem)
           ? changes
           : deny;
   }

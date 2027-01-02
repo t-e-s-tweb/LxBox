@@ -839,12 +839,30 @@ class _RoutingScreenState extends State<RoutingScreen>
       // §202/§248/§274 — persist Направления: disable лечит оба рода ссылок,
       // flag-unset — detour-ссылки; счётчики — в SnackBar ниже.
       // §275 — DirectionMutations зеркалит detour-heal в _entries контроллера.
-      final healed = await DirectionMutations.update(saved, widget.subController);
+      final DirectionHealResult healed;
+      try {
+        healed = await DirectionMutations.save(
+            direction.tag, saved, widget.subController);
+      } on StateError {
+        // Тег заняли, пока форма была открыта.
+        if (mounted) tellDirectionTagRefused(context, saved.tag);
+        return;
+      }
       // Задача 811 — сервер по умолчанию сменился: ядро на старте держит
       // члена из `cache.db`, новый `default` ждёт старта ядра парой.
       unawaited(PendingGroupPicks.defaultFilterEdited(
           saved.tag, direction.defaultFilter, saved.defaultFilter));
       if (!mounted) return;
+      if (saved.tag != direction.tag) {
+        // Ссылки переписаны в хранении: буферы экрана берут их оттуда.
+        await followOutside();
+        if (!mounted) return;
+        _notifyHealed(saved, healed, ruleLead: getLocalText.s('disabled'));
+        _refreshNodePool();
+        await widget.homeController.refreshDirectionLabels();
+        await widget.homeController.reloadPingOptions();
+        return;
+      }
       await _resyncHealedRefs(healed);
       if (!mounted) return;
       setState(() {

@@ -350,7 +350,9 @@ void main() {
     await tester.tap(find.descendant(
         of: find.byType(RoutingDirectionTile), matching: find.text('Third')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'Renamed');
+    Finder field(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label);
+    await tester.enterText(field('Title'), 'Renamed');
     await rename('Newest');
     await tester.tap(find.byTooltip('Save'));
     await pumpUntil(
@@ -360,6 +362,24 @@ void main() {
         what: 'Направление сохранено');
     await tester.pumpAndSettle();
     expect(await include(), ['vpn-2', 'Newest']);
+
+    // То же со сменой тега: оба переименования сходятся в одной записи.
+    await tester.tap(find.descendant(
+        of: find.byType(RoutingDirectionTile), matching: find.text('Renamed')));
+    await pumpUntil(tester, () async => field('Tag').evaluate().isNotEmpty,
+        what: 'редактор открыт');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(field('Tag'), 'work');
+    await tester.pump();
+    await rename('Last');
+    await tester.tap(find.byTooltip('Save'));
+    await pumpUntil(tester,
+        () async => (await storedOrder(tester)).contains('work'),
+        what: 'тег сменён');
+    final dirs = (await tester.runAsync(SettingsStorage.getDirections))!;
+    expect(dirs.map((d) => d.tag), ['vpn-2', 'work', 'vpn-1']);
+    expect(dirs[1].label, 'Renamed');
+    expect(dirs[1].include, ['vpn-2', 'Last']);
     await unmount(tester);
   });
 }

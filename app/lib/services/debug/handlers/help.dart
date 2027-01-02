@@ -649,7 +649,7 @@ POST   /directions[?rebuild=true]                Create. Body optional: {"label"
                                                  Rejected tags → 409 with the machine reason in the message:
                                                  empty | reserved (direct-out/block/dns-out/…) | duplicate |
                                                  auto_twin (collides with an existing "<tag>-auto" twin).
-PATCH  /directions/{tag}[?rebuild=true]          Partial update: {label,enabled,include_direct,include_block,prefer_block,
+PATCH  /directions/{tag}[?rebuild=true]          Partial update: {tag,label,enabled,include_direct,include_block,prefer_block,
                                                  node_filter,node_filter_invert,default_filter,include,
                                                  interrupt_exist_connections,auto,detour}.
                                                  include = tags of OTHER directions offered as options inside
@@ -657,7 +657,12 @@ PATCH  /directions/{tag}[?rebuild=true]          Partial update: {label,enabled,
                                                  (order is set by /directions/reorder).
                                                  auto is MERGED into current urltest options (nested balancer
                                                  merges too); "auto":null disables the urltest twin.
-                                                 tag is immutable; vpn-1 cannot be disabled (409).
+                                                 Another tag renames the direction: rules, DNS, detours, chains,
+                                                 groups and its server choice follow. Hand-written JSON (rules,
+                                                 mixins) and automation outside the app do not: the answer carries
+                                                 "renamed":{"from","json_mentions"}. A taken or reserved tag → 409;
+                                                 the tag of vpn-1 cannot be changed (409).
+                                                 vpn-1 cannot be disabled (409).
                                                  node_filter/default_filter are validated as regex (400 on bad).
                                                  detour:true allows picking the direction as a server/folder/
                                                  subscription detour target (gear direction). The direction stays
@@ -1194,7 +1199,10 @@ GET /diag/pprof?profile=P&query=Q            pprof snapshot via libbox PProfServ
 
 PUT    /settings/route_final                   body {"outbound":"..."}
 GET|PUT /settings/node_sort                    body {"mode":"defaultOrder|latencyAsc|nameAsc|manual|", "order"?:["tag",...]};
-                                                 another mode → 400
+                                                 another mode → 400. Used by the directions without a sort of their own
+GET /settings/node_sort/directions             Directions with their own sort: {directions:{tag:{mode,order?}}}
+GET|PUT|DELETE /settings/node_sort/directions/{tag}  Sort of one direction. PUT body {"mode":"defaultOrder|latencyAsc|nameAsc|manual",
+                                                 "order"?:["tag",...]}; no order → the order stays; DELETE → back to the common sort
 GET /settings/enabled_groups                   Old list, not used by the build. PUT → 409: use PATCH /directions/{tag}
                                                  {"enabled": true|false}
 GET|PUT /settings/vpn_mode                     body partial {mode,proxy_protocol,proxy_port,proxy_listen,proxy_auth,proxy_user,proxy_pass,
@@ -1498,7 +1506,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET', 'path': '/directions', 'description': 'List routing directions (storage shape, snake_case) + read-only facts: exit_count, exits (tags, up to 50; up to 1000 for one direction), exits_from: core = the running core, config = the last built config (VPN off); null = not known: the direction is off or no config yet; config_stale = the settings are newer, POST /action/rebuild-config brings the list up to date; auto_selected: true = its auto node is selected now, false = another exit; absent = VPN off or not known yet'},
     {'method': 'GET', 'path': '/directions/{tag}', 'description': "Single direction (tag = the direction's outbound tag, e.g. vpn-1 or a custom one)"},
     {'method': 'POST', 'path': '/directions', 'params': {'rebuild': 'true|false'}, 'body': 'optional {"label":"...","tag":"..."} + any PATCH field', 'description': 'Create direction. No tag → first free vpn-N; a custom tag is accepted as-is. No cap on the number of directions. Rejected tag → 409 with the machine reason: empty|reserved|duplicate|auto_twin.'},
-    {'method': 'PATCH', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'body': 'Any subset: {label,enabled,include_direct,include_block,prefer_block,node_filter,node_filter_invert,default_filter,include,interrupt_exist_connections,auto,detour}', 'description': 'Partial update. prefer_block: with direct and block both on, the direction starts with block until a server is chosen; set by itself on a new direction, older ones start with direct. auto merges into current urltest options; "auto":null disables the twin. tag immutable; vpn-1 cannot be disabled. detour:true = direction selectable as detour target (stays a valid rule target; include_block allowed), vpn-1 included; detour:false resets detour references to None. Toggling detour renames the direction: the reserved gear prefix is added to/stripped from the stored label — responses carry the normalized label. Mutation responses carry "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
+    {'method': 'PATCH', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'body': 'Any subset: {tag,label,enabled,include_direct,include_block,prefer_block,node_filter,node_filter_invert,default_filter,include,interrupt_exist_connections,auto,detour}', 'description': 'Partial update. prefer_block: with direct and block both on, the direction starts with block until a server is chosen; set by itself on a new direction, older ones start with direct. auto merges into current urltest options; "auto":null disables the twin. Another tag renames the direction with every reference to it, except hand-written JSON and outside automation (answer: "renamed":{from,json_mentions}); taken or reserved tag → 409; vpn-1 cannot be renamed or disabled. detour:true = direction selectable as detour target (stays a valid rule target; include_block allowed), vpn-1 included; detour:false resets detour references to None. Toggling detour renames the direction: the reserved gear prefix is added to/stripped from the stored label — responses carry the normalized label. Mutation responses carry "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
     {'method': 'DELETE', 'path': '/directions/{tag}', 'params': {'target': 'replacement target, default vpn-1', 'rebuild': 'true|false'}, 'description': 'Remove direction. vpn-1 not deletable (409). Rules (outbound and outbound-type preset variables), route_final and DNS servers (outbound-type variables of template servers, body.detour of user servers) that name the direction or its <tag>-auto switch to one target: ?target= (any rule target — direct-out, an enabled direction, block — except the direction itself and its -auto; else 400), default vpn-1. Detour references reset to None; the tag is stripped from every other direction include[], chain positions and auto group members. Response carries "healed":{target,rules,detours,includes,chain_positions,dns_servers} and "link_groups" when groups lost a member.'},
     {'method': 'POST', 'path': '/directions/reorder', 'params': {'rebuild': 'true|false'}, 'body': '{"order":[tag,...]}', 'description': 'Reorder (exactly the current tags). Order = emit order in config.'},
     // Workspaces
@@ -1630,6 +1638,8 @@ const Map<String, dynamic> _capabilityJson = {
     // Settings (scoped writes)
     {'method': 'PUT', 'path': '/settings/route_final', 'body': '{"outbound":"..."}', 'description': 'Set route.final outbound'},
     {'method': 'GET|PUT', 'path': '/settings/node_sort', 'body': '{"mode":"defaultOrder|latencyAsc|nameAsc|manual|","order"?:[...]}', 'description': 'Node-list sort mode + manual order; another mode → 400'},
+    {'method': 'GET', 'path': '/settings/node_sort/directions', 'description': 'Directions with their own node-list sort: {directions:{tag:{mode,order?}}}; the others use /settings/node_sort'},
+    {'method': 'GET|PUT|DELETE', 'path': '/settings/node_sort/directions/{tag}', 'body': '{"mode":"defaultOrder|latencyAsc|nameAsc|manual","order"?:[...]} (PUT)', 'description': 'Node-list sort of one direction; PUT without order keeps the order; DELETE returns it to the common sort'},
     {'method': 'GET', 'path': '/settings/enabled_groups', 'description': 'Old list, not used by the build; a Direction is turned on and off with PATCH /directions/{tag}'},
     {'method': 'GET|PUT', 'path': '/settings/vpn_mode', 'body': 'partial {mode,proxy_protocol,proxy_port,proxy_listen,proxy_auth,proxy_user,proxy_pass,system_proxy_enabled}', 'description': 'VPN/proxy mode vpn|proxy|vpn_proxy, else 400 (config-significant, ?rebuild)'},
     {'method': 'GET|PUT', 'path': '/settings/ping_options', 'body': '{url?,timeout_ms?,concurrency?,presets?,groups?}', 'description': 'URLTest defaults; PUT replaces the whole object (groups = per-group overrides map)'},

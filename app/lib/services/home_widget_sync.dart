@@ -19,6 +19,18 @@ Future<void> pushDirectionLabels(Map<String, String> labels) async {
   } catch (_) {}
 }
 
+/// Направления переименованы: виджеты остаются на своих. Ответ — последний
+/// выбор групп, принятый ядром (служба помнит его и без окна). Не бросает.
+Future<Map<String, String>> renameWidgetDirections(
+    Map<String, String> moves) async {
+  if (!Platform.isAndroid) return const {};
+  try {
+    return await BoxVpnClient.I.renameDirections(moves);
+  } catch (_) {
+    return const {};
+  }
+}
+
 /// Замеры окна — службе: при включённом VPN и только когда они изменились,
 /// не чаще раза в [pause] (массовый пинг меняет их десятки раз подряд).
 class HomeWidgetDelays {

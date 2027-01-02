@@ -150,6 +150,27 @@ object NativeCache {
         prefs(ctx).edit().putString("widget_group_$id", group).apply()
     }
 
+    /// Прежний тег Направления → нынешний. До перезапуска VPN ядро, а до сборки
+    /// и конфиг знают Направление под прежним.
+    fun renamedDirections(ctx: Context): Map<String, String> =
+        decodePairs(prefs(ctx).getString("direction_renames", null))
+
+    /// Теги сменились ([moves]: прежний → новый): виджеты остаются на своих
+    /// Направлениях. [lastSelected] не трогаем: он повторяет `cache.db` ядра,
+    /// а под новым тегом там пусто — выбор ждёт парой (`PendingGroupPicks`).
+    fun renameDirections(ctx: Context, moves: Map<String, String>) {
+        putPairs(ctx, "direction_renames", composeRenames(renamedDirections(ctx), moves))
+        val p = prefs(ctx)
+        val edit = p.edit()
+        for ((key, tag) in p.all) {
+            if (key.startsWith("widget_group_")) (tag as? String)?.let(moves::get)?.let { edit.putString(key, it) }
+        }
+        edit.apply()
+    }
+
+    fun composeRenames(known: Map<String, String>, moves: Map<String, String>): Map<String, String> =
+        (known.mapValues { moves[it.value] ?: it.value } + moves).filter { it.key != it.value }
+
     /// Состояние, с которым виджеты нарисованы последний раз: новый процесс
     /// `:bg` перерисовывает их, только если оно уже неправда.
     fun widgetStatus(ctx: Context): String? = prefs(ctx).getString("widget_status", null)
