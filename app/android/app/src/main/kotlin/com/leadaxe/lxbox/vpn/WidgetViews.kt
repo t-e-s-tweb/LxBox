@@ -146,33 +146,44 @@ internal class WidgetViews(
             val name = title(strings, node)
             val layout = if (selected) R.layout.widget_row_selected else R.layout.widget_row
             return RemoteViews(ctx.packageName, layout).apply {
-                setTextViewText(R.id.widget_name, name)
+                for ((cell, text) in rowTexts(node, name)) setTextViewText(cell, text)
+                setImageViewResource(R.id.widget_icon, rowIcon(node))
+                // Своя разметка у выбранной: к обычным строкам не попадает.
                 if (selected) {
                     setContentDescription(R.id.widget_name, strings.getString(R.string.widget_selected, name))
-                }
-                if (node.kind == WidgetNodeKind.NODE && node.flag != null) {
-                    setTextViewText(R.id.widget_flag, node.flag)
-                } else {
-                    setViewVisibility(R.id.widget_icon, View.VISIBLE)
-                    setImageViewResource(R.id.widget_icon, when (node.kind) {
-                        WidgetNodeKind.AUTO -> R.drawable.widget_auto
-                        WidgetNodeKind.DIRECT -> R.drawable.widget_direct
-                        WidgetNodeKind.BLOCK -> R.drawable.widget_block
-                        WidgetNodeKind.NODE -> R.drawable.widget_node
-                    })
-                }
-                // Замер у «Block» смысла не имеет, как и в окне.
-                val ms = node.delay?.takeIf { node.kind != WidgetNodeKind.BLOCK }
-                if (ms != null) {
-                    val cell = delayCell(ms)
-                    setViewVisibility(cell, View.VISIBLE)
-                    setTextViewText(cell, if (ms < 0) "ERR" else "$ms ms")
                 }
                 setOnClickFillInIntent(R.id.widget_row, Intent()
                     .putExtra("group", group.tag)
                     .putExtra("member", node.tag)
                     .putExtra("config", sha))
             }
+        }
+
+        /// Тексты строки — всегда все ячейки: рабочий стол накладывает строку
+        /// на вид другой, и незаданное осталось бы от неё. Пустая ячейка места
+        /// не занимает, поэтому видимость не трогаем.
+        fun rowTexts(node: WidgetNode, name: String): Map<Int, String> {
+            // Замер у «Block» смысла не имеет, как и в окне.
+            val ms = node.delay?.takeIf { node.kind != WidgetNodeKind.BLOCK }
+            val delay = when {
+                ms == null -> ""
+                ms < 0 -> "ERR"
+                else -> "$ms ms"
+            }
+            val shown = ms?.let(::delayCell)
+            val cells = listOf(R.id.widget_delay_good, R.id.widget_delay_fair, R.id.widget_delay_bad)
+            return cells.associateWith { if (it == shown) delay else "" } + mapOf(
+                R.id.widget_name to name,
+                R.id.widget_flag to if (rowIcon(node) == 0) node.flag.orEmpty() else "",
+            )
+        }
+
+        /// Значок на месте флага; 0 — у строки флаг, значка нет.
+        fun rowIcon(node: WidgetNode): Int = when (node.kind) {
+            WidgetNodeKind.AUTO -> R.drawable.widget_auto
+            WidgetNodeKind.DIRECT -> R.drawable.widget_direct
+            WidgetNodeKind.BLOCK -> R.drawable.widget_block
+            WidgetNodeKind.NODE -> if (node.flag != null) 0 else R.drawable.widget_node
         }
 
         fun emptyRow(ctx: Context) = RemoteViews(ctx.packageName, R.layout.widget_row)
