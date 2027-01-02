@@ -19,21 +19,22 @@ state; a long press on the tile opens the app.
 
 ## Home screen widgets
 
-The compact widget starts as a round 1×1 power button. Stretch it horizontally
-to 2×1 to see the app name and tunnel state alongside the button. Shrink it
-to return to the single button. It is dark when off and mint green when
-connected. An amber arrow indicates connection in progress and an amber
-stop symbol indicates disconnection. The larger
-widget adds connection time and a two-column list of servers. Tap the group
-name to cycle through manually selectable groups. Use the arrows to change
-pages and the refresh button to reload the list. Each copy remembers its own
-group and page. All copies control one tunnel and show its actual state.
+Three widgets in the Android widget picker:
 
-The power button and server choices are inactive during connection and
-disconnection. Starting may require system consent. Declining leaves the
-tunnel off. Proxy mode skips consent. Choosing a server switches the running
-group immediately or queues the choice for the next start with the same
-configuration. Selecting a server alone never turns the tunnel on.
+- **button** 1×1: off, connecting (a tap cancels), on;
+- **button with status** 2×1: the same button, the state and the current server
+  of the main Direction; with Auto selected — the server Auto uses now;
+- **servers** 4×4, resizable: the state, connection time, the power button and the
+  list of servers with a flag, delay and the mark of the selected one. A tap on
+  the Direction name shows the next one; each copy remembers its own.
+
+A tap on a server switches at once with the VPN on and is kept until the next
+start with the VPN off; the pick itself does not turn the VPN on. Without the VPN
+permission the system prompt appears over the home screen, the app is not opened.
+Light and dark looks follow the phone theme. The widget is updated by events,
+without timers. If the VPN process dies, the widget stops showing “Connected” by
+itself; on Android 7–8.1, in the mode without TUN and with L×Box excluded from
+the tunnel — within a few minutes.
 
 ## Parameters
 
@@ -114,4 +115,4 @@ permission denied. Open L×Box to retry.".
 | 11 | [279F](../../../tasks/279F-localization/spec.md) | phases 0–7 done | Tile and menu labels in the app language, renaming on language change |
 | 12 | [510](../../../tasks/510-review-findings-after-v2251.md) | Released v2.25.2 | A stop from the tile shuts down the node safeguard cycle |
 | 13 | [707](../../../tasks/707-taildrop-send-receive-files.md), iteration 7 | Implemented, not verified on a device | 2026-11-03: no "Send clipboard" tile, the button lives in the notification; Reconnect removed from the notification |
-| 14 | [823](../../../tasks/823-android-vpn-widgets.md) | Device check pending | Home screen switch and server picker |
+| 14 | [829](../../../tasks/829-home-screen-widgets.md) | Device check pending | Home screen switch and server picker |

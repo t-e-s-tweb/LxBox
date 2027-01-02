@@ -54,6 +54,12 @@ class PendingGroupPicks {
   /// ничего не делает и не теряет его.
   static const replacedKey = 'settings_replaced';
 
+  /// Ключ файла: группы, чей выбор сделан на виджете домашнего экрана при
+  /// выключенном VPN (`PendingGroupPicks.queue` службы). Такого выбора нет в
+  /// настройках, и `default` сборки его не знает: [configSaving] оставляет
+  /// члена, пока он есть в группе.
+  static const widgetKey = 'widget_groups';
+
   /// Ручные группы последней сборки с выбором в настройках — для посева
   /// после [settingsReplaced]; считаются, только когда посев нужен.
   static ({String config, Iterable<String> Function() groups})? _seeds;
@@ -203,6 +209,8 @@ class PendingGroupPicks {
               'workspace': s.workspace,
               'picks': s.picks,
               replacedKey: ?s.replacedOn,
+              if (s.widget.any(s.picks.containsKey))
+                widgetKey: [...s.widget.where(s.picks.containsKey)],
             }),
             flush: true);
         tmp.renameSync(f.path);
@@ -276,6 +284,7 @@ class PendingGroupPicks {
   static Future<void> _picked(String group, String member) =>
       _edit((s, dir) async {
         final built = await _rebase(s, dir);
+        s.widget.remove(group);
         s.picks[group] = built ? member : '';
         return true;
       });
@@ -289,6 +298,7 @@ class PendingGroupPicks {
 
   static Future<void> _awaitBuild(String group) => _edit((s, dir) async {
         await _rebase(s, dir);
+        s.widget.remove(group);
         s.picks[group] = '';
         return true;
       });
@@ -356,6 +366,11 @@ class PendingGroupPicks {
       final groups = s.picks.keys.toList();
       final fresh = groups.where(_created.contains).toSet();
       _created.removeAll(fresh);
+      // Выбор с виджета остаётся, если новая сборка сохранила узел.
+      final kept = {
+        for (final g in groups)
+          if (s.widget.contains(g) && s.picks[g]!.isNotEmpty) g: s.picks[g],
+      };
       final r = await Isolate.run(() {
         Object? cfg;
         try {
@@ -365,7 +380,9 @@ class PendingGroupPicks {
           sha: _sha(utf8.encode(text)),
           defaults: {
             for (final g in groups)
-              g: pickedDefault(cfg, g, auto: fresh.contains(g)),
+              g: kept[g] != null && _hasMember(cfg, g, kept[g]!)
+                  ? kept[g]
+                  : pickedDefault(cfg, g, auto: fresh.contains(g)),
           },
         );
       });
@@ -412,6 +429,9 @@ class PendingGroupPicks {
         for (final e in picks.entries) {
           if ((s.picks[e.key] ?? '').isEmpty) s.picks[e.key] = e.value;
         }
+        s.widget
+          ..clear()
+          ..addAll(old.widget);
         s.replacedOn = old.replacedOn;
         s.workspace = workspace;
         s.sha = _configSha(dir);
@@ -452,8 +472,22 @@ String? pickedDefault(Object? config, String group, {bool auto = false}) {
   return null;
 }
 
+/// В селекторе [group] конфига [config] есть член [member].
+bool _hasMember(Object? config, String group, String member) {
+  final outbounds = config is Map ? config['outbounds'] : null;
+  if (outbounds is! List) return false;
+  return outbounds.any((o) =>
+      o is Map &&
+      o['tag'] == group &&
+      o['type'] == 'selector' &&
+      o['outbounds'] is List &&
+      (o['outbounds'] as List).contains(member));
+}
+
 class _State {
-  _State(this.sha, this.picks, this.workspace, [this.replacedOn]);
+  _State(this.sha, this.picks, this.workspace,
+      [this.replacedOn, Set<String>? widget])
+      : widget = widget ?? {};
 
   String sha;
   final Map<String, String> picks;
@@ -462,6 +496,9 @@ class _State {
   /// Отметка [PendingGroupPicks.replacedKey]: отпечаток конфига прежних
   /// настроек (`''` — неизвестен); `null` — отметки нет.
   String? replacedOn;
+
+  /// Группы [PendingGroupPicks.widgetKey].
+  final Set<String> widget;
 
   static _State read(File f) {
     try {
@@ -488,6 +525,10 @@ class _State {
           final String sha => sha,
           true => '',
           _ => null,
+        },
+        {
+          if (j[PendingGroupPicks.widgetKey] case final List<dynamic> tags)
+            ...tags.whereType<String>(),
         },
       );
     }

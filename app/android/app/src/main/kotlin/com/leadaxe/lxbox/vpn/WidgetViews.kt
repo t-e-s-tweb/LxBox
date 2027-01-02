@@ -4,120 +4,184 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import com.leadaxe.lxbox.MainActivity
 import com.leadaxe.lxbox.R
 
-// Launchers report the available width in dp, not the number of grid cells.
-internal fun compactWidgetLayout(widthDp: Int): Int =
-    if (widthDp >= 100) R.layout.vpn_widget_wide else R.layout.vpn_widget
-
+/// Вид виджетов. Цвета — только ресурсами (`values`, `values-night`): их
+/// выбирает рабочий стол по теме телефона, и смена темы нас не будит.
 internal class WidgetViews(
     private val ctx: Context,
-    private val id: Int,
-    private val state: TunnelState.Snapshot,
+    private val status: VpnStatus,
+    private val startedElapsedMs: Long,
 ) {
-    // Replacing a page must invalidate its old buttons rather than retargeting a late tap.
-    private val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT
     private val strings = L10n.ctx(ctx)
-    private val connected = state.status == VpnStatus.Started
-    private val status = strings.getString(when (state.status) {
+    private val statusText = strings.getString(when (status) {
         VpnStatus.Stopped -> R.string.tile_status_disconnected
         VpnStatus.Starting -> R.string.tile_status_connecting
         VpnStatus.Started -> R.string.status_connected
         VpnStatus.Stopping -> R.string.tile_status_stopping
     })
 
-    // Widget id + action (including cell or arrow) identify a PendingIntent. Extras do not.
-    private fun broadcast(action: String, extras: Intent.() -> Unit = {}): PendingIntent {
-        val intent = Intent(ctx, VpnWidgetProvider::class.java).setAction(action)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).apply(extras)
-        return PendingIntent.getBroadcast(ctx, id, intent, flags)
-    }
+    private fun broadcast(action: String, id: Int): PendingIntent = PendingIntent.getBroadcast(
+        ctx, id, tapIntent(ctx, action, id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
-    fun compact(widthDp: Int): RemoteViews {
-        val layout = compactWidgetLayout(widthDp)
-        return RemoteViews(ctx.packageName, layout).apply {
-            if (layout == R.layout.vpn_widget) powerButton(R.id.widget_power) else powerBar()
-        }
-    }
+    /// Включение — окно без вида: системе нужно действие человека, чтобы
+    /// спросить разрешение VPN и запустить службу.
+    private fun connect(): PendingIntent = PendingIntent.getActivity(
+        ctx, 0,
+        Intent(ctx, WidgetConnectActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
-    private fun RemoteViews.powerButton(target: Int) {
-        val button = when (state.status) {
-            VpnStatus.Stopped -> PendingIntent.getActivity(ctx, id, Intent(ctx, WidgetConnectActivity::class.java), flags)
-            VpnStatus.Started -> broadcast(VpnWidgets.STOP)
-            else -> null
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        ctx, 1,
+        Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /// Кнопка питания: [target] — что нажимают, [off] — вид выключенной.
+    private fun RemoteViews.power(target: Int, off: Int) {
+        val label = when (status) {
+            VpnStatus.Stopped -> R.string.qc_connect_label
+            VpnStatus.Starting -> R.string.widget_cancel
+            VpnStatus.Started -> R.string.qc_disconnect_label
+            VpnStatus.Stopping -> null
         }
-        val label = if (connected) R.string.qc_disconnect_label else R.string.qc_connect_label
-        setOnClickPendingIntent(target, button)
-        setContentDescription(target, if (button == null) status else "$status. ${strings.getString(label)}")
-        val icon = when (state.status) {
-            VpnStatus.Stopped -> R.drawable.widget_off
+        setOnClickPendingIntent(target, when (status) {
+            VpnStatus.Stopped -> connect()
+            VpnStatus.Starting, VpnStatus.Started -> broadcast(VpnWidgets.STOP, 0)
+            VpnStatus.Stopping -> null
+        })
+        setContentDescription(target, if (label == null) statusText else "$statusText. ${strings.getString(label)}")
+        setImageViewResource(R.id.widget_power, when (status) {
+            VpnStatus.Stopped -> off
             VpnStatus.Starting -> R.drawable.widget_connecting
             VpnStatus.Started -> R.drawable.widget_on
             VpnStatus.Stopping -> R.drawable.widget_stopping
+        })
+        val busy = status == VpnStatus.Starting || status == VpnStatus.Stopping
+        setViewVisibility(R.id.widget_progress, if (busy) View.VISIBLE else View.GONE)
+    }
+
+    fun button(): RemoteViews = RemoteViews(ctx.packageName, R.layout.widget_button).apply {
+        power(R.id.widget_button, R.drawable.widget_off)
+    }
+
+    /// Полоса: [main] — главное Направление.
+    fun bar(main: WidgetGroup?): RemoteViews = RemoteViews(ctx.packageName, R.layout.widget_bar).apply {
+        power(R.id.widget_bar, R.drawable.widget_off_tonal)
+        setTextViewText(R.id.widget_status, statusText)
+        val server = main?.now
+        setTextViewText(R.id.widget_server, when {
+            status == VpnStatus.Starting -> strings.getString(R.string.widget_cancel)
+            server == null -> strings.getString(R.string.app_name)
+            else -> listOfNotNull(server.flag, title(strings, server)).joinToString(" ")
+        })
+    }
+
+    fun list(id: Int, servers: WidgetServers, group: WidgetGroup?, scroll: Boolean): RemoteViews =
+        RemoteViews(ctx.packageName, R.layout.widget_servers).apply {
+            power(R.id.widget_power, R.drawable.widget_off_tonal)
+            setTextViewText(R.id.widget_status, statusText)
+            val timed = status == VpnStatus.Started && startedElapsedMs > 0L
+            setChronometer(R.id.widget_time, startedElapsedMs, null, timed)
+            setViewVisibility(R.id.widget_time, if (timed) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.widget_app, if (timed) View.GONE else View.VISIBLE)
+
+            val many = servers.groups.size > 1
+            setViewVisibility(R.id.widget_group, if (group == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.widget_group_name, group?.title.orEmpty())
+            setViewVisibility(R.id.widget_group_next, if (many) View.VISIBLE else View.GONE)
+            setContentDescription(R.id.widget_group,
+                if (many) strings.getString(R.string.widget_group, group?.title) else group?.title)
+            setOnClickPendingIntent(R.id.widget_group, if (many) broadcast(VpnWidgets.NEXT_GROUP, id) else null)
+
+            setViewVisibility(R.id.widget_empty, if (group == null) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.widget_list, if (group == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.widget_empty,
+                strings.getString(if (servers.outdated) R.string.widget_outdated else R.string.widget_empty))
+            setOnClickPendingIntent(R.id.widget_empty, openApp())
+
+            val rows = Intent(ctx, WidgetListService::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            // Список различают по адресу, а не по extras.
+            rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
+            @Suppress("DEPRECATION")
+            setRemoteAdapter(R.id.widget_list, rows)
+            // Узел подставляет строка, поэтому шаблон изменяемый; получатель
+            // назван явно и закрыт для других приложений.
+            val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(
+                ctx, id, tapIntent(ctx, VpnWidgets.PICK, id), PendingIntent.FLAG_UPDATE_CURRENT or mutable,
+            ))
+            val at = group?.nodes?.indexOfFirst { it.tag == group.selected } ?: -1
+            if (scroll && at >= 0) setScrollPosition(R.id.widget_list, at)
         }
-        setImageViewResource(R.id.widget_power, icon)
-    }
 
-    private fun RemoteViews.powerBar() {
-        powerButton(R.id.widget_switch)
-        setTextViewText(R.id.widget_status, status)
-        setTextColor(R.id.widget_status, if (connected) 0xFF54E3BD.toInt() else 0xFFC5D1DF.toInt())
-    }
+    companion object {
+        private fun tapIntent(ctx: Context, action: String, id: Int) =
+            Intent(ctx, VpnWidgetProvider::class.java).setAction(action)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
 
-    fun large(servers: WidgetServers, height: Int): RemoteViews = RemoteViews(ctx.packageName, R.layout.server_widget).apply {
-        powerBar()
-        setOnClickPendingIntent(R.id.widget_refresh, broadcast(VpnWidgets.ACTION + "refresh"))
-        setContentDescription(R.id.widget_refresh, strings.getString(R.string.widget_refresh))
-        setContentDescription(R.id.widget_previous, strings.getString(R.string.widget_previous))
-        setContentDescription(R.id.widget_next, strings.getString(R.string.widget_next))
-        setChronometer(R.id.widget_time, state.startedElapsedMs, null, connected)
-        setViewVisibility(R.id.widget_time, if (connected) View.VISIBLE else View.GONE)
-        removeAllViews(R.id.widget_rows)
-        val group = servers.group(NativeCache.widgetGroup(ctx, id))
-        setViewVisibility(R.id.widget_empty, if (group == null) View.VISIBLE else View.GONE)
-        setTextViewText(R.id.widget_empty, if (state.status.canToggle) strings.getString(R.string.widget_empty) else status)
-        val page = WidgetPage(group?.members.orEmpty(), NativeCache.widgetPage(ctx, id), height)
-        navigation(servers, group, page)
-        if (group == null) return@apply
-        for ((index, pair) in page.rows.withIndex()) {
-            val row = RemoteViews(ctx.packageName, R.layout.widget_row)
-            for ((column, member) in pair.withIndex()) {
-                val cell = if (column == 0) R.id.widget_left else R.id.widget_right
-                val selected = member == group.selected
-                row.setTextViewText(cell, member)
-                row.setContentDescription(cell, if (selected) strings.getString(R.string.widget_selected, member) else member)
-                row.setInt(cell, "setBackgroundResource", if (selected) R.drawable.widget_selected else 0)
-                row.setOnClickPendingIntent(cell, broadcast(VpnWidgets.PICK + (2 * index + column)) {
-                    putExtra("group", group.tag)
-                    putExtra("member", member)
-                    putExtra("config", servers.configSha)
-                })
+        private fun title(strings: Context, node: WidgetNode): String = when (node.kind) {
+            WidgetNodeKind.AUTO -> strings.getString(R.string.widget_auto)
+            WidgetNodeKind.DIRECT -> strings.getString(R.string.widget_direct)
+            WidgetNodeKind.BLOCK -> strings.getString(R.string.widget_block)
+            WidgetNodeKind.NODE -> node.name
+        }
+
+        /// Строка списка. Действий поменьше: новые версии Android передают
+        /// весь список одной посылкой с потолком размера.
+        fun row(ctx: Context, group: WidgetGroup, node: WidgetNode, sha: String?): RemoteViews {
+            val strings = L10n.ctx(ctx)
+            val selected = node.tag == group.selected
+            val name = title(strings, node)
+            val layout = if (selected) R.layout.widget_row_selected else R.layout.widget_row
+            return RemoteViews(ctx.packageName, layout).apply {
+                setTextViewText(R.id.widget_name, name)
+                if (selected) {
+                    setContentDescription(R.id.widget_name, strings.getString(R.string.widget_selected, name))
+                }
+                if (node.kind == WidgetNodeKind.NODE && node.flag != null) {
+                    setTextViewText(R.id.widget_flag, node.flag)
+                } else {
+                    setViewVisibility(R.id.widget_icon, View.VISIBLE)
+                    setImageViewResource(R.id.widget_icon, when (node.kind) {
+                        WidgetNodeKind.AUTO -> R.drawable.widget_auto
+                        WidgetNodeKind.DIRECT -> R.drawable.widget_direct
+                        WidgetNodeKind.BLOCK -> R.drawable.widget_block
+                        WidgetNodeKind.NODE -> R.drawable.widget_node
+                    })
+                }
+                // Замер у «Block» смысла не имеет, как и в окне.
+                val ms = node.delay?.takeIf { node.kind != WidgetNodeKind.BLOCK }
+                if (ms != null) {
+                    val cell = delayCell(ms)
+                    setViewVisibility(cell, View.VISIBLE)
+                    setTextViewText(cell, if (ms < 0) "ERR" else "$ms ms")
+                }
+                setOnClickFillInIntent(R.id.widget_row, Intent()
+                    .putExtra("group", group.tag)
+                    .putExtra("member", node.tag)
+                    .putExtra("config", sha))
             }
-            addView(R.id.widget_rows, row)
         }
-    }
 
-    private fun RemoteViews.navigation(servers: WidgetServers, group: WidgetGroup?, page: WidgetPage) {
-        val cycle = group != null && servers.groups.size > 1
-        val title = group?.tag ?: strings.getString(R.string.widget_servers)
-        setTextViewText(R.id.widget_group, if (cycle) "$title  ▾" else title)
-        setContentDescription(R.id.widget_group, if (cycle) strings.getString(R.string.widget_group, title) else title)
-        setOnClickPendingIntent(R.id.widget_group, if (group != null && cycle) {
-            broadcast(VpnWidgets.BROWSE + "group") { putExtra("group", servers.nextGroup(group)) }
-        } else null)
-        val visible = if (page.count > 1) View.VISIBLE else View.GONE
-        setViewVisibility(R.id.widget_previous, visible)
-        setViewVisibility(R.id.widget_page, visible)
-        setViewVisibility(R.id.widget_next, visible)
-        if (group == null || page.count == 1) return
-        setTextViewText(R.id.widget_page, "${page.index + 1} / ${page.count}")
-        fun go(offset: Int) = broadcast(VpnWidgets.BROWSE + offset) {
-            putExtra("group", group.tag)
-            putExtra("page", (page.index + offset + page.count) % page.count)
+        fun emptyRow(ctx: Context) = RemoteViews(ctx.packageName, R.layout.widget_row)
+
+        /// Пороги цвета — как в списке узлов окна.
+        fun delayCell(ms: Int): Int = when {
+            ms < 0 || ms >= 500 -> R.id.widget_delay_bad
+            ms < 200 -> R.id.widget_delay_good
+            else -> R.id.widget_delay_fair
         }
-        setOnClickPendingIntent(R.id.widget_previous, go(-1))
-        setOnClickPendingIntent(R.id.widget_next, go(1))
     }
 }

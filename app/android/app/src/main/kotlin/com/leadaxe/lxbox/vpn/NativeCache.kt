@@ -102,16 +102,6 @@ object NativeCache {
     }
 
     /// §747 — см. `BootReceiver.flushPrefs`.
-    fun widgetGroup(ctx: Context, id: Int): String? = prefs(ctx).getString("widget_group_$id", null)
-
-    fun widgetPage(ctx: Context, id: Int): Int = prefs(ctx).getInt("widget_page_$id", 0)
-
-    fun setWidgetPage(ctx: Context, id: Int, group: String?, page: Int = 0) {
-        val edit = prefs(ctx).edit().putString("widget_group_$id", group)
-        if (group == null) edit.remove("widget_page_$id") else edit.putInt("widget_page_$id", page)
-        edit.apply()
-    }
-
     fun flush(ctx: Context) {
         prefs(ctx).edit().commit()
     }
@@ -150,6 +140,53 @@ object NativeCache {
             .remove(KEY_STICKY_RESTART_WINDOW_START)
             .apply()
     }
+
+    // ─────────────── виджеты домашнего экрана ───────────────
+
+    /// Направление, открытое в списке серверов виджета [id]; `null` — главное.
+    fun widgetGroup(ctx: Context, id: Int): String? = prefs(ctx).getString("widget_group_$id", null)
+
+    fun setWidgetGroup(ctx: Context, id: Int, group: String?) {
+        prefs(ctx).edit().putString("widget_group_$id", group).apply()
+    }
+
+    /// Состояние, с которым виджеты нарисованы последний раз: новый процесс
+    /// `:bg` перерисовывает их, только если оно уже неправда.
+    fun widgetStatus(ctx: Context): String? = prefs(ctx).getString("widget_status", null)
+
+    fun setWidgetStatus(ctx: Context, status: String?) {
+        val p = prefs(ctx)
+        if (p.getString("widget_status", null) != status) p.edit().putString("widget_status", status).apply()
+    }
+
+    /// Имена Направлений от окна, по порядку главного экрана: JSON `[[тег, имя], …]`.
+    fun directionLabels(ctx: Context): Map<String, String> =
+        decodePairs(prefs(ctx).getString("direction_labels", null))
+
+    /// `true` — имена или порядок изменились.
+    fun setDirectionLabels(ctx: Context, labels: Map<String, String>): Boolean =
+        putPairs(ctx, "direction_labels", labels)
+
+    /// Последний выбор групп, принятый ядром: без VPN его знает только
+    /// `cache.db` ядра, а список серверов виджета рисуется и тогда.
+    fun lastSelected(ctx: Context): Map<String, String> =
+        decodePairs(prefs(ctx).getString("last_selected", null))
+
+    fun setLastSelected(ctx: Context, picks: Map<String, String>): Boolean =
+        putPairs(ctx, "last_selected", picks)
+
+    private fun putPairs(ctx: Context, key: String, pairs: Map<String, String>): Boolean {
+        val text = org.json.JSONArray(pairs.map { (k, v) -> org.json.JSONArray(listOf(k, v)) }).toString()
+        val p = prefs(ctx)
+        if (p.getString(key, null) == text) return false
+        p.edit().putString(key, text).apply()
+        return true
+    }
+
+    private fun decodePairs(text: String?): Map<String, String> = runCatching {
+        val a = org.json.JSONArray(text ?: return emptyMap())
+        (0 until a.length()).associate { a.getJSONArray(it).run { getString(0) to getString(1) } }
+    }.getOrDefault(emptyMap())
 
     // ─────────────── §279 локаль и ярлыки ───────────────
 

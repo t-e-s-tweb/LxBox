@@ -105,7 +105,7 @@ object BgMethods {
             // Файл конфига переписан окном — сбросить кэш.
             "configSaved" -> {
                 ConfigManager.invalidate()
-                if (TunnelState.status == VpnStatus.Stopped) VpnWidgets.refresh(ctx)
+                VpnWidgets.refresh(ctx)
                 true
             }
 
@@ -204,6 +204,18 @@ object BgMethods {
             // подписку (connect блокирует — на полосе клиентов).
             "setAutomationEmitState" -> {
                 BootReceiver.setAutomationEmitState(ctx, a.bool("enabled", false))
+                true
+            }
+            // Виджеты: имена Направлений по порядку главного экрана и замеры
+            // окна (Направление → узел → мс, -1 — ошибка).
+            "setDirectionLabels" -> {
+                val tags = a.strings("tags")
+                val labels = a.strings("labels")
+                if (NativeCache.setDirectionLabels(ctx, tags.zip(labels).toMap())) VpnWidgets.refresh(ctx)
+                true
+            }
+            "setNodeDelays" -> {
+                VpnWidgets.setDelays(ctx, a.get<Map<*, *>>("delays") ?: emptyMap<Any, Any>())
                 true
             }
             "setDirectionAutoTags" -> {

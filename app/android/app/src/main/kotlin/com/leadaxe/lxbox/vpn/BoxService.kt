@@ -1030,7 +1030,7 @@ class BoxService(
         runCatching {
             val cc = ServiceCommandClient(commandClientHost)
             CoreSession.open(cc)
-            VpnWidgets.refresh(service)
+            VpnWidgets.refresh(service) // список серверов — уже от ядра
             WakeGroupCheck.log.started()
             current = this
             CommandLane.warningSink = laneWarningSink

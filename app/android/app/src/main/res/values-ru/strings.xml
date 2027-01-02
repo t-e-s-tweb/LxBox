@@ -4,15 +4,18 @@
      «узел»/«группа»). Payload-аргументы (%1$s) не переводятся. -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Home screen widgets -->
-    <string name="widget_toggle">L×Box VPN</string>
-    <string name="widget_servers">Серверы L×Box</string>
-    <string name="widget_empty">Нет серверов для ручного выбора</string>
-    <string name="widget_error">Не удалось применить изменение. Попробуйте ещё раз.</string>
-    <string name="widget_previous">Предыдущая страница</string>
-    <string name="widget_next">Следующая страница</string>
-    <string name="widget_refresh">Обновить список серверов</string>
-    <string name="widget_group">%1$s. Следующая группа</string>
+    <string name="widget_button">L×Box: кнопка</string>
+    <string name="widget_bar">L×Box: кнопка и состояние</string>
+    <string name="widget_servers">L×Box: серверы</string>
+    <string name="widget_empty">Серверов пока нет. Нажмите, чтобы открыть L×Box.</string>
+    <string name="widget_outdated">Настройки сменились. Нажмите, чтобы открыть L×Box и обновить список.</string>
+    <string name="widget_error">Сервер не переключён. Попробуйте ещё раз.</string>
+    <string name="widget_cancel">Отменить</string>
+    <string name="widget_group">%1$s. Показать следующее Направление</string>
     <string name="widget_selected">%1$s, выбран</string>
+    <string name="widget_auto">Авто</string>
+    <string name="widget_direct">Напрямую</string>
+    <string name="widget_block">Блокировка</string>
 
     <!-- Quick Connect (tile / shortcuts consent flow) -->
     <string name="qc_first_open">Открываем L×Box для разрешения VPN (однократно)</string>

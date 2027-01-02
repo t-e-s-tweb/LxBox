@@ -4,36 +4,45 @@ import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import com.leadaxe.lxbox.R
 
-// A direct activity PendingIntent lets Android show the system dialog on a user tap.
-// Never launch Flutter or try to start an activity from a background receiver.
+/// Включение VPN с виджета: окно без вида, его открывает нажатие человека.
+/// Нужно разрешение — системный запрос появляется поверх рабочего стола.
+/// Старт — тот же, что у плитки ([BoxVpnService.start]); главное окно не
+/// открывается.
 class WidgetConnectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) return // Still waiting for the permission result.
+        if (savedInstanceState != null) return // ждём ответ на запрос
         try {
-            if (TunnelState.status != VpnStatus.Stopped) return close()
             val consent = vpnConsent(BootReceiver.hasTun(this)) { VpnService.prepare(this) }
             if (consent == null) connect() else startActivityForResult(consent, REQUEST_VPN)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "consent request failed", e)
             close(R.string.widget_error)
         }
     }
 
+    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_VPN) return
         if (resultCode == RESULT_OK) connect() else close(R.string.qc_consent_denied)
     }
 
     private fun connect() {
-        // Another surface may have started the tunnel while the dialog was open.
-        if (TunnelState.status == VpnStatus.Stopped) {
+        // Пока висел запрос, VPN могли включить с другого места.
+        if (VpnWidgets.status() == VpnStatus.Stopped) {
             try {
                 BoxVpnService.start(applicationContext)
-            } catch (_: Exception) {
+                // Служба, которую система не создала, — снова «Отключено».
+                VpnWidgets.refreshLater(this, BoxVpnService.START_WAY_MS + 500L)
+            } catch (e: Exception) {
+                Log.w(TAG, "start failed", e)
+                BoxVpnService.startFailed()
                 return close(R.string.widget_error)
             }
         }
@@ -47,6 +56,7 @@ class WidgetConnectActivity : Activity() {
     }
 
     private companion object {
+        const val TAG = "WidgetConnect"
         const val REQUEST_VPN = 1
     }
 }

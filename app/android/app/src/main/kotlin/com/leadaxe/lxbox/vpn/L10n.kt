@@ -100,8 +100,9 @@ object L10n {
         // 4. QS-тайл.
         runCatching { LxBoxTileService.refreshTile(base) }
             .onFailure { Log.w(TAG, "tile refresh failed: ${it.message}") }
-        // 5. Локаль ядра.
+        // 5. Виджеты.
         VpnWidgets.refresh(base)
+        // 6. Локаль ядра.
         applyLibboxLocale(base)
     }
 

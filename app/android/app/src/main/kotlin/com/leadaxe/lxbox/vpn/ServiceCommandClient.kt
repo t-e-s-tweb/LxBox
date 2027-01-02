@@ -208,6 +208,8 @@ class ServiceCommandClient(private val host: Host) : OpenConnectControl {
                 val switches = autoSwitchWatch.onFrame(selected, tags, now)
                 // Ещё не опорные группы: спросить ядро, закончен ли раунд.
                 for (tag in autoSwitchWatch.unsettled(tags)) trySettle(tag, gen, 0)
+                // Группа проверена: новые задержки и, возможно, сервер Auto.
+                VpnWidgets.refresh(BoxApplication.application)
                 for (s in switches) {
                     runCatching { host.autoSwitched(s) }
                         .onFailure { e -> Log.w(TAG, "autoSwitched failed: ${e.message}") }

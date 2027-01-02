@@ -3,9 +3,6 @@ package com.leadaxe.lxbox.vpn
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 
 /// Выбор сервера группы, которого ядро не видит (экран ручной группы без
@@ -39,6 +36,9 @@ internal object PendingGroupPicks {
     const val FORMAT = 1
     private const val CONFIG_FILE = "singbox_config.json"
     const val REPLACED_KEY = "settings_replaced"
+
+    /// Группы, чей выбор сделан на виджете ([queue]).
+    const val WIDGET_KEY = "widget_groups"
 
     /// Ядро ещё не отвечает на список групп — повторить позже.
     const val NOT_READY = -1
@@ -137,32 +137,39 @@ internal object PendingGroupPicks {
         val tmp = File(dir, "$FILE.bg.tmp")
         try {
             tmp.writeText(encode(base, p))
-            // File.renameTo replaces an existing target on Android, but not on Windows.
-            if (File.separatorChar == '\\') {
-                Files.move(tmp.toPath(), f.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-                return true
-            }
             return tmp.renameTo(f)
         } finally {
             tmp.delete()
         }
     }
 
-    // Widget taps can outlive a workspace switch. Never rebind a tap to another config.
+    /// Файл пар как есть; `""` — файла нет.
+    fun read(dir: File): String = locked(dir) {
+        File(dir, FILE).let { if (it.exists()) it.readText() else "" }
+    }
+
+    /// Выбор с виджета при выключенном VPN: служба отдаст его ядру после
+    /// старта. [configSha] — конфиг, из которого нарисован список: нажатие,
+    /// пережившее смену конфига или рабочего пространства, не принимается.
+    /// Группа отмечается в [WIDGET_KEY]: выбора нет в настройках, и окно при
+    /// следующей сборке оставит его, а не заменит на `default`.
     fun queue(dir: File, configSha: String, group: String, member: String): Boolean = locked(dir) {
         val cfg = File(dir, CONFIG_FILE)
         if (!cfg.exists() || sha256Hex(cfg.readBytes()) != configSha) return@locked false
+        // Настройки уже другие, конфиг ещё прежний: выбор относился бы не к ним.
+        if (predates(dir)) return@locked false
         val file = File(dir, FILE)
         val base = if (file.exists()) file.readText() else ""
         val old = if (base.isEmpty()) Picks(configSha, linkedMapOf()) else parse(base) ?: return@locked false
-        if (replacedIn(base)) {
-            val mark = JSONObject(base).opt(REPLACED_KEY)
-            if (mark !is String || mark.isEmpty() || mark == configSha) return@locked false
-        }
-        // As in the Dart writer, keep other groups waiting for a rebuild on SHA change.
+        // Как в окне: пары под другой конфиг ждут сборки без члена.
         if (old.configSha != configSha) old.picks.replaceAll { _, _ -> "" }
         old.picks[group] = member
-        write(dir, base, Picks(configSha, old.picks))
+        val marked = (if (base.isEmpty()) JSONObject() else JSONObject(base)).apply {
+            val groups = optJSONArray(WIDGET_KEY)
+            val tags = (0 until (groups?.length() ?: 0)).mapTo(linkedSetOf()) { groups!!.optString(it) }
+            put(WIDGET_KEY, org.json.JSONArray(tags + group))
+        }
+        write(dir, marked.toString(), Picks(configSha, old.picks))
     }
 
     /// Под блокировкой: снять из файла пары [done] (группа → значение на
@@ -243,10 +250,15 @@ internal object PendingGroupPicks {
     fun configPredatesSettings(dir: File): Boolean {
         val f = File(dir, FILE)
         if (!f.exists()) return false
+        return runCatching { locked(dir) { predates(dir) } }.getOrDefault(false)
+    }
+
+    /// Под блокировкой.
+    private fun predates(dir: File): Boolean {
+        val f = File(dir, FILE)
         return runCatching {
-            val text = locked<String?>(dir) { if (f.exists()) f.readText() else null }
-                ?: return@runCatching false
-            val j = JSONObject(text)
+            if (!f.exists()) return@runCatching false
+            val j = JSONObject(f.readText())
             if (j.optInt("format", 0) != FORMAT) return@runCatching false
             val mark = j.opt(REPLACED_KEY)
             if (mark == null || mark == JSONObject.NULL || mark == false) return@runCatching false

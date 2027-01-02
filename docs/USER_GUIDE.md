@@ -3915,6 +3915,19 @@ The app icon shortcut does the same: a long press on the icon shows
 **Connect** or **Disconnect**, depending on the VPN state.
 Shortcuts work on Android 11 and newer.
 
+Widgets are put on the home screen as with any app: a long press on an empty
+place → **Widgets** → L×Box. There are three:
+
+- **button** — turns the VPN on and off; while it is connecting, a tap cancels
+  the connection;
+- **button with status** — the same and the current server;
+- **servers** — a list with delays. A tap on a server picks it; with the VPN off
+  the pick applies at the next start. A tap on the Direction name shows the next
+  Direction.
+
+On the first start Android asks for the VPN permission right over the home
+screen. The light or dark look follows the phone theme.
+
 While connected, the notification carries **Stop** and **🔄 Restart** buttons.
 With a running Tailscale node that allows Taildrop it also carries **📋 Send**: a
 small window over the current app sends the clipboard text (or a link, to open

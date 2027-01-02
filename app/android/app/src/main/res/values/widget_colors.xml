@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Виджеты: цвета приложения (фирменный индиго), светлая тема. Тёмная — values-night. -->
+<resources>
+    <color name="widget_surface">#FBF8FF</color>
+    <color name="widget_on_surface">#1B1B21</color>
+    <color name="widget_on_surface_variant">#5D5D68</color>
+    <color name="widget_primary">#515B92</color>
+    <color name="widget_on_primary">#FFFFFF</color>
+    <color name="widget_container">#DEE0FF</color>
+    <color name="widget_on_container">#394379</color>
+    <color name="widget_track">#D5D6EA</color>
+    <color name="widget_delay_good">#2E7D32</color>
+    <color name="widget_delay_fair">#B45F06</color>
+    <color name="widget_delay_bad">#BA1A1A</color>
+</resources>

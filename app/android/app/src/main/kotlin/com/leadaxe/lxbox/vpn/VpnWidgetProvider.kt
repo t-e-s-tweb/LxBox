@@ -12,9 +12,9 @@ import android.util.Log
 import android.widget.Toast
 import com.leadaxe.lxbox.R
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
-class ServerWidgetProvider : VpnWidgetProvider()
-
+/// Круглая кнопка. Она же принимает нажатия всех трёх виджетов.
 open class VpnWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         VpnWidgets.refresh(context, done = goAsync()::finish)
@@ -22,10 +22,10 @@ open class VpnWidgetProvider : AppWidgetProvider() {
 
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, id: Int, options: Bundle,
-    ) = onUpdate(context, manager, intArrayOf(id))
+    ) = Unit // размеры — дело разметки
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        for (id in ids) NativeCache.setWidgetPage(context, id, null)
+        for (id in ids) NativeCache.setWidgetGroup(context, id, null)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -37,23 +37,85 @@ open class VpnWidgetProvider : AppWidgetProvider() {
     }
 }
 
+/// Полоса: кнопка, состояние и текущий сервер.
+class BarWidgetProvider : VpnWidgetProvider()
+
+/// Список серверов.
+class ServerWidgetProvider : VpnWidgetProvider()
+
+/// Виджеты домашнего экрана. Живут в процессе туннеля и рисуются по событиям:
+/// смена состояния, выбор сервера, проверка группы, новый конфиг, нажатие.
+/// Таймеров нет; время подключения считает сам рабочий стол (`Chronometer`),
+/// светлый и тёмный вид — ресурсы, их выбирает тема телефона.
 internal object VpnWidgets {
+    private const val TAG = "VpnWidgets"
     const val ACTION = "com.leadaxe.lxbox.widget."
     const val STOP = ACTION + "stop"
-    const val BROWSE = ACTION + "browse"
+    const val NEXT_GROUP = ACTION + "group"
     const val PICK = ACTION + "pick"
 
-    // Serialize taps and service updates. File reads and core calls stay off the main thread.
+    /// Ядро сразу после старта на список групп ещё не отвечает.
+    private const val CORE_RETRY_MS = 1_500L
+    private const val CORE_RETRIES = 4
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /// Нажатия и перерисовки — по одному, файлы и вызовы ядра — вне main.
     private val worker = Executors.newSingleThreadExecutor()
+
+    /// Перерисовка уже ждёт в очереди: события, пришедшие подряд, — одна.
+    private val queued = AtomicBoolean(false)
+
+    @Volatile
+    private var delays: Map<String, Map<String, Int>> = emptyMap()
+
+    private var coreRetries = 0
+
+    /// Выбор записан в очередь до старта. Служба отдаёт её ядру один раз
+    /// сразу после старта; выбор, сделанный во время подключения, мог
+    /// опоздать — тогда его отдаёт первая перерисовка от ядра.
+    private var queuedPick = false
+
+    /// Последний нарисованный список — его же отдаёт [WidgetListService].
+    @Volatile
+    private var latest: WidgetServers? = null
+
+    private data class Shown(val group: WidgetGroup?, val sha: String?)
+
+    /// Что показано в списке виджета: строки перечитываются, только если
+    /// изменились.
+    private val shown = HashMap<Int, Shown>()
+
+    /// Состояние для показа: отправленный старт — уже подключение.
+    fun status(): VpnStatus =
+        if (BoxVpnService.startOnItsWay) VpnStatus.Starting else TunnelState.status
+
+    fun onProcessStart(ctx: Context) {
+        val last = NativeCache.widgetStatus(ctx) ?: return
+        if (last != VpnStatus.Stopped.name) refresh(ctx)
+    }
+
+    /// Замеры окна: Направление → узел → мс.
+    fun setDelays(ctx: Context, raw: Map<*, *>) {
+        delays = raw.entries.associate { (group, nodes) ->
+            group.toString() to (nodes as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) ->
+                (v as? Number)?.let { k.toString() to it.toInt() }
+            }.toMap()
+        }
+        if (ids(ctx, ServerWidgetProvider::class.java).isNotEmpty()) refresh(ctx)
+    }
 
     fun refresh(context: Context, tap: Intent? = null, done: (() -> Unit)? = null) {
         val app = context.applicationContext
+        val plain = tap == null && done == null
+        if (plain && !queued.compareAndSet(false, true)) return
         BgLifecycle.hold()
         worker.execute {
+            if (plain) queued.set(false)
             try {
                 update(app, tap)
             } catch (e: Exception) {
-                Log.w("VpnWidgets", "Widget update failed", e)
+                Log.w(TAG, "widget update failed", e)
                 if (tap != null) showError(app)
             } finally {
                 done?.invoke()
@@ -62,63 +124,130 @@ internal object VpnWidgets {
         }
     }
 
-    private fun update(ctx: Context, tap: Intent?) {
-        val manager = AppWidgetManager.getInstance(ctx) ?: return
-        val compact = manager.getAppWidgetIds(ComponentName(ctx, VpnWidgetProvider::class.java))
-        val large = manager.getAppWidgetIds(ComponentName(ctx, ServerWidgetProvider::class.java))
-        if (compact.isEmpty() && large.isEmpty()) return
-
-        val id = tap?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
-        val action = tap?.action.orEmpty()
-        if (action == STOP && (id in compact || id in large) && TunnelState.status == VpnStatus.Started) {
-            BoxVpnService.stop(ctx)
-        }
-        val state = TunnelState.snapshot
-        for (widget in compact) {
-            val options = manager.getAppWidgetOptions(widget)
-            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-            manager.updateAppWidget(widget, WidgetViews(ctx, widget, state).compact(width))
-        }
-        if (large.isEmpty()) return
-
-        var servers = loadServers(ctx, state.status)
-        if (id in large && tap != null) {
-            val group = tap.getStringExtra("group")
-            if (group != null && action.startsWith(BROWSE)) {
-                NativeCache.setWidgetPage(ctx, id, group, tap.getIntExtra("page", 0))
-            }
-            if (group != null && action.startsWith(PICK) && state.status.canToggle) {
-                val member = tap.getStringExtra("member").orEmpty()
-                if (servers.configSha != tap.getStringExtra("config") || !servers.contains(group, member) ||
-                    !select(ctx, state.status, servers, group, member)
-                ) {
-                    showError(ctx)
-                }
-                servers = loadServers(ctx, state.status)
-            }
-        }
-        if (state.status != TunnelState.status) return // A newer refresh is queued.
-        for (widget in large) {
-            val options = manager.getAppWidgetOptions(widget)
-            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250)
-            val views = WidgetViews(ctx, widget, state).large(servers, height)
-            manager.updateAppWidget(widget, views)
-        }
+    fun refreshLater(ctx: Context, delayMs: Long) {
+        val app = ctx.applicationContext
+        main.postDelayed({ refresh(app) }, delayMs)
     }
 
-    private fun loadServers(ctx: Context, status: VpnStatus): WidgetServers =
-        runCatching { WidgetServers.load(ctx.filesDir, status) }.getOrElse {
-            Log.w("VpnWidgets", "Cannot read server list", it)
-            WidgetServers.empty
+    /// Серверы для строк списка: то, что уже нарисовано, или заново — если
+    /// процесс подняла сама прокрутка.
+    fun servers(ctx: Context): WidgetServers = latest ?: load(ctx, status())
+
+    private fun ids(ctx: Context, provider: Class<*>): IntArray =
+        runCatching {
+            AppWidgetManager.getInstance(ctx)?.getAppWidgetIds(ComponentName(ctx, provider))
+        }.getOrNull() ?: IntArray(0)
+
+    private fun update(ctx: Context, tap: Intent?) {
+        if (tap?.action == STOP) stop(ctx)
+        val state = TunnelState.snapshot
+        val status = status()
+        val buttons = ids(ctx, VpnWidgetProvider::class.java)
+        val bars = ids(ctx, BarWidgetProvider::class.java)
+        val lists = ids(ctx, ServerWidgetProvider::class.java)
+        val any = buttons.isNotEmpty() || bars.isNotEmpty() || lists.isNotEmpty()
+        WidgetDeathWatch.sync(ctx, any && state.status == VpnStatus.Started)
+        if (!any) {
+            NativeCache.setWidgetStatus(ctx, null)
+            latest = null
+            // Выбор ядра запоминается и без виджетов: поставленный при
+            // выключенном VPN виджет должен показать его, а не `default`.
+            if (state.status == VpnStatus.Started) rememberSelected(ctx)
+            return
         }
 
-    private fun select(
-        ctx: Context, status: VpnStatus, servers: WidgetServers, group: String, member: String,
-    ): Boolean {
-        if (TunnelState.status != status) return false
-        if (status == VpnStatus.Stopped) {
-            val sha = servers.configSha ?: return false
-            return PendingGroupPicks.queue(ctx.filesDir, sha, group, member)
+        var servers = load(ctx, status)
+        if (tap?.action == PICK) {
+            if (!pick(ctx, status, servers, tap)) showError(ctx)
+            servers = load(ctx, status)
+        }
+        val core = CoreSession.client
+        if (queuedPick && servers.live && core != null) {
+            queuedPick = false
+            val applied = PendingGroupPicks.applyIn(ctx.filesDir, PendingGroupPicks.coreOf(core), fresh = false)
+            if (applied > 0) servers = load(ctx, status)
+        }
+        val tapped = tap?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
+        if (tap?.action == NEXT_GROUP && tapped in lists) {
+            NativeCache.setWidgetGroup(ctx, tapped, servers.next(NativeCache.widgetGroup(ctx, tapped)))
+        }
+        latest = servers
+
+        val manager = AppWidgetManager.getInstance(ctx) ?: return
+        val views = WidgetViews(ctx, status, state.startedElapsedMs)
+        if (buttons.isNotEmpty()) manager.updateAppWidget(buttons, views.button())
+        if (bars.isNotEmpty()) manager.updateAppWidget(bars, views.bar(servers.main))
+        shown.keys.retainAll(lists.toSet())
+        for (id in lists) {
+            val now = Shown(servers.group(NativeCache.widgetGroup(ctx, id)), servers.configSha)
+            val before = shown.put(id, now)
+            val moved = before?.group?.tag != now.group?.tag
+            manager.updateAppWidget(id, views.list(id, servers, now.group, scroll = moved))
+            if (before != now) {
+                @Suppress("DEPRECATION")
+                manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)
+            }
+        }
+        NativeCache.setWidgetStatus(ctx, status.name)
+    }
+
+    private fun load(ctx: Context, status: VpnStatus): WidgetServers {
+        val servers = runCatching { WidgetServers.load(ctx, status, delays) }.getOrElse {
+            Log.w(TAG, "cannot read the server list: $it")
+            WidgetServers(emptyList())
+        }
+        if (status != VpnStatus.Started) {
+            coreRetries = 0
+        } else if (coreAnswered(ctx, servers.live)) {
+            remember(ctx, servers.groups.associate { it.tag to it.selected })
+        }
+        return servers
+    }
+
+    /// Без виджетов: только выбор групп.
+    private fun rememberSelected(ctx: Context) {
+        val groups = CoreSession.client?.groups()
+        if (!coreAnswered(ctx, !groups.isNullOrEmpty())) return
+        remember(ctx, groups.orEmpty().filter { it["selectable"] == true }
+            .associate { it["tag"].toString() to it["selected"] as? String })
+    }
+
+    private fun remember(ctx: Context, picks: Map<String, String?>) {
+        val known = picks.entries.mapNotNull { (k, v) -> v?.takeIf { it.isNotEmpty() }?.let { k to it } }
+        NativeCache.setLastSelected(ctx, NativeCache.lastSelected(ctx) + known)
+    }
+
+    private fun coreAnswered(ctx: Context, answered: Boolean): Boolean {
+        if (answered) {
+            coreRetries = 0
+        } else if (coreRetries++ < CORE_RETRIES) {
+            refreshLater(ctx, CORE_RETRY_MS)
+        }
+        return answered
+    }
+
+    /// Остановка и отмена подключения — тем же путём, что плитка.
+    private fun stop(ctx: Context) {
+        if (TunnelState.status == VpnStatus.Stopped && !BoxVpnService.startOnItsWay) {
+            // Процесс погиб при включённом VPN, и сторож собрался поднять его
+            // снова: человек нажал «отключить» — не поднимать.
+            if (BootReceiver.isVpnDesired(ctx)) {
+                BootReceiver.setVpnDesired(ctx, false)
+                VpnWatchdog.disarm(ctx)
+            }
+            return
+        }
+        if (TunnelState.status != VpnStatus.Stopping) BoxVpnService.stop(ctx)
+    }
+
+    private fun pick(ctx: Context, status: VpnStatus, servers: WidgetServers, tap: Intent): Boolean {
+        val group = tap.getStringExtra("group") ?: return false
+        val member = tap.getStringExtra("member") ?: return false
+        if (!servers.contains(group, member)) return false
+        if (servers.group(group)?.selected == member) return true
+        if (status != VpnStatus.Started) {
+            val sha = tap.getStringExtra("config") ?: return false
+            return PendingGroupPicks.queue(ctx.filesDir, sha, group, member).also { if (it) queuedPick = true }
         }
         val client = CoreSession.client ?: return false
         if (client.selectOutbound(group, member) != null) return false
@@ -128,8 +257,6 @@ internal object VpnWidgets {
     }
 
     private fun showError(ctx: Context) {
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(ctx, L10n.str(ctx, R.string.widget_error), Toast.LENGTH_SHORT).show()
-        }
+        main.post { Toast.makeText(ctx, L10n.str(ctx, R.string.widget_error), Toast.LENGTH_SHORT).show() }
     }
 }

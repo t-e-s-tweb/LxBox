@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 
 import '../../vpn/box_vpn_client.dart';
 import '../settings_storage.dart';
+import '../home_widget_sync.dart';
 import 'event_emitter.dart';
 
 /// §605 — привести автоматизацию в соответствие с хранилищем: перечитать
@@ -43,5 +44,6 @@ Future<void> pushDirectionAutoTags() async {
     final directions = await SettingsStorage.getDirections();
     await BoxVpnClient.I
         .setDirectionAutoTags([for (final d in directions) d.autoTag]);
+    await pushDirectionLabels({for (final d in directions) d.tag: d.displayLabel});
   } catch (_) {}
 }

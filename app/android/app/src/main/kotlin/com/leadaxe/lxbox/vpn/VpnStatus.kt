@@ -7,10 +7,10 @@ enum class VpnStatus {
     Stopping;
 
     val nativeName: String get() = name
-
-    val canToggle: Boolean get() = this == Started || this == Stopped
 }
 
-// Even calling prepare in proxy mode can displace another app's VPN.
+/// Согласие на VPN, которое надо спросить перед стартом; `null` — не надо.
+/// В режиме без TUN `prepare` не зовётся: он сам отбирает VPN у другого
+/// приложения.
 internal inline fun <T> vpnConsent(hasTun: Boolean, prepare: () -> T?): T? =
     if (hasTun) prepare() else null
