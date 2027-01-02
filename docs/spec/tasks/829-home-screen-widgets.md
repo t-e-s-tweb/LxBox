@@ -67,8 +67,15 @@ rows), `WidgetConnectActivity` (turning on), `WidgetDeathWatch`.
   (`WidgetListService`). From Android 15 the rows go inside the widget view, in one
   parcel with the header: with the service these versions collect the list on
   their own, and “the list changed” took the previous view and put it over the new
-  one (the chip stayed “VPN ①” over the list of VPN ②). The parcel has a cap of
-  800 kB, over a thousand rows; a row carries few actions.
+  one (the chip stayed “VPN ①” over the list of VPN ②).
+  The system hands the view to the home screen by a oneway call, and for those the
+  Binder buffer of a process is halved: 520 kB for all senders. On overflow the
+  system takes the home screen for dead and the widgets of all apps on it freeze.
+  So the rows of all lists together are limited to 240 kB, two redraws in a row
+  fit. By calculation from the Android 16 sources a row takes 500–700 bytes: 300
+  servers with names up to 60 characters fit, with usual names about 450. With
+  two lists on the home screen each gets half. The selected server is
+  always in the list, even beyond the limit; the rest are chosen in the app.
 
 ### The process died with the VPN on
 

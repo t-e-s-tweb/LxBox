@@ -165,6 +165,25 @@ class VpnWidgetTest {
         }
     }
 
+    @Test
+    fun `the list is cut by size and keeps the selected server`() {
+        val all = (0 until 10).toList()
+        fun fit(selected: Int, max: Int) = WidgetViews.fit(10, selected, max) { if (it == selected) 15 else 10 }
+        assertEquals(all, fit(-1, 100))
+        assertEquals(all, fit(4, 105))
+        assertEquals(all, fit(9, 105))
+        assertEquals(listOf(0, 1, 2), fit(-1, 39))
+        assertEquals(listOf(0, 1, 2, 9), fit(9, 45))
+        assertEquals(listOf(0, 1, 2), fit(1, 35))
+        assertEquals(emptyList<Int>(), WidgetViews.fit(0, -1, 100) { 10 })
+        for (selected in -1..9) for (max in 15..120) {
+            val kept = fit(selected, max)
+            assertTrue(kept.map { if (it == selected) 15 else 10 }.sum() <= max)
+            assertEquals(kept.sorted().distinct(), kept)
+            if (selected >= 0) assertTrue(selected in kept)
+        }
+    }
+
     private fun row(kind: WidgetNodeKind, delay: Int?, flag: String? = null) =
         WidgetNode("t", kind, "N", flag, delay)
 

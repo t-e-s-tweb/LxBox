@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.Parcel
 import android.view.View
 import android.widget.RemoteViews
-import androidx.annotation.RequiresApi
 import com.leadaxe.lxbox.MainActivity
 import com.leadaxe.lxbox.R
 
@@ -89,7 +88,7 @@ internal class WidgetViews(
         })
     }
 
-    fun list(id: Int, servers: WidgetServers, group: WidgetGroup?, scroll: Boolean): RemoteViews =
+    fun list(id: Int, servers: WidgetServers, group: WidgetGroup?, scroll: Boolean, lists: Int): RemoteViews =
         RemoteViews(ctx.packageName, R.layout.widget_servers).apply {
             power(R.id.widget_power, R.drawable.widget_off_tonal)
             setTextViewText(R.id.widget_status, statusText)
@@ -112,8 +111,31 @@ internal class WidgetViews(
                 strings.getString(if (servers.outdated) R.string.widget_outdated else R.string.widget_empty))
             setOnClickPendingIntent(R.id.widget_empty, openApp())
 
+            var at = group?.nodes?.indexOfFirst { it.tag == group.selected } ?: -1
+            val template = tapIntent(ctx, VpnWidgets.PICK, id)
             if (ROWS_INLINE) {
-                setRemoteAdapter(R.id.widget_list, rows(ctx, group, servers.configSha))
+                val nodes = group?.nodes.orEmpty()
+                val built = HashMap<Int, RemoteViews>()
+                val parcel = Parcel.obtain()
+                val kept = try {
+                    fit(nodes.size, at, ROWS_MAX_BYTES / lists.coerceAtLeast(1)) { i ->
+                        val before = parcel.dataSize()
+                        row(ctx, group!!, nodes[i], null).also { built[i] = it }.writeToParcel(parcel, 0)
+                        parcel.dataSize() - before
+                    }
+                } finally {
+                    parcel.recycle()
+                }
+                at = kept.indexOf(at)
+                // Обычная и выбранная строки — две разметки, даже если выбранной нет.
+                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
+                for (i in kept) items.addItem(i.toLong(), built.getValue(i))
+                setRemoteAdapter(R.id.widget_list, items.build())
+                // Направление и конфиг — в шаблоне, а не в каждой строке: строка
+                // легче. Адрес делает шаблоны разных Направлений разными
+                // `PendingIntent`: запоздалое нажатие не уйдёт в другое.
+                template.putExtra("group", group?.tag).putExtra("config", servers.configSha)
+                    .setData(Uri.fromParts("widget", "${servers.configSha}/${group?.tag}", null))
             } else {
                 val rows = Intent(ctx, WidgetListService::class.java)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -126,9 +148,8 @@ internal class WidgetViews(
             // назван явно и закрыт для других приложений.
             val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
             setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(
-                ctx, id, tapIntent(ctx, VpnWidgets.PICK, id), PendingIntent.FLAG_UPDATE_CURRENT or mutable,
+                ctx, id, template, PendingIntent.FLAG_UPDATE_CURRENT or mutable,
             ))
-            val at = group?.nodes?.indexOfFirst { it.tag == group.selected } ?: -1
             if (scroll && at >= 0) setScrollPosition(R.id.widget_list, at)
         }
 
@@ -139,26 +160,27 @@ internal class WidgetViews(
         /// его поверх нового — чип оставался «VPN ①» над списком VPN ②.
         val ROWS_INLINE = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
-        /// Потолок строк в посылке: у неё около 1 МБ на всё, система берёт
-        /// столько же. Это больше тысячи строк.
-        private const val ROWS_MAX_BYTES = 800_000
+        /// Потолок строк всех списков вместе. Рабочему столу вид уходит
+        /// oneway-вызовом, а под такие у его процесса половина буфера Binder —
+        /// 520 КБ на всех отправителей. Не влезло — система считает рабочий
+        /// стол погибшим, и на нём замирают виджеты всех приложений. Берём
+        /// меньше половины: две перерисовки подряд тоже проходят.
+        private const val ROWS_MAX_BYTES = 240_000
 
-        @RequiresApi(Build.VERSION_CODES.S)
-        private fun rows(ctx: Context, group: WidgetGroup?, sha: String?): RemoteViews.RemoteCollectionItems {
-            // Обычная и выбранная строки — две разметки, даже если выбранной нет.
-            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
-            val size = Parcel.obtain()
-            try {
-                for ((i, node) in group?.nodes.orEmpty().withIndex()) {
-                    val row = row(ctx, group!!, node, sha)
-                    row.writeToParcel(size, 0)
-                    if (size.dataSize() > ROWS_MAX_BYTES) break
-                    items.addItem(i.toLong(), row)
+        /// Строки, которые помещаются в [max] байт: начало списка и [selected],
+        /// где бы он ни был (-1 — не выбран). [size] — размер строки.
+        fun fit(count: Int, selected: Int, max: Int, size: (Int) -> Int): List<Int> {
+            val out = ArrayList<Int>()
+            var left = max - if (selected in 0 until count) size(selected) else 0
+            for (i in 0 until count) {
+                if (i != selected) {
+                    left -= size(i)
+                    if (left < 0) break
                 }
-            } finally {
-                size.recycle()
+                out += i
             }
-            return items.build()
+            if (selected in out.size until count) out += selected
+            return out
         }
 
         private fun tapIntent(ctx: Context, action: String, id: Int) =
@@ -186,10 +208,10 @@ internal class WidgetViews(
                 if (selected) {
                     setContentDescription(R.id.widget_name, strings.getString(R.string.widget_selected, name))
                 }
-                setOnClickFillInIntent(R.id.widget_row, Intent()
-                    .putExtra("group", group.tag)
-                    .putExtra("member", node.tag)
-                    .putExtra("config", sha))
+                setOnClickFillInIntent(R.id.widget_row, Intent().putExtra("member", node.tag).apply {
+                    // Без [sha] Направление и конфиг несёт шаблон списка.
+                    if (sha != null) putExtra("group", group.tag).putExtra("config", sha)
+                })
             }
         }
 
