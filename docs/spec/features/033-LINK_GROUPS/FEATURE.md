@@ -84,11 +84,10 @@ planned check named.
   `group_member_dropped` warning; there is no substitution by a matching name.
   **Witness:** `no witness`; unit "a direction link to a node tag does not
   resolve". **Mutation:** resolving by the tag alone.
-- **P5. Links survive a rename and a move.** Renaming a node, a chain or
-  another group and moving a node to another folder rewrite member links in
-  the same operation that rewrites detours and chain positions. A Direction
-  tag is immutable in L×Box (only the label changes), so a `direction` link
-  has nothing to be rewritten by. Deleting a node, chain, group, Direction,
+- **P5. Links survive a rename and a move.** Renaming a node, a chain, a
+  Direction or another group and moving a node to another folder rewrite member links in
+  the same operation that rewrites detours and chain positions.
+  Changing the title of a Direction touches no links. Deleting a node, chain, group, Direction,
   folder or subscription removes the link, and the confirmation names the
   groups that lose it. A member link to a deleted Direction is removed, not
   retargeted to `vpn-1` the way a detour is. Deleting a group behaves as

@@ -230,6 +230,19 @@ LinkGroup retargetGroupRootNodeMembers(
   ]);
 }
 
+/// Переписать членов вида `direction` по [retarget] (переименованное
+/// Направление и его двойник). Без изменений — тот же объект.
+LinkGroup retargetGroupDirectionMembers(
+    LinkGroup g, Map<String, String> retarget) {
+  String? toOf(GroupMember m) =>
+      m.type == GroupMemberType.direction ? retarget[m.link.tag] : null;
+  if (!g.members.any((m) => toOf(m) != null)) return g;
+  return g.copyWith(members: [
+    for (final m in g.members)
+      if (toOf(m) case final String to) m.withLink(NodeLink(tag: to)) else m,
+  ]);
+}
+
 /// Снять корневых членов вида `node` с тегом [tag] (удалённая группа).
 /// Без изменений — тот же объект.
 LinkGroup dropGroupRootNodeMembers(LinkGroup g, String tag) {

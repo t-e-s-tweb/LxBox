@@ -245,17 +245,31 @@ POST /warp[?rebuild=true]                      Registers a WARP node (same path 
                                                                  "ib":"chrome","jc":4,"jmin":40,"jmax":70}}
                                                   ?rebuild=true → regenerate config + reload core.
 GET  /warp/servers[?tag=<tag>]                 The lists of Server and Port in the settings of a WARP server:
-                                                  {network_ipv6, wireguard:{direct:[{server,recommended?,http?}],
-                                                  nat64_list:[{server,nat64,country,needs_ipv6,slower?}], ports,
-                                                  fallback_ports?, nat64_ports}, masque:{…}}. http in direct = the
-                                                  versions of HTTP that answered there in our checks; not a
-                                                  limit, an address without it may answer too. NAT64 = the same
+                                                  {network_ipv6, wireguard:{direct:[{server,recommended?,
+                                                  needs_ipv6?,http?}], blocks:[{block,needs_ipv6?,
+                                                  zero_trust?}], nat64_list:[{server,nat64,country,
+                                                  needs_ipv6}], ports,
+                                                  fallback_ports?, nat64_ports}, masque:{…, blocks:[{block,
+                                                  http,handshake_detour}], reliable_ports}}. http = the HTTP
+                                                  versions the address works over; handshake_detour = it can
+                                                  be used with one, handshake_detour_udp_only = only if
+                                                  the jump server carries UDP (core 1.15.0-lx.1-rc.19,
+                                                  not with "handshake_detour_mode":"h2"). block = send it as "server" and a random
+                                                  address of it is set. zero_trust = addresses of
+                                                  the Cloudflare Zero Trust client: a usual WARP server
+                                                  over MASQUE does not open there, the dice never takes them.
+                                                  They have http but no handshake_detour: not checked with one.
+                                                  reliable_ports: the others do not open over HTTP/3 on
+                                                  every network. Any other address and port may be set too. NAT64 = the same
                                                   WARP server through a public NAT64 gateway: the exit country becomes the
                                                   country of the gateway, all traffic goes through the gateway, and it
-                                                  is reached only over IPv6: from the network (network_ipv6) or from
+                                                  is reached only over IPv6: from the network (network_ipv6,
+                                                  null = unknown) or from
                                                   another WARP server set as "detour". With tag: the lists of this
-                                                  server, its server, port, vhttp and http2_hint (MASQUE, see PATCH
-                                                  /nodes/{tag}), nat64 (gateway or null) and detour_hint
+                                                  server, its server, port, vhttp and http_hint (MASQUE, see PATCH
+                                                  /nodes/{tag}), nat64 (gateway or null), ipv6_warning (the
+                                                  address needs IPv6, the network has none and there is no
+                                                  detour) and detour_hint
                                                   {kind: network|noIpv6|detour|detourNoIpv6, text, warning,
                                                   use_as_detour?}. Set: PATCH /nodes/{tag} {"server","port"}, then
                                                   {"detour": use_as_detour}.
@@ -553,21 +567,41 @@ PATCH  /nodes/{tag}[?rebuild=true]              Detour of one node by tag (as in
                                                  name WARP opens with without the detour. Without a handshake
                                                  detour the key does nothing. /subs and /folders show it next
                                                  to handshake_detour.
+                                                 Or {"handshake_detour_mode": "auto"|"h3"|"h2"}, only for
+                                                 WARP over MASQUE: how WARP opens through the handshake
+                                                 detour. "auto" (default) = first over UDP of that server,
+                                                 and if that does not work, through a temporary HTTP/2
+                                                 tunnel; "h3" = UDP only, without UDP the server does not
+                                                 open; "h2" = the temporary tunnel at once, a server with
+                                                 TCP only is enough. Needs core 1.15.0-lx.1-rc.19: an
+                                                 older one always uses the temporary tunnel, the answer
+                                                 then has a warning. Shown in /subs and /folders.
                                                  Or {"vhttp": "auto"|"h3"|"h2"}, only for WARP over MASQUE: the
                                                  HTTP version. "auto" = HTTP/3 first, HTTP/2 if it does not
                                                  connect; "h3" = only HTTP/3, over UDP; "h2" = only HTTP/2, over
                                                  TCP, try it if UDP is blocked. "h2" → 400 with a handshake
-                                                 detour; null = "auto". http2_hint {text, use:{server,port}} in
-                                                 the answer: what to try if the server does not connect over
-                                                 HTTP/2; the address is not changed by itself. /subs and /folders
+                                                 detour; null = "auto". http_hint {text, use:{server,port}} in
+                                                 the answer: the address does not take this version, or the
+                                                 port may not; the address is not changed by itself. A block
+                                                 of GET /warp/servers as "server" sets a random address of
+                                                 it. /subs and /folders
                                                  show the version.
-                                                 Or {"server": "<address>", "port": N}, together or one of them:
+                                                 Or {"server": "<address or block>", "port": N}, or one of them:
                                                  the WARP server this node connects to, both transports; the
                                                  known ones and the NAT64 gateways: GET /warp/servers. The rest
                                                  of its text stays; back = the old address.
                                                  Or {"sni": "<domain>"|null}: the SNI of a WARP over MASQUE
                                                  server; the rest of its text stays. null = the name of the core,
                                                  www.cloudflare.com. Acts the next time WARP opens.
+                                                 Or {"direct_via_detour": true|false}, only for Tailscale: true =
+                                                 the direct connections between devices also go through the detour
+                                                 of the node, its own or of its folder; false (default) = they
+                                                 bypass it, and the other devices see the real address of this
+                                                 one. The detour server must carry UDP. 400 with the reason: a
+                                                 listening port (listen_port, relay_server_port) or a
+                                                 wireguard_dialer.detour of its own in the server JSON. Without a
+                                                 detour it is saved with a warning and acts when one is set.
+                                                 /subs and /folders show it.
 
 === Assistant (§750 — AI assistant functions for an agent on a computer) ===
 
@@ -616,7 +650,7 @@ POST   /directions[?rebuild=true]                Create. Body optional: {"label"
                                                  Rejected tags → 409 with the machine reason in the message:
                                                  empty | reserved (direct-out/block/dns-out/…) | duplicate |
                                                  auto_twin (collides with an existing "<tag>-auto" twin).
-PATCH  /directions/{tag}[?rebuild=true]          Partial update: {label,enabled,include_direct,include_block,prefer_block,
+PATCH  /directions/{tag}[?rebuild=true]          Partial update: {tag,label,enabled,include_direct,include_block,prefer_block,
                                                  node_filter,node_filter_invert,default_filter,include,
                                                  interrupt_exist_connections,auto,detour}.
                                                  include = tags of OTHER directions offered as options inside
@@ -624,7 +658,12 @@ PATCH  /directions/{tag}[?rebuild=true]          Partial update: {label,enabled,
                                                  (order is set by /directions/reorder).
                                                  auto is MERGED into current urltest options (nested balancer
                                                  merges too); "auto":null disables the urltest twin.
-                                                 tag is immutable; vpn-1 cannot be disabled (409).
+                                                 Another tag renames the direction: rules, DNS, detours, chains,
+                                                 groups and its server choice follow. Hand-written JSON (rules,
+                                                 mixins) and automation outside the app do not: the answer carries
+                                                 "renamed":{"from","json_mentions"}. A taken or reserved tag → 409;
+                                                 the tag of vpn-1 cannot be changed (409).
+                                                 vpn-1 cannot be disabled (409).
                                                  node_filter/default_filter are validated as regex (400 on bad).
                                                  detour:true allows picking the direction as a server/folder/
                                                  subscription detour target (gear direction). The direction stays
@@ -892,6 +931,7 @@ POST   /folders/{id}/move-server[?rebuild=true]
                                                  personal override detour moves onto the members)
 POST   /folders/{id}/probe                     Headless "Test servers" run; results in the response.
                                                  Body optional {"url":"...","timeout_ms":N} (defaults =
+                                                 ping_url and ping_timeout_ms of the folder, else the
                                                  global ping_options). Per-member statuses: ok|failed|broken|
                                                  invalid|not_in_config|pending (+delay_ms on ok).
                                                  With VPN running, disabled members are not in the live
@@ -1008,7 +1048,8 @@ POST /usage/send                              Check and send now without the ran
 GET  /tailscale?tag=T                          What the Network tab of a Tailscale node shows: backend_state, health, self, exit_node, devices:
                                                  {name,dns_name,ips,os,online,path,endpoint,derp_region,last_handshake,last_seen}. 409 VPN off.
 POST /tailscale/ping?tag=T&peer=P[&seconds=5]  Tailscale ping of a device (id, name, MagicDNS name or IP; 1..20 s) → answers:[{latency_ms,
-                                                 direct,endpoint,relay}|{error}]; empty = no answer. Changes nothing.
+                                                 direct,via_detour?,endpoint,relay}|{error}]; via_detour = the direct connection goes through the
+                                                 detour of the node; empty = no answer. Changes nothing.
 
 === Taildrop (§707) ===
 
@@ -1106,7 +1147,16 @@ GET  /nodes/status?tag=T                       WireGuard/AWG node in the core: s
                                                  this session: the server does not answer), rx, tx, session_rx, session_tx}]
                                                  A WARP MASQUE node (type masque-client) answers {type, state (connecting|up|down|asleep),
                                                  transport (h3|h2|h1), connected_s_ago, last_error, last_error_s_ago, http3_error (why
-                                                 HTTP/3 gave way to HTTP/2), http3_error_s_ago, handshake_detour}; null = none. Errors
+                                                 HTTP/3 gave way to HTTP/2), http3_error_s_ago, handshake_detour (the server it was
+                                                 opened through), handshake_detour_udp (ok|failed), handshake_detour_tunnel (the
+                                                 temporary HTTP/2 tunnel: failed|open|ok), handshake_detour_moved (true = on the direct
+                                                 line), handshake_detour_failure (helper = that server does not connect | no_udp = it
+                                                 carries no UDP, set "handshake_detour_mode" to "auto" | server_no_http2 = the WARP
+                                                 address opens only through a server with UDP | server_no_http3 = pick another WARP
+                                                 address | handshake = WARP did not open the tunnel | direct_line = the network passes
+                                                 no UDP to WARP), handshake_detour_stage (udp|tunnel|moving, while it opens; with auto
+                                                 udp > moving > tunnel > moving, up to 12 s). These five need core 1.15.0-lx.1-rc.19};
+                                                 null = none. Errors
                                                  stay after a success: with state up, last_error is a past one
 POST /nodes/test[?direction=D][&source=S][&protocol=vless,trojan][&name=*mask*][&fastest=N][&wait=25]
                                                  Test servers, wait for the end and get a short table. No filters — every
@@ -1137,6 +1187,10 @@ POST /action/clear-dns-cache                   Drop cached DNS answers of the ru
 
 GET /diag/dump                                 Full JSON pack from DumpBuilder.build (config + vars + subs + log + stderr + exit_info + logcat).
 GET /diag/exit-info                            ApplicationExitInfo (up to 16 system exits, with process, pid, self-exit summary); empty array on API <30.
+GET /diag/vpn-starts                           The last 20 VPN starts, oldest first: timestamp (ms), source (window|window_api|tile|widget|notification|
+                                                 automation|assistant|boot|always_on|watchdog|system_restart), result (started|refused|
+                                                 cancelled|ignored|died|starting), reason and detail of a refusal, duration_ms. Survives
+                                                 the death of the VPN process; no names, addresses or keys. In /diag/dump as vpn_starts.
 GET /diag/logcat?count=N&level=L               Logcat tail of our process (N=50..5000, default 1000; level=V|D|I|W|E|F, default E).
 GET /diag/stderr                               filesDir/stderr.log content (Go panic stacktrace from libbox).
 GET /diag/applog?prev=true|false|all           AppLog entries; `prev` filters by fromPreviousSession (default `all`).
@@ -1146,7 +1200,10 @@ GET /diag/pprof?profile=P&query=Q            pprof snapshot via libbox PProfServ
 
 PUT    /settings/route_final                   body {"outbound":"..."}
 GET|PUT /settings/node_sort                    body {"mode":"defaultOrder|latencyAsc|nameAsc|manual|", "order"?:["tag",...]};
-                                                 another mode → 400
+                                                 another mode → 400. Used by the directions without a sort of their own
+GET /settings/node_sort/directions             Directions with their own sort: {directions:{tag:{mode,order?}}}
+GET|PUT|DELETE /settings/node_sort/directions/{tag}  Sort of one direction. PUT body {"mode":"defaultOrder|latencyAsc|nameAsc|manual",
+                                                 "order"?:["tag",...]}; no order → the order stays; DELETE → back to the common sort
 GET /settings/enabled_groups                   Old list, not used by the build. PUT → 409: use PATCH /directions/{tag}
                                                  {"enabled": true|false}
 GET|PUT /settings/vpn_mode                     body partial {mode,proxy_protocol,proxy_port,proxy_listen,proxy_auth,proxy_user,proxy_pass,
@@ -1407,7 +1464,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/action/pathmtu', 'params': {'target': 'host or IP (default 8.8.8.8)', 'limit': '576..9000: search ceiling, sizes above the interface MTU are probed too (default: the interface MTU)'}, 'description': '§725: Path MTU past the tunnel (ICMP echo with DF on the physical network, binary search up to the interface MTU or limit). Sync, up to ~25 s → {target,ip,iface,transport,iface_mtu,vpn_running,path_mtu,status:ok|unreachable|no_network|below_floor|cancelled|error,recommend:{wireguard,masque}|null,probes:[{size,status,rtt_ms}]}'},
     // WARP
     {'method': 'POST', 'path': '/warp', 'params': {'rebuild': 'true|false'}, 'body': '{licenseKey?, endpoint?, obfuscate?, forceNew?, quicParams?:{sni,ip,ib,jc,jmin,jmax}}', 'description': 'Register Cloudflare WARP node (same path as Get WARP wizard). All fields optional. obfuscate=true → QUIC masquerade via quicParams. ?rebuild=true regenerates config.'},
-    {'method': 'GET', 'path': '/warp/servers', 'params': {'tag': 'tag of a WARP server'}, 'description': 'Servers, NAT64 gateways and ports a WARP server may use → {network_ipv6, wireguard:{direct,nat64_list,ports,fallback_ports?,nat64_ports}, masque:{…}}; with tag: the lists of that server, its server, port, nat64 and detour_hint {kind,text,warning,use_as_detour?}. http in direct = the versions of HTTP that answered there in our checks; not a limit, an address without it may answer too. NAT64 changes the exit country and needs IPv6 from the network or from a WARP server in detour'},
+    {'method': 'GET', 'path': '/warp/servers', 'params': {'tag': 'tag of a WARP server'}, 'description': 'Servers, NAT64 gateways and ports a WARP server may use → {network_ipv6, wireguard:{direct,blocks,nat64_list,ports,fallback_ports?,nat64_ports}, masque:{…}}; with tag: the lists of that server, its server, port, nat64 and detour_hint {kind,text,warning,use_as_detour?}. block = send it as server, a random address of it is set; zero_trust = addresses of the Cloudflare Zero Trust client, a usual MASQUE server does not open there, no handshake_detour = not checked with one. masque also has http and handshake_detour in direct and blocks, and reliable_ports (the others do not open over HTTP/3 on every network); http = the HTTP versions the address works over. Any other address and port may be set too. NAT64 changes the exit country and needs IPv6 from the network or from a WARP server in detour'},
     {'method': 'GET', 'path': '/warp/last-attempt', 'description': 'Last WARP registration attempt → {attempt:{started_at,network_type,ok,final_host,final_mode,split_used,bypassed,attempts:[{host,mode,address,http_status,ok,stages:[{stage:DNS|TCP|TLS|HTTP|Response,ms,error?}]}]}|null}'},
     {'method': 'POST', 'path': '/warp/quick', 'body': '{retry?:awg|masque, url?, timeout_ms?}', 'description': 'WARP quick start headless: registrations (cache first), 15 candidates per transport tested in order, kept nodes into a new folder WARP (WARP 2… if taken; auto-select), plus up to three servers through a NAT64 gateway with another exit country (nat64:[…]); retry adds to the last run\'s folder. VPN not started; VPN on → 409. Sync up to ~7 min → {ok,steps,transports:[{name,tested,kept,summary}],outcome,outcome_text,folder?,bypassed?}'},
     // Rules
@@ -1422,7 +1479,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET', 'path': '/subs', 'params': {'reveal': 'true|false (default false → URLs masked)'}, 'description': 'Alias /state/subs'},
     {'method': 'GET', 'path': '/subs/{id}', 'params': {'reveal': 'true|false', 'warnings': 'true|false (default false)'}, 'description': 'Single entry. warnings=true (feature 478): adds origin_kind, source_kind and per-node PARSE warnings under `warnings` — {tag: [{code, severity, path, value, params, title_en, text_en}]}, pinned English; every node present, empty list when none. code/path/value/title_en are null for app-local warnings; text_en is always there. Off by default — on 500 nodes it is dead weight.'},
     {'method': 'POST', 'path': '/subs', 'params': {'rebuild': 'true|false'}, 'body': '{"input":"<url|URI|WG-conf|JSON-outbounds>"}', 'description': 'Create via parser pipeline (JSON may create several entries) → 201 {id, kind, tags} or {ids, count, tags}; tags = final config tags. Rejected input → 400 with top-level dropped[] (parse reasons), nothing created. A detour or handshake_detour in the pasted JSON is kept when the server it names is in the same text; otherwise the link is dropped and the server is still added: "links_removed":[{tag,field,target}] and "links_note" in the answer'},
-    {'method': 'PATCH', 'path': '/subs/{id}', 'params': {'rebuild': 'true|false', 'reveal': 'true|false'}, 'body': 'Any subset: {raw,enabled,name,url,tag_prefix,update_interval_hours,override_detour,register_detour_servers,register_detour_in_auto,use_detour_servers,replace_detour_chain,detour_only_missing,on_update_action,import_rules_enabled,identity,tls,replace}; force:true lets raw change the node type', 'description': 'Update an entry. The whole body is checked first: a bad field → 400, nothing changed. raw (UserServer only) = the node\'s own text as a string: link, WireGuard .conf, sing-box/Xray JSON; saved the same way as the Source tab of the node: id, position, enabled, override_detour, tls stay, a new tag renames the node and links to it follow; a changed body lifts a core_reject verdict and turns the node back on unless enabled is sent too. Read it with GET /subs/{id}?reveal=true, edit, send back. Empty, unparsable, several nodes → 400, refused by the core → 422, the old node stays; another node type (vless → trojan) → 409 unless "force": true is in the body; a name another own server, direction, chain or group has → 409 with a free one in "suggested"; folder (use PATCH /folders/{id}/members/{idx}) or subscription → 409. Document parts other than outbounds/endpoints are not kept → "raw_extras_dropped": true. raw is returned only with reveal=true. tls (§636) = {fragment,record_fragment,fallback_delay,mixed_case_sni}: missing key keeps the field, null resets it to inherit (node → source → global); a bad fallback_delay → 400. Source level for a subscription/folder, node level for a standalone server. url is SubscriptionServers-only (no-op for UserServer). override_detour = node link {folder_id?, tag} (null clears; a string is read as {tag}). on_update_action: rebuild|reload|none. identity is a tristate: omit = keep, null = Default (global identity), object = Custom. The object patches the snapshot (initialised from globals on switch to Custom): {user_agent,send_hwid,hwid,device_os,ver_os,device_model} — so {"identity":{"send_hwid":true,"hwid":"<uuid>"}} enables HWID for this subscription only, leaving globals untouched. replace (folder or subscription) = one group instead of its servers: {mode:manual|auto|both,tag,auto}, null = the servers again; "lost_detours" in the answer = who had the group as detour and now goes without it.'},
+    {'method': 'PATCH', 'path': '/subs/{id}', 'params': {'rebuild': 'true|false', 'reveal': 'true|false'}, 'body': 'Any subset: {raw,enabled,name,url,tag_prefix,update_interval_hours,override_detour,register_detour_servers,register_detour_in_auto,use_detour_servers,replace_detour_chain,detour_only_missing,on_update_action,import_rules_enabled,identity,tls,replace,ping_url,ping_timeout_ms}; force:true lets raw change the node type', 'description': 'Update an entry. The whole body is checked first: a bad field → 400, nothing changed. raw (UserServer only) = the node\'s own text as a string: link, WireGuard .conf, sing-box/Xray JSON; saved the same way as the Source tab of the node: id, position, enabled, override_detour, tls stay, a new tag renames the node and links to it follow; a changed body lifts a core_reject verdict and turns the node back on unless enabled is sent too. Read it with GET /subs/{id}?reveal=true, edit, send back. Empty, unparsable, several nodes → 400, refused by the core → 422, the old node stays; another node type (vless → trojan) → 409 unless "force": true is in the body; a name another own server, direction, chain or group has → 409 with a free one in "suggested"; folder (use PATCH /folders/{id}/members/{idx}) or subscription → 409. Document parts other than outbounds/endpoints are not kept → "raw_extras_dropped": true. raw is returned only with reveal=true. tls (§636) = {fragment,record_fragment,fallback_delay,mixed_case_sni}: missing key keeps the field, null resets it to inherit (node → source → global); a bad fallback_delay → 400. Source level for a subscription/folder, node level for a standalone server. url is SubscriptionServers-only (no-op for UserServer). override_detour = node link {folder_id?, tag} (null clears; a string is read as {tag}). ping_url and ping_timeout_ms (folder only) = address and wait of its Test, null = the global ping_options. on_update_action: rebuild|reload|none. identity is a tristate: omit = keep, null = Default (global identity), object = Custom. The object patches the snapshot (initialised from globals on switch to Custom): {user_agent,send_hwid,hwid,device_os,ver_os,device_model} — so {"identity":{"send_hwid":true,"hwid":"<uuid>"}} enables HWID for this subscription only, leaving globals untouched. replace (folder or subscription) = one group instead of its servers: {mode:manual|auto|both,tag,auto}, null = the servers again; "lost_detours" in the answer = who had the group as detour and now goes without it.'},
     {'method': 'DELETE', 'path': '/subs/{id}', 'params': {'target': 'replacement target', 'rebuild': 'true|false'}, 'description': 'Remove entry. A server used by rules, route_final or DNS servers needs target (direct-out, enabled Directions, vpn-1; other → 400); without it → 409 with the references in "conflicts", nothing deleted.'},
     {'method': 'POST', 'path': '/subs/{id}/refresh', 'params': {'wait': 'true (45 s) or 1..60 seconds'}, 'description': 'Load the subscription again (SubscriptionServers only). Without wait the answer comes BEFORE it is loaded: a rebuild right after takes the previous servers. With wait — after loading and parsing: {last_update_status,last_update_at,nodes_count,changed}; not loaded → 502, not in time → 504 still_loading. The config is not rebuilt: POST /action/rebuild-config, then reload-vpn'},
     {'method': 'POST', 'path': '/subs/reorder', 'body': '{"order":[id,...]}', 'description': 'Reorder (exactly the current ids)'},
@@ -1436,7 +1493,7 @@ const Map<String, dynamic> _capabilityJson = {
     // Nodes (the emitter's side)
     {'method': 'GET', 'path': '/nodes/link', 'params': {'tag': '<tag> (required)', 'reveal': 'true|false (default false)'}, 'description': 'Export the node as a link — exactly what Copy link puts on the clipboard (NodeSpec.toUri()). tag is taken either as it stands in the config (with the subscription prefix) or bare; chain hops are searched too. uri carries credentials → only with reveal=true → {tag, protocol, uri, private_key}. Without reveal → {tag, protocol, private_key, error:"reveal required"}. Found but not expressible as a link (app-built nodes, groups) → {tag, protocol, error:"node has no link form"}, not a 404. No such node → 404.'},
     {'method': 'POST', 'path': '/nodes/{tag}/copy', 'params': {'rebuild': 'true|false'}, 'body': 'optional {"name":"..."}', 'description': 'Copy a server, as Duplicate in the app: the next row, disabled, name "X #2" or the given one (taken → 409). A subscription node → a single server → 201 {tag, entry_id, member?, kind, enabled:false}'},
-    {'method': 'PATCH', 'path': '/nodes/{tag}', 'params': {'rebuild': 'true|false'}, 'body': '{"detour": "<tag>" | {folder_id?, tag} | null} or {"handshake_detour": same} or {"handshake_detour_warmup": "auto"|true|false} or {"vhttp": "auto"|"h3"|"h2"} or {"warp_profile": true|false|null} or {"sni": "<domain>"|null} or {"server": "<address>", "port": N} (one or both, only WARP; GET /warp/servers)', 'description': 'Detour of one node by tag: single server → override_detour, folder member → its detour; subscription node → 409 (use PATCH /subs/{id}); no node → 404 → {ok, tag, entry_id, kind, detour}. handshake_detour = the server, Direction or group that Cloudflare WARP over MASQUE opens through. warp_profile (only WARP over WireGuard, core 1.15.0-lx.1-rc.15): true = the official WARP format, open connections survive a network change; false = off, also when the server JSON has the key; null = the default of the app, off now. If WARP does not connect, set false'},
+    {'method': 'PATCH', 'path': '/nodes/{tag}', 'params': {'rebuild': 'true|false'}, 'body': '{"detour": "<tag>" | {folder_id?, tag} | null} or {"handshake_detour": same} or {"handshake_detour_warmup": "auto"|true|false} or {"handshake_detour_mode": "auto"|"h3"|"h2"} or {"vhttp": "auto"|"h3"|"h2"} or {"warp_profile": true|false|null} or {"sni": "<domain>"|null} or {"direct_via_detour": true|false} or {"server": "<address or block>", "port": N} (one or both, only WARP; GET /warp/servers)', 'description': 'Detour of one node by tag: single server → override_detour, folder member → its detour; subscription node → 409 (use PATCH /subs/{id}); no node → 404 → {ok, tag, entry_id, kind, detour}. handshake_detour = the server, Direction or group that Cloudflare WARP over MASQUE opens through. warp_profile (only WARP over WireGuard, core 1.15.0-lx.1-rc.15): true = the official WARP format, open connections survive a network change; false = off, also when the server JSON has the key; null = the default of the app, off now. If WARP does not connect, set false. direct_via_detour (only Tailscale): true = direct connections between devices also go through the detour of the node; false = they bypass it'},
     // Assistant (§750)
     {'method': 'GET', 'path': '/assistant/overview', 'description': '{vpn_status, default_route, directions:[{tag,name,exit_count,current_exit}], connections:[{id,name,type,enabled,state}], sources:[{kind: folder|subscription, title, enabled, rule_target, make_group?}]}; rule_target = the name to put in "outbound" of a rule, null = send make_group {method,path,body} first'},
     {'method': 'GET', 'path': '/assistant/exits', 'params': {'direction': 'direction tag', 'q': 'case-insensitive substring (optional)'}, 'description': 'Exit names of a direction as written → {direction, exits (≤200), total, truncated}'},
@@ -1450,7 +1507,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'GET', 'path': '/directions', 'description': 'List routing directions (storage shape, snake_case) + read-only facts: exit_count, exits (tags, up to 50; up to 1000 for one direction), exits_from: core = the running core, config = the last built config (VPN off); null = not known: the direction is off or no config yet; config_stale = the settings are newer, POST /action/rebuild-config brings the list up to date; auto_selected: true = its auto node is selected now, false = another exit; absent = VPN off or not known yet'},
     {'method': 'GET', 'path': '/directions/{tag}', 'description': "Single direction (tag = the direction's outbound tag, e.g. vpn-1 or a custom one)"},
     {'method': 'POST', 'path': '/directions', 'params': {'rebuild': 'true|false'}, 'body': 'optional {"label":"...","tag":"..."} + any PATCH field', 'description': 'Create direction. No tag → first free vpn-N; a custom tag is accepted as-is. No cap on the number of directions. Rejected tag → 409 with the machine reason: empty|reserved|duplicate|auto_twin.'},
-    {'method': 'PATCH', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'body': 'Any subset: {label,enabled,include_direct,include_block,prefer_block,node_filter,node_filter_invert,default_filter,include,interrupt_exist_connections,auto,detour}', 'description': 'Partial update. prefer_block: with direct and block both on, the direction starts with block until a server is chosen; set by itself on a new direction, older ones start with direct. auto merges into current urltest options; "auto":null disables the twin. tag immutable; vpn-1 cannot be disabled. detour:true = direction selectable as detour target (stays a valid rule target; include_block allowed), vpn-1 included; detour:false resets detour references to None. Toggling detour renames the direction: the reserved gear prefix is added to/stripped from the stored label — responses carry the normalized label. Mutation responses carry "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
+    {'method': 'PATCH', 'path': '/directions/{tag}', 'params': {'rebuild': 'true|false'}, 'body': 'Any subset: {tag,label,enabled,include_direct,include_block,prefer_block,node_filter,node_filter_invert,default_filter,include,interrupt_exist_connections,auto,detour}', 'description': 'Partial update. prefer_block: with direct and block both on, the direction starts with block until a server is chosen; set by itself on a new direction, older ones start with direct. auto merges into current urltest options; "auto":null disables the twin. Another tag renames the direction with every reference to it, except hand-written JSON and outside automation (answer: "renamed":{from,json_mentions}); taken or reserved tag → 409; vpn-1 cannot be renamed or disabled. detour:true = direction selectable as detour target (stays a valid rule target; include_block allowed), vpn-1 included; detour:false resets detour references to None. Toggling detour renames the direction: the reserved gear prefix is added to/stripped from the stored label — responses carry the normalized label. Mutation responses carry "healed":{rules,detours,includes,chain_positions,dns_servers}.'},
     {'method': 'DELETE', 'path': '/directions/{tag}', 'params': {'target': 'replacement target, default vpn-1', 'rebuild': 'true|false'}, 'description': 'Remove direction. vpn-1 not deletable (409). Rules (outbound and outbound-type preset variables), route_final and DNS servers (outbound-type variables of template servers, body.detour of user servers) that name the direction or its <tag>-auto switch to one target: ?target= (any rule target — direct-out, an enabled direction, block — except the direction itself and its -auto; else 400), default vpn-1. Detour references reset to None; the tag is stripped from every other direction include[], chain positions and auto group members. Response carries "healed":{target,rules,detours,includes,chain_positions,dns_servers} and "link_groups" when groups lost a member.'},
     {'method': 'POST', 'path': '/directions/reorder', 'params': {'rebuild': 'true|false'}, 'body': '{"order":[tag,...]}', 'description': 'Reorder (exactly the current tags). Order = emit order in config.'},
     // Workspaces
@@ -1495,7 +1552,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/folders/{id}/members/{idx}/ungroup', 'params': {'rebuild': 'true|false'}, 'description': 'Member → standalone single server after the folder (personal detour → override_detour); 409 for an auto node'},
     {'method': 'POST', 'path': '/folders/{id}/members/{idx}/move', 'params': {'rebuild': 'true|false'}, 'body': '{"to":"<folder id>"}', 'description': 'Move member to another folder'},
     {'method': 'POST', 'path': '/folders/{id}/move-server', 'params': {'rebuild': 'true|false'}, 'body': '{"server_id":"<subs entry id>"}', 'description': 'Move a standalone single server INTO the folder (splits 1:1 by nodes)'},
-    {'method': 'POST', 'path': '/folders/{id}/probe', 'body': 'optional {"url":"...","timeout_ms":N} (defaults = global ping_options)', 'description': 'Headless Test servers run, results in response. Statuses: ok|failed|broken|invalid|not_in_config|pending. Synchronous — lower timeout_ms for big folders (30s request timeout).'},
+    {'method': 'POST', 'path': '/folders/{id}/probe', 'body': 'optional {"url":"...","timeout_ms":N} (defaults = ping_url and ping_timeout_ms of the folder, else global ping_options)', 'description': 'Headless Test servers run, results in response. Statuses: ok|failed|broken|invalid|not_in_config|pending. Synchronous — lower timeout_ms for big folders (30s request timeout).'},
     // Core-rejected nodes (auto-disable guard, feature 478)
     {'method': 'GET', 'path': '/core_reject', 'description': 'Guard state of the current/last run: {phase, round, round_limit, disabled:[{tag,reason}], outcome, error}. phase: idle|signal_start|checking|awaiting_prompt|final_start|done. outcome (null until a run finished): started_clean|started_with_disabled|failed|stopped_by_user. disabled = nodes THIS run turned off, in the order the core named them. One Start does two real core starts (signal + final) with a silent check loop between them.'},
     {'method': 'GET', 'path': '/core_reject/nodes', 'description': 'Every verdict standing in storage (survives a process restart, unlike the run state): [{source, tag, reason}]. source = display name of the subscription/folder/server (for a single server — node label/tag, not the empty list.name).'},
@@ -1536,7 +1593,7 @@ const Map<String, dynamic> _capabilityJson = {
     {'method': 'POST', 'path': '/usage/send', 'params': {'skip_wait': 'true|false'}, 'description': 'Check and send now without the random delay; skip_wait=true also lifts the next-attempt time'},
     // Taildrop (§707 итер. 5)
     {'method': 'GET', 'path': '/tailscale', 'params': {'tag': 'node tag'}, 'description': 'Network of a Tailscale node, as on its Network tab: {backend_state, network, magic_dns_suffix, health, self, exit_node, devices:[{id,name,dns_name,ips,os,online,exit_node_option,expired,path,endpoint,peer_relay,derp_region,last_handshake,last_seen}]}. path = direct, through a device or through a DERP relay. 409 VPN off'},
-    {'method': 'POST', 'path': '/tailscale/ping', 'params': {'tag': 'node tag', 'peer': 'device id, name, MagicDNS name or IP', 'seconds': '1..20 (default 5)'}, 'description': 'Tailscale ping: does the device answer, how fast, directly or through a relay → {device, ip, answers:[{latency_ms,direct,endpoint,relay}|{error}]}; empty answers = no reply. Changes nothing.'},
+    {'method': 'POST', 'path': '/tailscale/ping', 'params': {'tag': 'node tag', 'peer': 'device id, name, MagicDNS name or IP', 'seconds': '1..20 (default 5)'}, 'description': 'Tailscale ping: does the device answer, how fast, directly or through a relay → {device, ip, answers:[{latency_ms,direct,via_detour?,endpoint,relay}|{error}]} (via_detour = the direct connection goes through the detour of the node); empty answers = no reply. Changes nothing.'},
     {'method': 'GET', 'path': '/taildrop', 'description': 'Tailscale nodes of the config: tag, allow (body), disable_taildrop (built), backend_state, can_share_files, autosave, commands, autosave_supported, inbox_files, receiving, self_id'},
     {'method': 'GET', 'path': '/taildrop/peers', 'params': {'tag': 'node tag', 'reveal': 'true|false'}, 'description': 'Node devices: id, os, online, can_receive_files, sharee; name with reveal. 409 VPN off'},
     {'method': 'GET', 'path': '/taildrop/inbox', 'params': {'tag': 'node tag', 'reveal': 'true|false'}, 'description': 'Received files {index,size,sha256,age_s,sender_id} and receiving with progress; names with reveal'},
@@ -1562,7 +1619,7 @@ const Map<String, dynamic> _capabilityJson = {
     // Connections, build problems, catalog
     {'method': 'GET', 'path': '/connections', 'params': {'q': 'substring', 'limit': '1..500 (default 100)'}, 'description': 'Live connections, newest first: {id,app,domain,destination,network,rule,chain,up,down,started_at}'},
     {'method': 'POST', 'path': '/connections/close', 'body': '{id} or {all: true}', 'description': 'Close one connection or all'},
-    {'method': 'GET', 'path': '/nodes/status', 'params': {'tag': 'node tag as in the config'}, 'description': 'WireGuard/AWG node in the running core: {state, idle_s, peers:[{public_key,endpoint,last_handshake_s_ago,rx,tx,session_rx,session_tx}]}; last_handshake_s_ago null = no handshake this session. A WARP MASQUE node → {type:"masque-client", state, transport, connected_s_ago, last_error, last_error_s_ago, http3_error, http3_error_s_ago, handshake_detour}, null = none. 409 VPN off or a node of another type'},
+    {'method': 'GET', 'path': '/nodes/status', 'params': {'tag': 'node tag as in the config'}, 'description': 'WireGuard/AWG node in the running core: {state, idle_s, peers:[{public_key,endpoint,last_handshake_s_ago,rx,tx,session_rx,session_tx}]}; last_handshake_s_ago null = no handshake this session. A WARP MASQUE node → {type:"masque-client", state, transport, connected_s_ago, last_error, last_error_s_ago, http3_error, http3_error_s_ago, handshake_detour, handshake_detour_udp, handshake_detour_tunnel, handshake_detour_moved, handshake_detour_failure, handshake_detour_stage}, null = none. 409 VPN off or a node of another type'},
     {'method': 'POST', 'path': '/nodes/test', 'params': {'direction': 'tag or name, repeatable', 'source': 'subscription or folder: id or name, repeatable', 'protocol': 'comma-separated: vless,trojan,hysteria2', 'name': 'mask, * = anything, repeatable', 'fastest': 'show the N fastest; all matching are tested (default 50)', 'wait': '1..60 s (default 25)'}, 'description': 'Test servers and wait for the result; no filters = every server of the running VPN. → {complete,summary:{total,answered,no_answer,not_measured},delays_ms:{tag:ms, fastest first},no_answer,not_measured}. complete=false — out of time, the measured part is there. 409: VPN off or a test already running. Use it instead of many /action/urltest?tag='},
     {'method': 'GET', 'path': '/build', 'description': 'What the last config build left out and why: nodes, sources, chains, rules, route_final, dns_servers, directions_without_nodes, template'},
     {'method': 'GET', 'path': '/catalog/vars', 'params': {'q': 'substring', 'reveal': 'true|false (values of secrets)'}, 'description': 'Variables of VPN Settings: name, type, default, value, options, title, tooltip; write with PUT /settings/vars/{key}'},
@@ -1574,6 +1631,7 @@ const Map<String, dynamic> _capabilityJson = {
     // Diagnostics
     {'method': 'GET', 'path': '/diag/dump', 'description': 'Full DumpBuilder JSON-pack'},
     {'method': 'GET', 'path': '/diag/exit-info', 'description': 'ApplicationExitInfo entries (API 30+; empty on lower)'},
+    {'method': 'GET', 'path': '/diag/vpn-starts', 'description': 'The last 20 VPN starts, oldest first: timestamp, source (window|window_api|tile|widget|notification|automation|assistant|boot|always_on|watchdog|system_restart), result (started|refused|cancelled|ignored|died|starting), reason, detail, duration_ms. No names, addresses or keys.'},
     {'method': 'GET', 'path': '/diag/logcat', 'params': {'count': '50..5000', 'level': 'V|D|I|W|E|F'}, 'description': 'Logcat tail of our process'},
     {'method': 'GET', 'path': '/diag/stderr', 'description': 'filesDir/stderr.log content (Go panic stacktrace)'},
     {'method': 'GET', 'path': '/diag/applog', 'params': {'prev': 'true|false|all'}, 'description': 'AppLog entries (filter by fromPreviousSession)'},
@@ -1581,6 +1639,8 @@ const Map<String, dynamic> _capabilityJson = {
     // Settings (scoped writes)
     {'method': 'PUT', 'path': '/settings/route_final', 'body': '{"outbound":"..."}', 'description': 'Set route.final outbound'},
     {'method': 'GET|PUT', 'path': '/settings/node_sort', 'body': '{"mode":"defaultOrder|latencyAsc|nameAsc|manual|","order"?:[...]}', 'description': 'Node-list sort mode + manual order; another mode → 400'},
+    {'method': 'GET', 'path': '/settings/node_sort/directions', 'description': 'Directions with their own node-list sort: {directions:{tag:{mode,order?}}}; the others use /settings/node_sort'},
+    {'method': 'GET|PUT|DELETE', 'path': '/settings/node_sort/directions/{tag}', 'body': '{"mode":"defaultOrder|latencyAsc|nameAsc|manual","order"?:[...]} (PUT)', 'description': 'Node-list sort of one direction; PUT without order keeps the order; DELETE returns it to the common sort'},
     {'method': 'GET', 'path': '/settings/enabled_groups', 'description': 'Old list, not used by the build; a Direction is turned on and off with PATCH /directions/{tag}'},
     {'method': 'GET|PUT', 'path': '/settings/vpn_mode', 'body': 'partial {mode,proxy_protocol,proxy_port,proxy_listen,proxy_auth,proxy_user,proxy_pass,system_proxy_enabled}', 'description': 'VPN/proxy mode vpn|proxy|vpn_proxy, else 400 (config-significant, ?rebuild)'},
     {'method': 'GET|PUT', 'path': '/settings/ping_options', 'body': '{url?,timeout_ms?,concurrency?,presets?,groups?}', 'description': 'URLTest defaults; PUT replaces the whole object (groups = per-group overrides map)'},

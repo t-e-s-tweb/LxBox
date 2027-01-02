@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../services/builder/core_chain_capability.dart' show CoreVersionCache;
 import '../services/builder/handshake_detour.dart';
+import '../services/builder/tailscale_direct_detour.dart';
 import '../services/node_link_address.dart';
 import '../models/source_chain.dart';
 import '../models/link_group.dart';
@@ -33,6 +34,7 @@ import '../models/source_dialect.dart';
 import '../models/template_vars.dart';
 import '../models/tls_policy.dart';
 import '../widgets/banner_palette.dart' show warningSeverityStyle;
+import '../widgets/combo_field.dart' show ComboErrors;
 import '../widgets/detour_path_line.dart';
 import '../widgets/detour_target_picker.dart';
 import '../widgets/emoji_picker_button.dart';
@@ -173,7 +175,7 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
   bool _allowTailscaleSsh = true;
 
   /// IPv6 в сети телефона, без VPN: подсказка у Detour для шлюза NAT64.
-  bool _networkIpv6 = true;
+  final _ipv6 = Ipv6Watch();
   // Узел = AmneziaWG (WireguardSpec с непустыми AWG-obfuscation полями). У WG и
   // AWG одинаковый protocol == 'wireguard'; различие — поле `awg`. Используется
   // только для подписи схемы «AmneziaWG (wireguard)».
@@ -276,25 +278,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
       if (now == null || _record.index < 0) return _leaveDeleted();
       if (identical(now, _shownState)) return;
       if (_saving || !_ready) return setState(() {});
-      _reloadKeepingEdits();
+      unawaited(_load(keepEdits: true));
     });
-  }
-
-  void _reloadKeepingEdits() {
-    final tag = _tagCtrl.text != _originalTag ? _tagCtrl.value : null;
-    final source = _sourceCtrl.text != _shownRaw ? _sourceCtrl.value : null;
-    final nodeTags = {
-      for (var i = 0; i < _nodeTagCtrls.length; i++)
-        if (_nodeTagCtrls[i].text != _recordNodes[i + 1].node.tag)
-          _recordNodes[i + 1].node.tag: _nodeTagCtrls[i].value,
-    };
-    // Поля меняются до первого ожидания внутри.
-    unawaited(_load());
-    if (tag != null) _tagCtrl.value = tag;
-    if (source != null) _sourceCtrl.value = source;
-    for (final c in _nodeTagCtrls) {
-      if (nodeTags[c.text] case final v?) c.value = v;
-    }
   }
 
   /// Как у экрана удалённой папки; несохранённая правка пропала — сказать.
@@ -323,6 +308,7 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     for (final c in _nodeTagCtrls) {
       c.dispose();
     }
+    _ipv6.dispose();
     _tabs.dispose();
     super.dispose();
   }
@@ -426,10 +412,16 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
   /// Узла у записи нет: вместо вкладок — причина, исходный текст и удаление.
   bool _unreadable = false;
 
-  Future<void> _load() async {
+  /// [keepEdits] — запись сменилась мимо экрана: поле с правкой человека не
+  /// трогаем вовсе. Записать другое и вернуть набранное нельзя: нативный
+  /// редактор на каждую запись уводит курсор в начало.
+  Future<void> _load({bool keepEdits = false}) async {
+    final keepTag = keepEdits && _tagCtrl.text != _originalTag;
+    final keepSource = keepEdits && _sourceCtrl.text != _shownRaw;
     var ok = false;
     try {
-      ok = await _loadNode();
+      ok = await _loadNode(
+          keepTag: keepTag, keepSource: keepSource, keepNodeTags: keepEdits);
     } catch (e) {
       AppLog.I.warning('Node Settings: the record is not shown: $e');
     }
@@ -437,27 +429,32 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     setState(() {
       _ready = true;
       _unreadable = !ok;
-      if (!ok) _showUnreadable();
+      if (!ok) _showUnreadable(keepTag: keepTag, keepSource: keepSource);
     });
   }
 
-  void _showUnreadable() {
+  void _showUnreadable({bool keepTag = false, bool keepSource = false}) {
     final member = _member;
     final list = _record.entry.list;
     _node = null;
     _recordNodes = const [];
     _shownState = _record.state;
-    _sourceCtrl.text = _shownRaw = _containerRaw;
+    _shownRaw = _containerRaw;
+    if (!keepSource) _sourceCtrl.text = _shownRaw;
     _dialect = _containerDialect;
     _originalTag = unreadableName(
         member?.nameHint ?? (list is UserServer ? list.nameHint : ''),
         _containerRaw);
-    _tagCtrl.text = _originalTag;
+    if (!keepTag) _tagCtrl.text = _originalTag;
     _notifications = unreadableTextReasons(_containerRaw);
   }
 
   /// `false` — узла у записи нет.
-  Future<bool> _loadNode() async {
+  Future<bool> _loadNode({
+    bool keepTag = false,
+    bool keepSource = false,
+    bool keepNodeTags = false,
+  }) async {
     // v2: одиночный — узел уже распарсен в entry.list.nodes.first;
     // §237 член папки — из members[memberIndex].
     final NodeSpec node;
@@ -527,7 +524,9 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     final raw = _containerRaw;
     _shownState = _record.state;
     _shownRaw = raw;
-    if (_sourceCtrl.text != raw) _sourceCtrl.text = raw; // курсор на месте
+    if (!keepSource && _sourceCtrl.text != raw) {
+      _sourceCtrl.text = raw; // тот же текст не пишем: курсор на месте
+    }
     _dialect = _containerDialect;
     Object? bodyOf(NodeSpec n) {
       if (_dialect != SourceDialect.singbox ||
@@ -545,15 +544,33 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         : bodyOf(node);
     // §722 D — узлы записи: владелец и звенья его цепочки (у одиночного —
     // и прочие корни источника). Поля Tag не-владельцев — свои.
+    final oldTagCtrls = {
+      for (var i = 0; i < _nodeTagCtrls.length; i++)
+        _recordNodes[i + 1].node.tag: _nodeTagCtrls[i],
+    };
+    final spareTagCtrls = _nodeTagCtrls.toSet();
     _recordNodes = recordNodesOf(
         member != null ? [node] : _record.entry.list.nodes);
-    for (final c in _nodeTagCtrls) {
-      c.dispose();
+    TextEditingController tagCtrlOf(String tag) {
+      final c = oldTagCtrls[tag];
+      if (c == null || !spareTagCtrls.remove(c)) {
+        return TextEditingController(text: tag);
+      }
+      if (!keepNodeTags && c.text != tag) c.text = tag;
+      return c;
     }
+
     _nodeTagCtrls = [
-      for (final r in _recordNodes.skip(1))
-        TextEditingController(text: r.node.tag),
+      for (final r in _recordNodes.skip(1)) tagCtrlOf(r.node.tag),
     ];
+    // Поле с прежним контроллером ещё на экране до следующего кадра.
+    if (spareTagCtrls.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final c in spareTagCtrls) {
+          c.dispose();
+        }
+      });
+    }
     const enc = JsonEncoder.withIndent('  ');
     _ownerJson = enc.convert(preview);
     // §722 D — вкладка JSON одна: при N > 1 — массив тел записи в порядке
@@ -570,7 +587,7 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         ? wireguardIniOf(Map<String, dynamic>.from(preview))
         : null;
     _autoLastGroup = null;
-    if (_tagCtrl.text != _originalTag) _tagCtrl.text = _originalTag;
+    if (!keepTag && _tagCtrl.text != _originalTag) _tagCtrl.text = _originalTag;
     // Вкладки видны сразу; остальное ниже дочитывается из хранилища.
     _ready = true;
 
@@ -631,8 +648,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         _picker = null;
       }
     }
-    if (isWarpNode(node) && _picker?.scan?.nat64.of(node.server) != null) {
-      _networkIpv6 = await DeviceIpv6.onCurrentNetwork();
+    if (isWarpNode(node) && WarpServerLists.needsIpv6(node.server)) {
+      unawaited(_ipv6.start());
     }
     return true;
   }
@@ -664,6 +681,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     if (target == null || !mounted) return;
     setState(() => _detour = target.link);
     await _persistDetour(target.link);
+    // Запись сменилась только теперь: от неё зависит строка Tailscale.
+    if (mounted) setState(() {});
   }
 
   NodeLink _storedHandshake() {
@@ -734,6 +753,10 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
       .subController
       .setHandshakeWarmup(_record.index, _record.memberIndex, to));
 
+  Future<void> _setHandshakeMode(HandshakeMode to) => _editNode(() => widget
+      .subController
+      .setHandshakeMode(_record.index, _record.memberIndex, to));
+
   /// Поле записи: пишется сразу, несохранённый текст узла не трогает.
   Future<void> _setWarpProfile(bool on) async {
     final err = await widget.subController
@@ -778,7 +801,10 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
       return null;
     }
     return WarpServerLists(_picker?.scan,
-        masque: isWarpMasque(node), http2Only: warpHttp2Only(node));
+        masque: isWarpMasque(node),
+        http: masqueHttpOf(node),
+        handshake: _handshake.isNotEmpty,
+        udp: handshakeOverUdp(CoreVersionCache.known, handshakeModeOf(node)));
   }
 
   Future<void> _setWarpServer(WarpServer s) => _editNode(() => widget
@@ -789,20 +815,23 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
       .subController
       .setMasqueHttp(_record.index, _record.memberIndex, to));
 
+  /// Свой detour узла или общий у папки.
+  NodeLink get _effectiveDetour => _detour.isEmpty && _underDetour
+      ? _record.entry.list.detourPolicy.overrideDetour
+      : _detour;
+
   Nat64Hint? _nat64Hint() {
     final lists = _warpLists;
     if (lists == null) return null;
     final own = _record.entry.list;
     final all = [for (final e in widget.subController.entries) e.list];
-    final detour = _detour.isEmpty && _underDetour
-        ? own.detourPolicy.overrideDetour
-        : _detour;
+    final detour = _effectiveDetour;
     return nat64HintOf(
       host: _node!.server,
       pool: lists.nat64,
       detour: detour,
       detourName: detour.isEmpty ? '' : _detourDisplayPlain(detour),
-      networkIpv6: _networkIpv6,
+      networkIpv6: _ipv6.value,
       lists: all,
       bridge: _detourBlocked
           ? null
@@ -815,22 +844,11 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     await _persistDetour(b.link);
   }
 
-  Future<void> _pickSni(String current) async {
-    if (_dirty) return _snack(getLocalText.s("Source has unsaved changes."));
-    final picked = await showMasqueSniDialog(
-      context,
-      current: current,
-      pool: _picker?.masqueSniPool ?? const [],
-      recommended: _picker?.recommendedMasqueSni ?? '',
-      random: _picker?.randomMasqueSni,
-    );
-    if (picked == null || picked == current || !mounted) return;
-    await _editNode(() => widget.subController
-        .setMasqueSni(_record.index, _record.memberIndex, picked));
-  }
-
   /// Правка текста узла с этого экрана: пишется сразу, экран перечитывается.
-  Future<void> _editNode(Future<UiMsg?> Function() edit) async {
+  Future<void> _editNode(Future<UiMsg?> Function() edit) =>
+      _lastEdit = _runEdit(edit);
+
+  Future<void> _runEdit(Future<UiMsg?> Function() edit) async {
     if (_dirty) return _snack(getLocalText.s("Source has unsaved changes."));
     final err = await edit();
     if (!mounted) return;
@@ -1026,7 +1044,10 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         savedMessage: () => ready.droppedExtras
             ? getLocalText.s(
                 "Only the nodes are saved. The rest of the input is not kept.")
-            : getLocalText.s("Saved"));
+            : _fieldErrors.isEmpty
+                ? getLocalText.s("Saved")
+                : getLocalText.s("Saved, except for one field. %s",
+                    _fieldErrors.values.first));
   }
 
   /// §686 — Save вкладки Source auto-узла: запись разбирается строго и
@@ -1140,7 +1161,7 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
             _snack(getLocalText.s("Source has unsaved changes.")),
         domainPool: picker?.sniPool ?? const [],
         randomDomain: picker?.randomSni,
-        onChanged: _saveMasquerade,
+        onChanged: (m) => _lastEdit = _saveMasquerade(m),
       ),
     );
   }
@@ -1301,6 +1322,13 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
 
   bool _saving = false;
 
+  /// Ошибки полей со списком: вписанное в них не сохранено.
+  final _fieldErrors = <Object, String>{};
+
+  /// Последняя правка поля; Save её дожидается, иначе записал бы прежний
+  /// текст поверх неё.
+  Future<void> _lastEdit = Future.value();
+
   /// §626 — несохранённые правки: поле Tag (Settings) и текст Source
   /// отличаются от записанного. Detour, Masquerade, Skip Tailscale presets,
   /// переключатели входящих и поля вкладки Network пишутся сразу и правкой
@@ -1325,6 +1353,13 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     if (_saving) return false;
     _saving = true;
     try {
+      await _lastEdit;
+      if (!mounted) return false;
+      // Сохранять нечего, кроме негодного: «Saved» было бы неправдой.
+      if (!_dirty && _fieldErrors.isNotEmpty) {
+        _snack(_fieldErrors.values.first);
+        return false;
+      }
       return await (_autoGroup != null ? _saveAutoSource() : _saveSource());
     } finally {
       _saving = false;
@@ -1396,7 +1431,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
             : FocusSafeTabBarView(
                 controller: _tabs,
                 children: [
-                  _buildSettingsTab(theme),
+                  ComboErrors(
+                      errors: _fieldErrors, child: _buildSettingsTab(theme)),
                   _buildSourceTab(theme),
                   _buildJsonTab(theme),
                   if (_isWireguard) _buildIniTab(theme),
@@ -1531,7 +1567,20 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
             child: WarpServerFields(
               server: warpServerOf(_node!),
               lists: lists,
-              onChanged: (s) => unawaited(_setWarpServer(s)),
+              onChanged: _setWarpServer,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: ValueListenableBuilder(
+              valueListenable: _ipv6,
+              builder: (context, ipv6, _) => WarpServerNotes(
+                host: _node!.server,
+                nat64: lists.nat64,
+                ipv6: ipv6,
+                detour: _effectiveDetour.isNotEmpty,
+                handshake: _handshake.isNotEmpty,
+              ),
             ),
           ),
           if (lists.masque)
@@ -1628,12 +1677,24 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
                         _detourPath(), _originalTag),
                     directText: getLocalText.s(
                         "Not applied: the detour is unavailable, traffic goes directly to this server."),
-                    removed: detourRemovedWarning(_lastBuildWarnings()),
+                    removed: detourRemovedWarning(_lastBuildWarnings(), inner: {
+                      if (_node case final TailscaleSpec ts)
+                        for (final (_, tag) in innerDetoursOf(
+                            {...ts.body, 'type': 'tailscale'}))
+                          if (tag != _detour.tag) tag,
+                    }),
                   ),
                 ),
         ),
-        if (_nat64Hint() case final hint?)
-          Nat64DetourHint(hint: hint, onUse: (b) => unawaited(_useBridge(b))),
+        ..._buildDirectViaDetour(),
+        ValueListenableBuilder(
+          valueListenable: _ipv6,
+          builder: (_, _, _) => switch (_nat64Hint()) {
+            final hint? => Nat64DetourHint(
+                hint: hint, onUse: (b) => unawaited(_useBridge(b))),
+            null => const SizedBox.shrink(),
+          },
+        ),
         // У узла, который перестал быть WARP, строка остаётся, пока помощник
         // выбран: иначе его не снять, а узел из-за него вне конфига.
         if (_node case final node?
@@ -1642,15 +1703,17 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         // Запись из нескольких узлов правят вкладкой Source.
         if (_node case final node?
             when _recordNodes.length == 1 && isWarpMasque(node))
-          ListTile(
-            key: const ValueKey('masque-sni'),
-            leading: const Icon(Icons.language, size: 20),
-            title: const Text('SNI'), // l10n-exempt: protocol term
-            subtitle: Text(masqueSniOf(node).isEmpty
-                ? getLocalText.s("Empty: the core uses %s.", kMasqueCoreSni)
-                : masqueSniOf(node)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => unawaited(_pickSni(masqueSniOf(node))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+            child: MasqueSniCombo(
+              key: const ValueKey('masque-sni'),
+              value: masqueSniOf(node),
+              pool: _picker?.masqueSniPool ?? const [],
+              recommended: _picker?.recommendedMasqueSni ?? '',
+              random: _picker?.randomMasqueSni,
+              onChanged: (s) => _editNode(() => widget.subController
+                  .setMasqueSni(_record.index, _record.memberIndex, s)),
+            ),
           ),
         // §636 — TLS: узловое переопределение ручек «TLS Fragmentation».
         const SizedBox(height: 16),
@@ -1700,6 +1763,42 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
   bool get _detourBlocked =>
       _handshake.isNotEmpty && _detour.isEmpty;
 
+  /// Узел Tailscale с detour: прямые соединения тоже через него.
+  List<Widget> _buildDirectViaDetour() {
+    final node = _node;
+    if (node is! TailscaleSpec) return const [];
+    // Свой detour пишется после показа выбора, папочный меняют мимо экрана:
+    // строка следит за записью.
+    return [
+      ListenableBuilder(
+        listenable: widget.subController,
+        builder: (_, _) {
+          if (_record.state == null) return const SizedBox.shrink();
+          if (!hasEffectiveDetour(
+              _record.entry.list, _member?.node ?? node)) {
+            return const SizedBox.shrink();
+          }
+          final block = directViaDetourBlockOf(node.body);
+          return SwitchListTile(
+            key: const ValueKey('node-direct-via-detour'),
+            secondary: const Icon(Icons.swap_horiz, size: 20),
+            title: Text(getLocalText.s("Direct connections via detour")),
+            subtitle: Text(block?.text ??
+                getLocalText.s(
+                    "Off: devices connect to each other directly, bypassing the detour server. On: all Tailscale traffic goes through it.")),
+            value: block == null
+                ? _recordFlag(NodeRecordFlag.directViaDetour)
+                : block == DirectViaDetourBlock.inJson,
+            onChanged: block != null
+                ? null
+                : (v) => unawaited(
+                    _setRecordFlag(NodeRecordFlag.directViaDetour, v)),
+          );
+        },
+      ),
+    ];
+  }
+
   Widget _buildHandshake(NodeSpec node) {
     // Выбор в Направлении меняют и мимо этого экрана: подпись следит за ним.
     final home = DebugRegistry.I.home;
@@ -1728,6 +1827,11 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         onWarmup: _recordNodes.length > 1
             ? null
             : (v) => unawaited(_setHandshakeWarmup(v)),
+        mode: handshakeModeOf(node),
+        modeSupported: handshakeBlockOn(CoreVersionCache.known) ?? true,
+        onMode: _recordNodes.length > 1
+            ? null
+            : (v) => unawaited(_setHandshakeMode(v)),
       );
 
   /// §636 — узловая TLS-политика: член папки — `FolderMember.tls`, одиночный

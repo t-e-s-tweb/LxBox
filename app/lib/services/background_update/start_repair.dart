@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../controllers/subscription_controller.dart';
 import '../../vpn/box_vpn_client.dart' show CoreCheck;
 import '../app_log.dart';
+import '../config_dirty_check.dart';
 import '../core_reject/core_reject_guard.dart';
 import '../core_reject/core_reject_state.dart';
 import '../debug/debug_registry.dart';
@@ -38,6 +39,10 @@ const StartRepairResult _notRepaired =
 /// ([matchesFile]), — его вердикт уже известен, и это [error]: старт
 /// отвергает и то, что `checkConfig` пропускает (занятый порт), и такой
 /// конфиг второй раз «принятым» не считается.
+///
+/// Пустая [error] — ядро не спрашивали: конфиг на диске собрала прошлая версия
+/// приложения или он собран из прежних настроек. Тогда собранный заново
+/// записывается, даже если текст тот же: запись ставит отметку версии.
 Future<StartRepairResult> repairRefusedStart({
   required SubscriptionController sub,
   required String error,
@@ -51,13 +56,15 @@ Future<StartRepairResult> repairRefusedStart({
     Future<String?> Function() rebuild,
   )? heal,
 }) async {
-  AppLog.I.warning('start repair: the core refused the start: $error');
+  AppLog.I.warning(error.isEmpty
+      ? 'start repair: the config is from another app version or from replaced settings, rebuilding it'
+      : 'start repair: the core refused the start: $error');
   final built = await sub.generateConfig();
   if (built == null) {
     AppLog.I.warning('start repair: config not built');
     return _notRepaired;
   }
-  var known = await matchesFile(built);
+  var known = error.isNotEmpty && await matchesFile(built);
   if (halted()) return _notRepaired;
   final verdict = await checkBeforeBackgroundReload(
     sub: sub,
@@ -106,7 +113,21 @@ class WindowStartRepair {
   Object? _active;
   bool _healing = false;
 
-  Future<StartRepairResult> run(String error) async {
+  /// Главный экран загружается и, если конфиг устарел, пересобирает его сам.
+  Object? _bootstrap;
+
+  /// Загрузка главного экрана началась; ответ — позвать, когда кончилась.
+  void Function() bootstrapStarted() {
+    final token = _bootstrap = Object();
+    return () {
+      if (_bootstrap == token) _bootstrap = null;
+    };
+  }
+
+  /// [stale] — конфиг на диске ещё от прошлой версии или прежних настроек;
+  /// спрашивается при пустой [error].
+  Future<StartRepairResult> run(String error,
+      {Future<bool> Function() stale = ConfigDirtyCheck.isStale}) async {
     final token = _active = Object();
     bool halted() => _active != token;
     try {
@@ -123,6 +144,25 @@ class WindowStartRepair {
         // Свой прогон страховки уже идёт (кнопка Start): второй рядом с ним
         // делил бы одно состояние.
         if (halted() || CoreRejectState.I.guardActive) return _notRepaired;
+        if (error.isEmpty) {
+          // Второй сборки рядом со сборкой окна не бывает: дождаться её и
+          // собирать, только если конфиг всё ещё старый.
+          while (_bootstrap != null || sub.busy) {
+            if (halted() || DateTime.now().isAfter(deadline)) {
+              return _notRepaired;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          if (!await stale()) {
+            return (
+              ok: true,
+              cancelled: false,
+              error: '',
+              disabled: const <DisabledNode>[],
+            );
+          }
+          if (halted()) return _notRepaired;
+        }
         _healing = true;
         final r = await repairRefusedStart(
           sub: sub,

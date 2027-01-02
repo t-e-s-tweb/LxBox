@@ -124,7 +124,9 @@ Future<void> showPingSettings(
   // override → стартуем в group-mode с его значениями. Иначе global-mode
   // с глобальным URL/timeout (resolved через storage > template).
   final currentGroup =
-      shared != null ? '' : controller?.state.selectedGroup ?? '';
+      shared != null
+          ? ''
+          : controller?.storedDirection(controller.state.selectedGroup) ?? '';
   final allOpts = await SettingsStorage.getPingOptions();
   final groupsRaw = allOpts['groups'];
   final groupOverride =

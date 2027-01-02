@@ -137,6 +137,26 @@ void main() {
     expect(disk, hasLength(1));
   });
 
+  test('конфиг прошлой версии: собранный заново записан, даже тот же текст',
+      () async {
+    final sub = _Sub(['A', 'C']);
+    final disk = [sub.config];
+    final r = await repair(sub, disk, error: '');
+    expect(r.ok, isTrue);
+    expect(sub.disabledTags, isEmpty);
+    expect(disk, [sub.config, sub.config]);
+  });
+
+  test('конфиг прошлой версии: узел, который отвергает новое ядро, выключен',
+      () async {
+    final sub = _Sub(['A', 'B', 'C']);
+    final disk = ['old'];
+    final r = await repair(sub, disk, error: '');
+    expect(r.ok, isTrue);
+    expect(sub.disabledTags, ['B']);
+    expect(disk.last, sub.config);
+  });
+
   test('ядро не ответило — диск прежний', () async {
     final sub = _Sub(['A', 'C']);
     final disk = ['old'];

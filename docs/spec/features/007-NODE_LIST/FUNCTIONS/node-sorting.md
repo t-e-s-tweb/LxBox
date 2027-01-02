@@ -22,8 +22,8 @@ columns.
 
 | Parameter | Where | Values | Default | Lives |
 |---|---|---|---|---|
-| Mode | tap on the sort button — cycles; the "Sort options" sheet (long-press) — choice | Default → Ping → A–Z → Custom → Default | Ping | saved |
-| Manual order | dragging a row | list of tags | empty | saved |
+| Mode | tap on the sort button — cycles; the "Sort options" sheet (long-press) — choice | Default → Ping → A–Z → Custom → Default | Ping | saved per Direction |
+| Manual order | dragging a row | list of tags | empty | saved per Direction |
 | Pin DIRECT to top | "Sort options" | on/off | on | session |
 | Pin AUTO to top | "Sort options" | on/off | on | session |
 | Re-sort on manual ping | "Sort options" | on/off | on | session |
@@ -48,10 +48,20 @@ mode and manual order (they do not mark the config as changed).
   the pure config order (block and the active node are at the top anyway).
 - **Ping:** ascending by the latency shown in the row (including the dimmed
   "~" one from another Direction); then errors; unmeasured ones — at the end.
-- **A–Z:** by name, case-insensitive.
+- **Each Direction has its own sort.** The mode and the manual order are
+  remembered for the Direction on which they were chosen. Until something is
+  chosen there, the Direction uses the common sort: the one saved before
+  sorts became separate, or Ping. Choosing on screen does not change the
+  common sort. A Direction with its own mode but no order of its own uses the
+  common manual order in Custom. Deleting a Direction deletes its sort; the
+  sorts travel in the backup with App settings and belong to the workspace.
+- **Default:** the config order; Directions inside a Direction stand between
+  themselves as on the Directions tab, in the places Directions occupy. The
+  same order is used for equal rows in other modes. The config is not changed.
+- **A–Z:** by the name shown in the row, case-insensitive: a Direction by its
+  title, a service row by its name, a server by its tag.
 - **Custom:** the saved order, filtered by the current membership; nodes
-  absent from it (new ones) — at the end in config order. One order for all
-  Directions.
+  absent from it (new ones) — at the end in Default order.
 - **Dragging** in Custom mode — by the visible handle on the left,
   immediately; in other modes — by a long press at the left edge of the row;
   any completed drag switches the mode to Custom and saves the order. Only
@@ -68,6 +78,14 @@ mode and manual order (they do not mark the config as changed).
   columns on the fly keeps the scroll position.
 - Below the last row — a spare space one row high, so it can be scrolled out
   from under the bottom elements.
+
+## Debug API
+
+`GET|PUT /settings/node_sort` — the common sort.
+`GET /settings/node_sort/directions` — Directions with their own sort.
+`GET|PUT|DELETE /settings/node_sort/directions/{tag}` — one Direction; DELETE
+returns it to the common sort. The list on screen changes at once. Assistants
+have the same routes; writing needs the permission to change settings.
 
 ## Boundaries
 
@@ -90,3 +108,4 @@ mode and manual order (they do not mark the config as changed).
 | 10 | [537](../../../tasks/537-nodes-two-columns-wide.md) | Done | Two columns on a wide screen |
 | 11 | [541](../../../tasks/541-appearance-tab-two-columns-toggle.md) | Done | Two-column toggle in Appearance |
 | 12 | [606](../../../tasks/606-audit-591-export-list-tun-warp-dpi-bugs.md) | Done | A drag under a filter no longer pushes hidden nodes to the end |
+| 13 | issues 276, 277 (2027-01-02) | Done | Own sort for each Direction; Directions in a list follow the Directions tab and are sorted by title |

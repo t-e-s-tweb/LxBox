@@ -506,7 +506,8 @@ final class SubStatusUpdateFailed extends UiMsg {
   final int nodes;
   final bool zeroParsed;
 
-  /// Почему не загрузилась: для Debug API, на экране не показывается.
+  /// Почему не загрузилась: для Debug API. Список источников показывает только
+  /// слишком большой ответ.
   final UiMsg? reason;
   const SubStatusUpdateFailed(this.nodes,
       {this.zeroParsed = false, this.reason});

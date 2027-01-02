@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_row"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp">
+    <FrameLayout
+        android:layout_width="24dp"
+        android:layout_height="match_parent">
+        <TextView
+            android:id="@+id/widget_flag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:maxLines="1"
+            android:textColor="@color/widget_on_surface"
+            android:textSize="16dp" />
+        <ImageView
+            android:id="@+id/widget_icon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center" />
+    </FrameLayout>
+    <TextView
+        android:id="@+id/widget_name"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="8dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_on_surface"
+        android:textSize="15sp" />
+    <TextView
+        android:id="@+id/widget_delay_good"
+        style="@style/WidgetDelay"
+        android:textColor="@color/widget_delay_good" />
+    <TextView
+        android:id="@+id/widget_delay_fair"
+        style="@style/WidgetDelay"
+        android:textColor="@color/widget_delay_fair" />
+    <TextView
+        android:id="@+id/widget_delay_bad"
+        style="@style/WidgetDelay"
+        android:textColor="@color/widget_delay_bad" />
+    <ImageView
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="12dp" />
+</LinearLayout>

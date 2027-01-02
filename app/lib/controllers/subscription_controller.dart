@@ -39,6 +39,7 @@ import '../services/core_reject/core_reject_guard.dart';
 import '../services/automation/event_emitter.dart';
 import '../services/config_dirty_check.dart';
 import '../services/error_humanize.dart';
+import '../services/limited_get.dart' show ResponseTooLargeException;
 import '../services/folder_find_replace.dart';
 import '../services/parse_hints.dart';
 import '../services/usage_stats/usage_events.dart';
@@ -53,10 +54,14 @@ import '../services/tailscale_state/state_store.dart';
 import '../services/url_mask.dart';
 import '../services/builder/handshake_detour.dart'
     show
+        HandshakeMode,
         HandshakeWarmup,
+        handshakeModeOf,
         handshakeWarmupOf,
+        kHandshakeModeKey,
         kHandshakeWarmupKey,
-        takesHandshakeDetour;
+        takesHandshakeDetour,
+        unfoldHandshake;
 import '../services/tailscale_network.dart' show withBodyFields;
 import '../services/warp/masque_http.dart';
 import '../services/warp/masque_sni.dart' show masqueSniOf, withMasqueSni;
@@ -2719,7 +2724,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       {required bool live}) async {
     // Задача 811 — живой выбор уже в ядре (и в `cache.db`): ждущая пара
     // группы снимается, даже если запомнить выбор не вышло.
-    if (live) unawaited(PendingGroupPicks.forget(groupTag));
+    if (live) unawaited(PendingGroupPicks.pickedLive(groupTag, memberTag));
     final ok = await _rememberGroupMember(groupTag, memberTag, live: live);
     // Выбор без VPN ядро на старте не видит (`cache.db` раньше `default`):
     // пара «группа → член» ждёт старта ядра.
@@ -3821,7 +3826,8 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       entry.certCheckFailed = '$e'.contains('CERTIFICATE_VERIFY_FAILED');
       entry.status = entry.nodeCount > 0
           ? SubStatusUpdateFailed(entry.nodeCount, reason: humanizeError(e))
-          : PrefixedMsg(ErrPrefix.error, RawMsg('$e'));
+          : PrefixedMsg(ErrPrefix.error,
+              e is ResponseTooLargeException ? humanizeError(e) : RawMsg('$e'));
       // Записываем factual fail-статус: nodes/lastUpdated сохраняем
       // (последнее успешное состояние), но lastUpdateAttempt + status=failed
       // обновляем — чтобы AutoUpdater видел fail и считал в `_failCounts`.
@@ -3926,6 +3932,15 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
   final List<Map<String, String>> _replaceRenames = [];
 
   int get replaceRenameMark => _replaceRenames.length;
+
+  /// Направление переименовано в хранении: detour источников и открытые
+  /// экраны идут за новым именем.
+  void followDirectionRename(Map<String, String> moves) {
+    _replaceRenames.add(moves);
+    syncDetourRefsRetargeted(moves);
+    _chainsRelinked = true;
+    notifyListeners();
+  }
 
   Direction followReplaceRenames(Direction d, {required int since}) =>
       _replaceRenames.skip(since).fold(d, retargetDirectionNames);

@@ -354,6 +354,14 @@ class NodeFilterViewModel extends ChangeNotifier {
     _schedulePersist();
   }
 
+  /// Переименованное Направление: набор переходит под новый тег.
+  void renameDirection(String from, String to) {
+    final own = _byDirection.remove(from);
+    if (own != null) _byDirection[to] = own;
+    if (_activeDirection == from) _activeDirection = to;
+    _schedulePersist();
+  }
+
   // ─── Запись на диск (spec 083, «Изменение 03.12.2026») ──────────────────
   bool _hydrated = false;
   Timer? _persistTimer;

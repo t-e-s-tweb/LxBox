@@ -73,7 +73,7 @@ object BgMethods {
             // ───────────── команды сервису ─────────────
             // Идут той же полосой, что запись настроек и «конфиг сохранён»:
             // сервис стартует и перезагружается уже с новыми значениями.
-            "startVpnService" -> { BoxVpnService.start(ctx, a.get<Boolean>("guarded") == true); true }
+            "startVpnService" -> { BoxVpnService.start(ctx, StartSource.WINDOW, a.get<Boolean>("guarded") == true); true }
             "startVpnHeadless" -> {
                 // §192 — proxy-режим без TUN: prepare не нужен (и зря рвёт чужой
                 // VPN). Стартуем напрямую, консент не требуется.
@@ -83,7 +83,7 @@ object BgMethods {
                     UsageEvents.count(ctx, 1030, split = true)
                     mapOf("started" to false, "needs_consent" to true)
                 } else {
-                    BoxVpnService.start(ctx, a.get<Boolean>("guarded") == true)
+                    BoxVpnService.start(ctx, StartSource.WINDOW_API, a.get<Boolean>("guarded") == true)
                     mapOf("started" to true, "needs_consent" to false)
                 }
             }
@@ -103,7 +103,11 @@ object BgMethods {
             }
             "quitApp" -> quitApp(ctx)
             // Файл конфига переписан окном — сбросить кэш.
-            "configSaved" -> { ConfigManager.invalidate(); true }
+            "configSaved" -> {
+                ConfigManager.invalidate()
+                VpnWidgets.refresh(ctx)
+                true
+            }
 
             // ───────────── подписи уведомления ─────────────
             "setNotificationTitle" -> {
@@ -198,8 +202,30 @@ object BgMethods {
             // Автосмена узла (AutoSwitch): гейт событий State и теги
             // автогрупп Направлений. Новые теги при поднятом ядре — сразу в
             // подписку (connect блокирует — на полосе клиентов).
+            "setAutomationEmitLifecycle" -> {
+                BootReceiver.setAutomationEmitLifecycle(ctx, a.bool("enabled", false))
+                true
+            }
             "setAutomationEmitState" -> {
                 BootReceiver.setAutomationEmitState(ctx, a.bool("enabled", false))
+                true
+            }
+            // Виджеты: имена Направлений по порядку главного экрана и замеры
+            // окна (Направление → узел → мс, -1 — ошибка).
+            "setDirectionLabels" -> {
+                val tags = a.strings("tags")
+                val labels = a.strings("labels")
+                if (NativeCache.setDirectionLabels(ctx, tags.zip(labels).toMap())) VpnWidgets.refresh(ctx)
+                true
+            }
+            "renameDirections" -> {
+                val moves = a.strings("from").zip(a.strings("to")).toMap()
+                NativeCache.renameDirections(ctx, moves)
+                VpnWidgets.refresh(ctx)
+                NativeCache.lastSelected(ctx)
+            }
+            "setNodeDelays" -> {
+                VpnWidgets.setDelays(ctx, a.get<Map<*, *>>("delays") ?: emptyMap<Any, Any>())
                 true
             }
             "setDirectionAutoTags" -> {

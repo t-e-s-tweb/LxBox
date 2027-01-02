@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Виджеты: тёмная тема телефона. -->
+<resources>
+    <color name="widget_surface">#1B1B21</color>
+    <color name="widget_on_surface">#E4E1E9</color>
+    <color name="widget_on_surface_variant">#A9A8B3</color>
+    <color name="widget_primary">#BAC3FF</color>
+    <color name="widget_on_primary">#222C61</color>
+    <color name="widget_container">#394379</color>
+    <color name="widget_on_container">#DEE0FF</color>
+    <color name="widget_track">#3A3A46</color>
+    <color name="widget_delay_good">#66BB6A</color>
+    <color name="widget_delay_fair">#FFA726</color>
+    <color name="widget_delay_bad">#FFB4AB</color>
+</resources>

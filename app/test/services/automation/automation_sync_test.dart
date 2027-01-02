@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lxbox/services/automation/automation_sync.dart';
 import 'package:lxbox/services/automation/event_emitter.dart';
 import 'package:lxbox/services/settings_storage.dart';
+import 'package:lxbox/vpn/platform_channels.dart';
 
 /// §605 — receiver'ы автоматизации выставляются по сохранённому тумблеру, а не
 /// только по нажатию в UI (бэкап и набор пишут переменную напрямую).
@@ -62,7 +63,24 @@ void main() {
     // Гейты выключены, отправка перехвачена.
     AutomationEventEmitter.I.debugConfigureForTest(onSend: (a, _) => sent.add(a));
     await syncAutomationFromStorage(setReceiver: (_) async {});
-    AutomationEventEmitter.I.emitVpnRevoked();
-    expect(sent, ['VPN_REVOKED']);
+    AutomationEventEmitter.I.emitVpnError('conflict', 'x');
+    expect(sent, ['VPN_ERROR']);
+  });
+
+  // События туннеля шлёт служба: ей нужна копия гейта Lifecycle.
+  test('гейты событий уходят службе', () async {
+    await SettingsStorage.setAutomationEmitLifecycle(true);
+    const channel = MethodChannel(PlatformChannels.methods);
+    final pushed = <String, Object?>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      pushed[call.method] = (call.arguments as Map)['enabled'];
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await AutomationEventEmitter.I.reload();
+    expect(pushed, {
+      'setAutomationEmitLifecycle': true,
+      'setAutomationEmitState': false,
+    });
   });
 }

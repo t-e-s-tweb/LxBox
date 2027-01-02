@@ -78,13 +78,14 @@ class _VpnModeTabState extends State<VpnModeTab>
   // ─── Ноды-метаданные (резолв по имени из полного template.vars) ───
   // `varsFor('core')` НЕ годится: он отфильтровывает wizard_ui == 'hidden',
   // а все семь нод именно hidden. Поэтому читаем из template.vars напрямую.
-  late final WizardVar _vpnModeNode = _node('vpn_mode');
-  late final WizardVar _proxyTypeNode = _node('proxy_type');
-  late final WizardVar _listenNode = _node('proxy_listen');
-  late final WizardVar _portNode = _node('proxy_port');
-  late final WizardVar _userNode = _node('proxy_user');
-  late final WizardVar _passNode = _node('proxy_pass');
-  late final WizardVar _authNode = _node('proxy_auth');
+  // Каждый раз: со сменой языка экран получает другой шаблон.
+  WizardVar get _vpnModeNode => _node('vpn_mode');
+  WizardVar get _proxyTypeNode => _node('proxy_type');
+  WizardVar get _listenNode => _node('proxy_listen');
+  WizardVar get _portNode => _node('proxy_port');
+  WizardVar get _userNode => _node('proxy_user');
+  WizardVar get _passNode => _node('proxy_pass');
+  WizardVar get _authNode => _node('proxy_auth');
 
   /// firstWhere без orElse — отсутствующая нода = баг bundled-темплейта
   /// (fail-fast, как TemplateLoader.validateIfConstructs).
@@ -213,7 +214,7 @@ class _VpnModeTabState extends State<VpnModeTab>
   void _applyListen(String raw) {
     final addr = raw.trim();
     if (!VpnModeConfig.isValidListenAddr(addr)) {
-      setState(() => _listenError = 'Enter a valid IPv4 (e.g. 127.0.0.1)');
+      setState(() => _listenError = getLocalText.s("Enter a valid IPv4 (e.g. 127.0.0.1)"));
       return;
     }
     if (addr == _cfg.proxyListen) {
@@ -254,7 +255,7 @@ class _VpnModeTabState extends State<VpnModeTab>
   void _applyPort(String raw) {
     final port = int.tryParse(raw);
     if (port == null || port < 1024 || port > 65535) {
-      setState(() => _portError = 'Port must be 1024..65535');
+      setState(() => _portError = getLocalText.s("Port must be 1024..65535"));
       return;
     }
     if (port == _cfg.proxyPort) {
@@ -341,6 +342,8 @@ class _VpnModeTabState extends State<VpnModeTab>
   }) {
     return DropdownMenu<String>(
       initialSelection: current,
+      // Длинный пункт переносится: в одну строку он не входит.
+      maxLines: null,
       label: Text(node.title),
       expandedInsets: EdgeInsets.zero,
       dropdownMenuEntries: node.options
@@ -606,12 +609,14 @@ class _VpnModeTabState extends State<VpnModeTab>
   String _modeDescription(String mode) {
     switch (mode) {
       case 'proxy':
-        return 'Local HTTP+SOCKS proxy only. No system-wide tunnel, no VPN key '
-            'icon. Point apps at the proxy manually.';
+        return getLocalText.s(
+            "Local HTTP+SOCKS proxy only. No system-wide tunnel, no VPN key icon. Point apps at the proxy manually.");
       case 'vpn_proxy':
-        return 'System-wide tunnel AND a local proxy port at the same time.';
+        return getLocalText.s(
+            "System-wide tunnel AND a local proxy port at the same time.");
       default:
-        return 'System-wide tunnel — all traffic goes through the VPN (default).';
+        return getLocalText.s(
+            "System-wide tunnel — all traffic goes through the VPN (default).");
     }
   }
 }

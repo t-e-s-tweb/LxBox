@@ -85,6 +85,7 @@ class DumpBuilder {
     final exitInfo = await ExitInfoReader.read();
     // §747 — смерти `:bg` без метки штатного выхода; §223 D — уведомление VPN.
     final bgExitJournal = await ExitInfoReader.readBgJournal();
+    final vpnStarts = await ExitInfoReader.readStartJournal();
     final notificationState = await ExitInfoReader.readNotificationState();
     final logcatTail = await LogcatReader.tail();
     // §316 — вся история Go-паник ядра одной кнопкой. Канал A выше отдаёт
@@ -119,6 +120,7 @@ class DumpBuilder {
       'oom_reports': oomReports,
       'exit_info': exitInfo,
       'bg_exit_journal': bgExitJournal,
+      'vpn_starts': vpnStarts,
       'notification_state': notificationState,
       'logcat_tail': logcatTail,
       'goroutines_stack': goroutinesStack,  // §207 — null если туннель не активен

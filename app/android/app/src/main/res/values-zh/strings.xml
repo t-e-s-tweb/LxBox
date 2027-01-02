@@ -3,6 +3,21 @@
      术语与 assets/l10n/zh/ui.json 保持一致（已连接 / 未连接 / 节点 / 分组）。
      Payload 参数（%1$s）不翻译。app_name 不可翻译，按约定不在此声明。 -->
 <resources>
+    <!-- Home screen widgets -->
+    <string name="widget_button">L×Box：按钮</string>
+    <string name="widget_bar">L×Box：按钮和状态</string>
+    <string name="widget_servers">L×Box：节点</string>
+    <string name="widget_empty">还没有节点。点按打开 L×Box。</string>
+    <string name="widget_more">还有 %1$d 个，请在 L×Box 中查看</string>
+    <string name="widget_outdated">设置已切换。点按打开 L×Box 以更新列表。</string>
+    <string name="widget_error">节点未切换，请重试。</string>
+    <string name="widget_cancel">取消</string>
+    <string name="widget_group">%1$s。显示下一个方向</string>
+    <string name="widget_selected">%1$s，已选中</string>
+    <string name="widget_auto">自动</string>
+    <string name="widget_direct">直连</string>
+    <string name="widget_block">拦截</string>
+
     <!-- Quick Connect (tile / shortcuts consent flow) -->
     <string name="qc_first_open">正在打开 L×Box 以授予 VPN 权限（仅一次）</string>
     <string name="qc_consent_denied">VPN 权限被拒绝。打开 L×Box 重试。</string>

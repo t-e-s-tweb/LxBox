@@ -10,26 +10,213 @@
 
 ### Added
 
+- **The tag of a Direction can be changed** in its settings, except `vpn-1`. Rules, DNS, detours, chains, groups and
+  the chosen server follow the new tag, widgets stay on the Direction. The old one stops working in Tasker and in JSON you wrote by hand; the field
+  says how many JSON rules and mixins name it. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`. (RU: тег
+  Направления можно сменить в его настройках, кроме `vpn-1`. Правила, DNS, detour, цепочки, группы и выбранный сервер
+  идут за новым тегом, виджеты остаются на том же Направлении. Прежний перестаёт работать в Tasker и в JSON, написанном вручную; под полем видно, сколько
+  JSON-правил и миксинов его называют. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`.)
+- **Each Direction remembers its own server sort.** The sort chosen on one Direction, with the manual order, no longer
+  changes the others. A Direction where nothing has been chosen yet keeps the sort you had before the update. Debug
+  API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`. (RU: у каждого Направления своя сортировка серверов.
+  Сортировка и ручной порядок, выбранные в одном Направлении, больше не меняют остальные. Где ещё не выбирали,
+  остаётся прежняя сортировка. Debug API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`.)
+- **Home screen widgets.** Three of them: a round VPN button, a button with the state and the current server, and a list
+  of servers with delays. A tap turns the VPN on and off, a tap while connecting cancels it. In the list a tap picks a
+  server, a tap on the Direction name shows the next Direction. Light and dark looks follow the phone theme. Based on
+  the pull request by depocoder. (RU: виджеты для домашнего экрана. Их три: круглая кнопка VPN, кнопка с состоянием и
+  текущим сервером, список серверов с задержками. Касание включает и выключает VPN, во время подключения — отменяет
+  его. В списке касание выбирает сервер, а касание имени Направления показывает следующее. Светлый и тёмный вид — по
+  теме телефона. Основа — pull request от depocoder.)
+- **The debug report lists the last 20 VPN starts**: when, where the command came from (the window, the tile, a widget,
+  automation, boot, Always-on), how it ended and why it was refused. No server names, addresses or keys. Debug API:
+  `GET /diag/vpn-starts`. (RU: в отладочном отчёте есть последние 20 запусков VPN: когда, откуда пришла команда (окно,
+  плитка, виджет, автоматизация, загрузка, «Постоянная VPN»), чем кончился и почему отказ. Имён серверов, адресов и
+  ключей там нет. Debug API: `GET /diag/vpn-starts`.)
+- **Automation gets the VPN events when the app is closed**: `VPN_CONNECTED`, `VPN_DISCONNECTED`, `VPN_REVOKED` and
+  `VPN_ERROR` with the reason, if Lifecycle events are on. Opening the app over a running VPN no longer repeats
+  `VPN_CONNECTED`. (RU: автоматизация получает события VPN и при закрытом приложении: `VPN_CONNECTED`,
+  `VPN_DISCONNECTED`, `VPN_REVOKED` и `VPN_ERROR` с причиной, когда события Lifecycle включены. Открытие приложения при
+  работающем VPN больше не повторяет `VPN_CONNECTED`.)
+- **WARP over MASQUE: more addresses for Cloudflare Zero Trust in the Server list.** `162.159.197.2` and
+  `2606:4700:102::2` work over HTTP/3 and HTTP/2, `162.159.197.1` and `2606:4700:102::1` only over HTTP/3, and from the
+  block `162.159.197.0/24`, only HTTP/2, the app takes a random address. They are last in the list and only for Zero
+  Trust, the dice does not pick them for a usual server. If a Zero Trust address does not take the chosen HTTP version, the app now offers another
+  Zero Trust address. Get WARP → Manual and the Debug API (`GET /warp/servers`, `PATCH /nodes/{tag}`) have them too.
+  (RU: WARP по MASQUE: в списке Server больше адресов для Cloudflare Zero Trust. `162.159.197.2` и `2606:4700:102::2`
+  работают по HTTP/3 и HTTP/2, `162.159.197.1` и `2606:4700:102::1` только по HTTP/3, а из блока `162.159.197.0/24`,
+  только HTTP/2, приложение берёт случайный адрес. Они последние в списке и только для Zero Trust, кубик обычного сервера
+  их не берёт. Если адрес Zero Trust не принимает выбранную версию HTTP, приложение теперь предлагает другой адрес Zero
+  Trust. То же в Get WARP → Manual и в Debug API: `GET /warp/servers`, `PATCH /nodes/{tag}`.)
+
+### Changed
+
+- **Directions inside a Direction stand in your order.** With the Default sort they follow the Directions tab, with A–Z
+  they are sorted by title. Before, both went by the order of ticking and by the tag. (RU: Направления внутри
+  Направления стоят в вашем порядке. При сортировке Default — как на вкладке Directions, при A–Z — по названию. Раньше
+  шли в порядке, в котором их отметили, и по тегу.)
+
+### Fixed
+
+- **A new Direction no longer takes the server of a deleted one with the same tag** when it has no default server, or
+  the settings were changed again before the VPN restart. (RU: новое Направление больше не получает сервер удалённого с
+  тем же тегом, если у него нет сервера по умолчанию или настройки ещё раз меняли до перезапуска VPN.)
+- **The VPN starts after an update of the app without opening it** — by automation (`START_VPN`), the tile, at boot,
+  by Always-on. Before, the first such start was refused with “L×Box was updated. Open the app once to finish the
+  update”. The config is now rebuilt in the background, nodes the new core refuses are switched off as on Start. If it
+  cannot be rebuilt, the start is refused as before. The same after the settings were replaced (a workspace, a backup).
+  (RU: VPN запускается после обновления приложения, даже если его не открывали: автоматизацией (`START_VPN`), плиткой,
+  при загрузке телефона, через «Постоянную VPN». Раньше первый такой запуск отклонялся с просьбой один раз открыть
+  приложение. Теперь конфиг пересобирается в фоне, а узлы, которые не принимает новое ядро, выключаются, как при
+  «Старт». Если пересобрать не удалось, запуск отклоняется, как раньше. То же после замены настроек: слота или
+  восстановления копии.)
+- **Address check: a line you opened stays open** until you close it. Lines inside a step closed by themselves in
+  about a second. (RU: Проверка адреса: раскрытая строка остаётся раскрытой, пока её не свернут. Строки внутри
+  этапа сворачивались сами примерно через секунду.)
+- **The cursor in the text of a server no longer jumps to the start** when the server list is updated in the
+  background while you edit. (RU: Курсор в тексте сервера больше не прыгает в начало, когда во время правки список
+  серверов обновляется в фоне.)
+- **A subscription larger than 10 MB says so in the list of sources.** Before, the list showed only “update failed”,
+  the reason was on the Source tab. (RU: Подписка больше 10 МБ: причина видна прямо в списке источников. Раньше там
+  было только «обновление не удалось», а причина — на вкладке «Источник».)
+- **VPN Settings → Mode is fully in the language of the app:** the description of the mode and the messages about a
+  wrong address or port were in English. (RU: Настройки VPN → Режим полностью на языке приложения: описание режима и
+  сообщения о неверном адресе или порте были на английском.)
+- **Debug API: the address and the wait of a folder's Test** (`ping_url`, `ping_timeout_ms`) are shown by `GET /folders`
+  and `GET /subs` and set by `PATCH /subs/{id}`; `null` means the global ones. `POST /folders/{id}/probe` uses them by
+  default, like the Test button. (RU: Debug API: адрес проверки и время ожидания папки (`ping_url`, `ping_timeout_ms`)
+  видны в `GET /folders` и `GET /subs`, меняются через `PATCH /subs/{id}`; `null` — общие. `POST /folders/{id}/probe`
+  по умолчанию берёт их, как кнопка Test.)
+- **A mixin from a launcher backup finds its DNS rule.** The preset for Russia has different names in the two apps, and
+  the name of its server stayed the launcher's inside the target of a mixin, for example
+  `dns.rules[server=russian:yandex_doh]`, so the mixin changed nothing. It is now read as
+  `dns.rules[server=ru-direct:yandex_doh]`. Contract 1.1.310. (RU: миксин из копии лаунчера находит своё DNS-правило.
+  Пресет для России называется в двух приложениях по-разному, и внутри цели миксина имя его сервера оставалось
+  лаунчерским, например `dns.rules[server=russian:yandex_doh]`, поэтому миксин ничего не менял. Теперь оно читается
+  как `dns.rules[server=ru-direct:yandex_doh]`. Контракт 1.1.310.)
+- **VPN settings: the heading of the Optimization block is translated, a long local proxy protocol is shown in full.**
+  (RU: Настройки VPN: заголовок блока «Оптимизация» переведён, длинное название протокола локального прокси видно
+  целиком.)
+
+## [2.27.7] — 2027-01-02
+
+### Added
+
+- **Tailscale: a switch “Direct connections via detour”** under the detour server of a Tailscale node. A detour
+  carried only the sign-in and the relay; devices still connected to each other directly and saw the real address.
+  With the switch on, these connections go through the same server too; it must carry UDP. Off by default. The
+  switch is not available while the JSON of the server has a listening port. Debug API: `PATCH /nodes/{tag}`
+  `{"direct_via_detour": true|false}`. Contract 1.1.307. (RU: у узла Tailscale под detour-сервером переключатель
+  «Прямые соединения через detour». Раньше через detour шли только вход и ретранслятор, а устройства соединялись
+  напрямую и видели настоящий адрес. Теперь и эти соединения можно вести через тот же сервер; он должен передавать
+  UDP. По умолчанию выключено. Недоступно, пока в JSON сервера задан порт для входящих. Debug API:
+  `PATCH /nodes/{tag}` `{"direct_via_detour": true|false}`. Контракт 1.1.307.)
 - **The HTTP version of a WARP MASQUE server is chosen in its settings:** Auto, HTTP/3 or HTTP/2, under Server and
   Port. Before, it was chosen only when the server was created. HTTP/2 is not available with a handshake detour,
   and the other way round; both fields say why. Debug API: `PATCH /nodes/{tag}` `{"vhttp": "auto"|"h3"|"h2"}`.
   (RU: версия HTTP у сервера WARP MASQUE выбирается в его настройках: Auto, HTTP/3 или HTTP/2, под Server и Port.
   Раньше её выбирали только при создании. HTTP/2 недоступен вместе с Detour рукопожатия и наоборот, причина видна
   рядом. Debug API: `PATCH /nodes/{tag}` `{"vhttp": "auto"|"h3"|"h2"}`.)
+- **Handshake detour opens WARP over UDP, and its mode can be chosen.** WARP is now opened through the UDP of the jump
+  server first, and through a temporary HTTP/2 tunnel only if that does not work. The new line Mode under the
+  handshake detour: Auto, UDP only or Over HTTP/2. The WARP addresses with HTTP/3 only (`162.159.198.1`,
+  `162.159.199.1`) now work with a handshake detour too, if the jump server carries UDP. The Tunnel section shows the
+  step of the opening, the way WARP was opened, and when it fails, why and what to do. Needs core 1.15.0-lx.1-rc.19.
+  Debug API: `PATCH /nodes/{tag}` `{"handshake_detour_mode": "auto"|"h3"|"h2"}`, new fields in `GET /nodes/status`.
+  Contract 1.1.308. (RU: Handshake detour открывает WARP по UDP, а режим можно выбрать. Теперь WARP сначала
+  открывается по UDP jump-сервера, и только если не вышло — через временный туннель HTTP/2. Новая строка «Режим» под
+  Handshake detour: «Авто», «Только UDP» или «Через HTTP/2». Адреса WARP только с HTTP/3 (`162.159.198.1`,
+  `162.159.199.1`) теперь тоже работают с Handshake detour, если jump-сервер пропускает UDP. Секция Tunnel показывает
+  шаг открытия, как открыт WARP, а если не открылся — почему и что делать. Нужно ядро 1.15.0-lx.1-rc.19. Debug API:
+  `PATCH /nodes/{tag}` `{"handshake_detour_mode": "auto"|"h3"|"h2"}`, новые поля в `GET /nodes/status`. Контракт
+  1.1.308.)
 
 ### Changed
 
-- **WARP MASQUE: the app no longer says which addresses work only over HTTP/3.** That depends on the network. The
-  mark is gone from the Server list, and Get WARP → Manual says instead: if it does not connect, try another
-  address. `162.159.198.1` and `162.159.199.1` are now in both lists with any HTTP version, as the last direct
-  ones; before, they were hidden with HTTP/2. Changing the HTTP version in Get WARP no longer clears them. (RU:
-  приложение больше не говорит, какие адреса WARP MASQUE работают только по HTTP/3: это зависит от сети. Пометки в
-  списке Server нет, а в Get WARP → Manual вместо этого совет: не подключается — попробуйте другой адрес.
-  `162.159.198.1` и `162.159.199.1` теперь видны в обоих списках при любой версии HTTP, последними среди прямых;
-  раньше при HTTP/2 их не было. Смена версии HTTP в Get WARP их больше не стирает.)
+- **Core: sing-box-lx `v1.15.0-lx.1-rc.19`,** upstream `v1.15.0-beta.8`. A rule for the protocol `bittorrent` now
+  catches DHT too. An error of a WARP MASQUE server names its address and the step that got no answer. (RU: Ядро
+  sing-box-lx `v1.15.0-lx.1-rc.19`, апстрим `v1.15.0-beta.8`. Правило для протокола `bittorrent` теперь ловит и DHT.
+  Ошибка сервера WARP MASQUE называет его адрес и шаг, на котором не было ответа.)
+- **WARP MASQUE: every address in the Server list says which HTTP versions it works over.** `162.159.198.2` and
+  `162.159.199.2` take both, `162.159.198.1` and `162.159.199.1` only HTTP/3. New in the list are the blocks
+  `162.159.198.0/24` and `162.159.199.0/24`: HTTP/2 only, the app takes a random address of the block. The
+  blocks do not work with a handshake detour. With HTTP/3 or HTTP/2 chosen the list has only what suits it. If the
+  address of a server does not take the chosen version, the app says so and offers another one. The port 443 is
+  marked as the most reliable, 8443 as reliable; the other ports say that HTTP/3 does not open on them on every
+  network, and with Auto or HTTP/3 the dice no longer picks them. New IPv6 addresses: `2606:4700:103::2` for both
+  versions, `2606:4700:103::1` only for HTTP/3. The same is in Get WARP → Manual and in the Debug API: `GET /warp/servers`,
+  and `PATCH /nodes/{tag}` takes a block as `server`. (RU: у каждого адреса WARP MASQUE в списке Server видно, по
+  каким версиям HTTP он работает. `162.159.198.2` и `162.159.199.2` принимают обе, `162.159.198.1` и
+  `162.159.199.1` — только HTTP/3. Добавлены блоки `162.159.198.0/24` и `162.159.199.0/24`: только HTTP/2,
+  приложение берёт случайный адрес блока. С Detour рукопожатия блоки не работают. Когда выбран
+  HTTP/3 или HTTP/2, в списке остаётся только подходящее. Если адрес сервера не принимает выбранную версию,
+  приложение говорит об этом и предлагает другой. Порт 443 отмечен как самый надёжный, 8443 — как надёжный; у
+  остальных написано, что по HTTP/3 они открываются не в каждой сети, и при Auto и HTTP/3 кубик их больше не берёт.
+  Добавлены адреса IPv6: `2606:4700:103::2` для обеих версий, `2606:4700:103::1` только для HTTP/3. То же самое в Get
+  WARP → Manual и в Debug API: `GET /warp/servers`, а `PATCH /nodes/{tag}` принимает блок в поле `server`.)
+
+- **WARP over WireGuard: blocks of addresses in the Server list.** Pick a block and the app takes a random address of
+  it: `162.159.192.0/24`, `162.159.195.0/24`, `188.114.96.0/22`, eight blocks that start with `8.` and two IPv6 ones.
+  The last row is for the Cloudflare Zero Trust client: `162.159.193.0/24`, at MASQUE `162.159.197.2`; the dice does
+  not pick it. Get WARP → Manual has the same lists, and the Debug API takes these blocks too. (RU: WARP по WireGuard: в списке Server
+  появились блоки адресов. Выберите блок, и приложение возьмёт случайный адрес из него: `162.159.192.0/24`,
+  `162.159.195.0/24`, `188.114.96.0/22`, восемь блоков на `8.` и два IPv6. Последняя строка — для клиента
+  Cloudflare Zero Trust: `162.159.193.0/24`, у MASQUE `162.159.197.2`; кубик её не берёт. Те же списки в Get WARP
+  → Manual, блоки принимает и Debug API.)
+- **Settings of a WARP server: type right into the field.** Server, Port, SNI and the masquerade domain are now fields
+  with a list: the arrow opens the list, your own value is typed into the field and is saved when you finish. (RU:
+  Настройки сервера WARP: печатать можно прямо в поле. Server, Port, SNI и домен маскировки теперь поля со списком:
+  стрелка открывает список, своё значение пишете в поле, оно сохраняется, когда вы закончили.)
+- **WARP: the app warns when your network has no IPv6 and the chosen address needs it.** (RU: WARP: приложение
+  предупреждает, если в вашей сети нет IPv6, а выбранному адресу он нужен.)
+- **Get WARP → Manual says which Cloudflare servers register the device, and in which order.** (RU: Get WARP → Manual
+  показывает, какие серверы Cloudflare регистрируют устройство и в каком порядке.)
+- **Tailscale: the list of devices and Ping say “direct via detour”** when direct connections go through the detour server. (RU:
+  Tailscale: список устройств и Ping пишут «напрямую через detour», когда прямые соединения идут через detour-сервер.)
+- **NAT64 gateway Chicago is no longer called slower:** that depends on where you are. (RU: Шлюз NAT64 Chicago больше
+  не подписан как медленный: скорость зависит от того, где вы сами.)
 
 ### Fixed
 
+- **A certificate fingerprint the new core refuses no longer keeps the VPN from starting.** Core 1.15.0-lx.1-rc.19
+  refuses the whole config if a NaïveProxy server has a fingerprint, and any server with a fingerprint next to the
+  certificate itself. The app now leaves the fingerprint out also in a server whose JSON you wrote yourself, saved
+  ones and those from a backup included. Contract 1.1.309. (RU: отпечаток сертификата, который новое ядро не принимает,
+  больше не мешает запуску VPN. Ядро 1.15.0-lx.1-rc.19 отвергает весь конфиг, если отпечаток есть у сервера NaïveProxy
+  или у любого сервера рядом с самим сертификатом. Теперь приложение не пишет такой отпечаток в конфиг и у сервера,
+  JSON которого вписан вами, в том числе у сохранённого раньше и у восстановленного из копии. Контракт 1.1.309.)
+- **Get WARP → Manual: your own address and port stay as you typed them.** The MASQUE port could only be picked from the
+  list; now any port can be typed. An address typed in part was replaced by a similar one of the list on Done. A change
+  of Transport cleared the address and the port; now they stay, and if the address does not take the chosen HTTP
+  version, the app says so and offers another one. (RU: Get WARP → Manual: свой адрес и свой порт остаются такими, как
+  вы их вписали. Порт MASQUE можно было только выбрать из списка, теперь можно вписать любой. Вписанный адрес по кнопке
+  «Готово» заменялся похожим из списка. Смена Transport стирала адрес и порт; теперь они остаются, а если адрес не
+  принимает выбранную версию HTTP, приложение говорит об этом и предлагает другой.)
+- **WARP over MASQUE answers a few seconds after the phone wakes up.** While the phone slept the server forgot the
+  connection, and the server in the app counted it as working for up to 30 seconds more. Core rc.19. (RU: WARP по
+  MASQUE отвечает через несколько секунд после пробуждения телефона. Пока телефон спал, сервер забывал соединение, а
+  приложение ещё до 30 секунд считало его рабочим. Ядро rc.19.)
+- **A change of the network can no longer hang the VPN core.** Core rc.19. (RU: Смена сети больше не может подвесить
+  ядро VPN. Ядро rc.19.)
+- **OpenVPN connects faster on a network that loses packets.** Core rc.19. (RU: OpenVPN быстрее подключается в сети с
+  потерями пакетов. Ядро rc.19.)
+- **Tailscale devices find each other through a peer relay, and a failed check of Tailnet Lock signatures no longer
+  stops the server.** Core rc.19. (RU: Устройства Tailscale находят друг друга через peer relay, а неудачная проверка
+  подписей Tailnet Lock больше не останавливает узел. Ядро rc.19.)
+- **Windows that slide up from the bottom take the whole width of the screen.** A window with short lines, such as
+  Ping of a Tailscale device, shrank to its text and stood in the middle. (RU: Окна, которые выезжают снизу,
+  занимают всю ширину экрана. Окно с короткими строками, например Ping устройства Tailscale, сжималось до ширины
+  текста и стояло по центру.)
+- **Get WARP → Auto: the server that opens through another one always gets an address that can do it.** It could get
+  `162.159.198.1` or `162.159.199.1`, which then did not work with a handshake detour; now they do if the jump
+  server carries UDP. The dice in the settings of such a server picks only a suitable address too. (RU: Get WARP → Auto: сервер, который открывается через другой, всегда
+  получает подходящий для этого адрес. Раньше ему могли достаться `162.159.198.1` или `162.159.199.1`, которые с
+  Detour рукопожатия тогда не работали; теперь работают, если jump-сервер пропускает UDP. Кубик в настройках такого сервера тоже берёт только подходящий адрес.)
+- **Tailscale: `derp_dialer` and `wireguard_dialer` in the JSON of a server no longer stop the VPN from starting**
+  when the server they name is gone or the core does not accept them next to the other fields. Only that `detour` is
+  removed, with a warning. (RU: `derp_dialer` и `wireguard_dialer` в JSON узла Tailscale больше не мешают VPN
+  запуститься, если названного в них сервера нет или ядро не принимает их рядом с другими полями: снимается только
+  этот `detour`, с предупреждением.)
 - **View details that stays open follows the server.** After a change of the HTTP version or the address and a
   restart of the VPN it kept the old Type, Server and JSON until it was opened again. (RU: Открытый экран View
   details обновляется вместе с сервером. Раньше после смены версии HTTP или адреса и перезапуска VPN в нём

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/direction.dart';
@@ -11,6 +13,7 @@ import '../widgets/urltest_idle_hint.dart';
 import '../widgets/urltest_mode_picker.dart';
 import '../services/settings_storage.dart' show SettingsStorage, DirectionDeleteImpact;
 import '../widgets/adaptive_field_row.dart';
+import '../widgets/emoji_picker_button.dart';
 import '../widgets/delete_retarget_dialog.dart';
 import '../widgets/sticky_hash_chips.dart';
 import '../widgets/outbound_picker.dart' show OutboundOption;
@@ -19,7 +22,7 @@ import 'routing_screen/routing_screen_helpers.dart' show RoutingHelpers;
 /// §125 — полноэкранный редактор Направления роутинга. Идиома проекта
 /// ([custom_rule_edit_screen.dart], [dns_server_edit_screen.dart]):
 /// Navigator.push + PopScope back-guard (Save/Keep/Discard) + AppBar
-/// delete/save. tag read-only (системный), label — единственное «имя».
+/// delete/save. Тег правится, кроме vpn-1: за ним идут все ссылки.
 ///
 /// Live-превью regex: [nodePool] — пул кандидатов Направления от сборщика
 /// (§674, `directionPoolPreview`), не снимок ядра: состав селектора решает
@@ -35,7 +38,16 @@ class DirectionEditScreen extends StatefulWidget {
     this.foldCandidates = const [],
     this.deleteImpact,
     this.deleteTargets,
+    this.takenTags,
+    this.jsonMentions,
   });
+
+  /// Занятые корневые имена (по умолчанию из хранения). Для тестов.
+  final Future<Set<String>> Function()? takenTags;
+
+  /// Сколько JSON-правил и миксинов называют тег (по умолчанию из хранения).
+  /// Для тестов.
+  final Future<int> Function()? jsonMentions;
 
   final Direction initial;
 
@@ -74,7 +86,10 @@ class DirectionEditScreen extends StatefulWidget {
 class _DirectionEditScreenState extends State<DirectionEditScreen> {
   /// §674 — null, пока пул считается.
   List<String>? _nodePool;
+  late final TextEditingController _tagCtrl;
   late final TextEditingController _labelCtrl;
+  Set<String> _takenTags = const {};
+  int _jsonMentions = 0;
   late final TextEditingController _nodeFilterCtrl;
   late final TextEditingController _defaultFilterCtrl;
   late final TextEditingController _autoUrlCtrl;
@@ -117,6 +132,8 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
       },
     );
     final c = widget.initial;
+    _tagCtrl = TextEditingController(text: c.tag);
+    if (!c.isRequired) unawaited(_loadTagFacts(c.tag));
     _labelCtrl = TextEditingController(text: c.label);
     _nodeFilterCtrl = TextEditingController(text: c.nodeFilter);
     _defaultFilterCtrl = TextEditingController(text: c.defaultFilter);
@@ -144,6 +161,7 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
     _autoStickyAsRead = a.stickyAsRead;
 
     for (final ctrl in [
+      _tagCtrl,
       _labelCtrl,
       _nodeFilterCtrl,
       _defaultFilterCtrl,
@@ -161,6 +179,7 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
   @override
   void dispose() {
     for (final ctrl in [
+      _tagCtrl,
       _labelCtrl,
       _nodeFilterCtrl,
       _defaultFilterCtrl,
@@ -176,15 +195,53 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
     super.dispose();
   }
 
+  Future<Set<String>> _readTakenTags() =>
+      widget.takenTags?.call() ??
+      SettingsStorage.tagsTakenForDirection(widget.initial.tag);
+
+  Future<void> _loadTagFacts(String tag) async {
+    final taken = await _readTakenTags();
+    final mentions = await (widget.jsonMentions?.call() ??
+        SettingsStorage.directionTagJsonMentions(tag));
+    if (!mounted) return;
+    setState(() {
+      _takenTags = taken;
+      _jsonMentions = mentions;
+    });
+  }
+
+  /// Причина отказа тегу; прежний тег годен всегда.
+  String? _tagError() {
+    final tag = _tagCtrl.text.trim();
+    return tag == widget.initial.tag
+        ? null
+        : directionTagErrorText(directionTagConflict(tag, _takenTags));
+  }
+
+  void _insertEmoji(String emoji) {
+    final text = _tagCtrl.text;
+    final sel = _tagCtrl.selection;
+    final start =
+        (sel.start >= 0 && sel.start <= text.length) ? sel.start : text.length;
+    final end = (sel.end >= 0 && sel.end <= text.length) ? sel.end : start;
+    final insert = '$emoji ';
+    _tagCtrl.value = TextEditingValue(
+      text: text.replaceRange(start, end, insert),
+      selection: TextSelection.collapsed(offset: start + insert.length),
+    );
+  }
+
   void _onAnyChange() => setState(() {}); // live-превью + dirty-индикатор
 
   /// Собирает редактируемое состояние в [Direction] (tag/enabled immutable —
   /// берутся из initial).
   Direction _snapshot() {
     final c = widget.initial;
+    final tag = _tagCtrl.text.trim();
     return c.copyWith(
+      tag: tag,
       label: _labelCtrl.text.trim().isEmpty
-          ? c.tag
+          ? tag
           : _labelCtrl.text.trim(),
       includeDirect: _includeDirect,
       includeBlock: _includeBlock,
@@ -251,7 +308,8 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
   bool _isDirty() {
     final s = _snapshot();
     final i = widget.initial;
-    return s.label != i.label ||
+    return s.tag != i.tag ||
+        s.label != i.label ||
         s.includeDirect != i.includeDirect ||
         s.includeBlock != i.includeBlock ||
         !_sameTags(s.include, i.include) ||
@@ -383,13 +441,21 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
     final action = await showUnsavedChangesDialog(context); // §219
     if (!mounted) return;
     if (action == 'save') {
-      _save();
+      await _save();
     } else if (action == 'discard') {
       Navigator.pop(context);
     }
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_tagCtrl.text.trim() != widget.initial.tag) {
+      // Пока форма открыта, имена могли смениться: сверка до закрытия,
+      // иначе отказ хранения потерял бы остальные правки.
+      final taken = await _readTakenTags();
+      if (!mounted) return;
+      setState(() => _takenTags = taken);
+      if (_tagError() != null) return;
+    }
     Navigator.pop(context, DirectionEditResult.saved(_snapshot()));
   }
 
@@ -474,6 +540,7 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
     final cs = theme.colorScheme;
     final c = widget.initial;
     final dirty = _isDirty();
+    final tagError = _tagError();
 
     final nodeFilterText = _nodeFilterCtrl.text.trim();
     // §219 — компилируем RegExp ОДИН раз за build. Валидность выводим из
@@ -520,8 +587,10 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
             IconButton(
               tooltip: getLocalText.s("Save"),
               icon: Icon(Icons.check,
-                  color: dirty ? cs.primary : cs.onSurfaceVariant),
-              onPressed: _save,
+                  color: tagError != null
+                      ? cs.onSurfaceVariant.withValues(alpha: 0.4)
+                      : (dirty ? cs.primary : cs.onSurfaceVariant)),
+              onPressed: tagError == null ? () => unawaited(_save()) : null,
             ),
           ],
         ),
@@ -540,13 +609,36 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
           child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32).withSafeBottom(context),
           children: [
-            // системный tag (read-only)
-            Text(c.tag,
-                style: TextStyle(
-                    fontSize: 12,
-                    fontFamily: 'monospace',
-                    color: cs.onSurfaceVariant)),
-            const SizedBox(height: 8),
+            // Тег vpn-1 не меняется: на нём держатся умолчания приложения.
+            if (c.isRequired)
+              Text(c.tag,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                      color: cs.onSurfaceVariant))
+            else
+              TextField(
+                controller: _tagCtrl,
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: getLocalText.s("Tag"),
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.label_outline, size: 18),
+                  suffixIcon: EmojiPickerButton(onPick: _insertEmoji),
+                  errorText: tagError,
+                  errorMaxLines: 2,
+                  helperText: [
+                    getLocalText.s(
+                        "If you change the tag, the old one stops working in automation and in JSON you wrote by hand."),
+                    if (_jsonMentions > 0)
+                      getLocalText.s(
+                          "JSON rules and mixins with this tag: %s. Change them too, or the VPN may not start.",
+                          '$_jsonMentions'),
+                  ].join(' '),
+                  helperMaxLines: 5,
+                ),
+              ),
+            const SizedBox(height: 14),
             TextField(
               controller: _labelCtrl,
               decoration: InputDecoration(
@@ -1029,6 +1121,21 @@ class DirectionEditResult {
   factory DirectionEditResult.deleted([String target = 'vpn-1']) =>
       DirectionEditResult._(wasDeleted: true, deleteTarget: target);
 }
+
+/// Текст причины отказа по машинному коду [directionTagConflict].
+String? directionTagErrorText(String? code) => switch (code) {
+      null => null,
+      'empty' => getLocalText.s("Tag cannot be empty"),
+      'reserved' => getLocalText.s("This tag is reserved by the config"),
+      'duplicate' => getLocalText.s("This tag is already in use"),
+      _ => getLocalText.s("This tag collides with an auto twin (<tag>-auto)"),
+    };
+
+/// Хранение не приняло новый тег [tag]: правка не сохранена.
+void tellDirectionTagRefused(BuildContext context, String tag) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(getLocalText.s(
+            "Not saved: the tag \"%s\" is already in use", tag))));
 
 /// Открывает редактор Направления. Возвращает null если юзер ушёл без изменений.
 Future<DirectionEditResult?> openDirectionEditor(

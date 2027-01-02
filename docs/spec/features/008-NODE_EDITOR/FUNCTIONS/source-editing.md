@@ -56,6 +56,10 @@ answer.
 - **Byte for byte.** A bare body with an unchanged tag is written as typed;
   one extracted from a document or an array — JSON with a 2-space indent
   (P6).
+- **An outside change does not touch what is being typed.** The record was
+  changed past the screen (AI chat, Debug API, a background update): a field
+  with an unsaved edit is not written at all, so the text and the cursor stay
+  where they are.
 - **Core check** — for JSON only: the core is given a config of one node
   without `detour` (a reference to another tag is unknown to the core),
   WireGuard under `endpoints`, the rest under `outbounds`. Exactly what will

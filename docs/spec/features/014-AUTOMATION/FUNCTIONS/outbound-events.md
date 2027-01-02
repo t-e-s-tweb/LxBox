@@ -58,6 +58,17 @@ subscription update results; the update check; command failures.
 - `message` of `VPN_ERROR(tunnel_error)` is the core error text with IP
   addresses and host names replaced by `***`; the port and the rest of the
   text stay (owner's decision 2026-10-13, §638).
+- The events of the tunnel (`VPN_CONNECTED`, `VPN_DISCONNECTED`,
+  `VPN_REVOKED`, `VPN_ERROR(tunnel_error)`) are sent by the VPN service, with
+  the app UI or without it, and for any source of the start, always-on
+  included. There is one sender, so each comes once; opening or closing the
+  app while the VPN connects neither loses nor repeats an event, and opening
+  it over a running VPN sends nothing.
+- A VPN restart is `VPN_DISCONNECTED(user)` + `VPN_CONNECTED`. A reload of the
+  core that keeps the VPN up sends nothing.
+- A start refused before the service took it (Android did not allow it, the
+  previous process is exiting, too many restarts in a row) gives only
+  `VPN_ERROR(tunnel_error)`: there was no tunnel to go down.
 - Request-response: a command's success arrives in State
   (`ACTIVE_NODE_CHANGED` / `NODE_ALREADY_ACTIVE` / `ACTIVE_GROUP_CHANGED`), a
   failure — `VPN_ERROR` in Lifecycle. The settings explicitly suggest enabling
@@ -66,8 +77,8 @@ subscription update results; the update check; command failures.
   the same one.
 - `old_tag` / `old_group` are absent if there is no previous value (the first
   switch after launch); empty values are not sent.
-- `reason` for a node and group change is always `user`; `urltest` /
-  `automation` from `047F` are not planned (owner decision 2026-09-29, audit [591](../../../tasks/591-spec-kit-revision-audit.md)).
+- `reason` for an explicit node or group change is always `user`; for a switch
+  inside the auto group of a Direction it is `urltest`.
 - `SUB_REFRESH_FAILED` — no more than once a minute per subscription; other
   events have no rate limit.
 - `sub_id` — the masked subscription address, without the token; the
@@ -77,13 +88,15 @@ subscription update results; the update check; command failures.
 
 ## Boundaries
 
-- A node change by the group's automation (URL test, fallback) yields no
-  event — only an explicit selection does.
 - Health (`HEARTBEAT_FAILED`, `LATENCY_DEGRADED`, `UNATTRIBUTED_BURST`) and
   `PERMISSION_NEEDED` — reserved, there is no source; the Health category
   has no toggle.
-- Events are sent by the app UI; while it is not loaded, events do not go out,
-  even if the tunnel changes status.
+- If the VPN process dies (Android killed it, the core crashed, the phone was
+  rebooted), nobody is left to send `VPN_DISCONNECTED`. The next VPN process
+  sends it late, with `reason=error`; if there is none, the event never comes.
+- Events other than those of the tunnel are sent by the app UI; while it is
+  not loaded, they do not go out. The exception is `ACTIVE_NODE_CHANGED` with
+  `reason=urltest`: it comes from the VPN service.
 - Depends on OS capabilities: delivery of broadcast events to the subscriber.
 
 ## Revisions

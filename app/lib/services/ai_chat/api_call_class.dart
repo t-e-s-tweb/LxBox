@@ -117,6 +117,7 @@ const Map<String, AiCallClass> kAiCallClasses = {
   'PUT /taildrop/settings': AiCallClass.change,
   'PUT /settings/route_final': AiCallClass.change,
   'PUT /settings/node_sort': AiCallClass.change,
+  'PUT /settings/node_sort/directions/{tag}': AiCallClass.change,
   'PUT /settings/vpn_mode': AiCallClass.change,
   'PUT /settings/ping_options': AiCallClass.change,
   'PUT /settings/ping_options/groups/{tag}': AiCallClass.change,

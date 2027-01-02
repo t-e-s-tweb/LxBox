@@ -401,6 +401,9 @@ const _entryFields = {
 /// Группа вместо серверов: у папки и подписки.
 const _replaceFields = {'replace'};
 
+/// Свои адрес и срок Test — только у папки.
+const _folderFields = {'ping_url', 'ping_timeout_ms'};
+
 /// Есть только у подписки: у сервера и папки сеттер их молча пропускает.
 const _subscriptionFields = {
   'url',
@@ -450,11 +453,15 @@ Map<String, dynamic> _entryBody(DebugRequest req, SubscriptionEntry entry) {
     {
       ..._entryFields,
       if (isSubscription) ..._subscriptionFields,
+      if (list is FolderServers) ..._folderFields,
       ...list is UserServer ? kNodeFlagFields.keys : _replaceFields,
     },
     ignored: _entryComputed,
     shown: shown,
     notes: {
+      if (list is! FolderServers)
+        for (final k in _folderFields)
+          k: 'field "$k" applies only to a folder',
       if (!isSubscription)
         for (final k in _subscriptionFields)
           k: 'field "$k" applies only to a subscription; '
@@ -468,6 +475,7 @@ Map<String, dynamic> _entryBody(DebugRequest req, SubscriptionEntry entry) {
               'PATCH /folders/${entry.id}/members/{idx}',
       'title': 'field "title" is read-only; use "name"',
       'handshake_detour': kHandshakeFieldNote,
+      kDirectViaDetourKey: kDirectViaDetourFieldNote,
       'detour_policy': 'field "detour_policy" is read-only; send its fields '
           'at the top level, e.g. "use_detour_servers": true',
       'members': 'field "members" is read-only; use '
@@ -525,6 +533,16 @@ Future<DebugResponse> _update(
   final hasIdentity = body.containsKey('identity');
   final identity = hasIdentity ? _identityField(body['identity']) : null;
   final tls = fieldTlsPatch(body, entry.tls); // §636
+  // `null` и пустой адрес — общие значения.
+  final hasPing = _folderFields.any(body.containsKey);
+  final pingUrl =
+      body['ping_url'] == null ? null : fieldString(body, 'ping_url')!.trim();
+  final pingTimeoutMs = body['ping_timeout_ms'] == null
+      ? null
+      : fieldInt(body, 'ping_timeout_ms');
+  if (pingTimeoutMs != null && pingTimeoutMs <= 0) {
+    throw const BadRequest('field "ping_timeout_ms" must be > 0');
+  }
   final raw = rawField == null ? null : await _checkRaw(entry, rawField, force: force);
   final flags = entry.list is UserServer
       ? fieldNodeFlags(
@@ -612,6 +630,15 @@ Future<DebugResponse> _update(
   // §636 — TLS-политика: частичная правка, `null` поля — «наследовать».
   // Разобрана до первых записей (негодное тело — 400 без побочных правок).
   if (tls != null) entry.tls = tls;
+
+  if (entry.list case final FolderServers f when hasPing) {
+    entry.setFolderPing(
+      url: body.containsKey('ping_url') ? pingUrl : f.pingUrl,
+      timeoutMs: body.containsKey('ping_timeout_ms')
+          ? pingTimeoutMs
+          : f.pingTimeoutMs,
+    );
+  }
 
   // §346 — поля SubscriptionServers, ранее недоступные headless-пути (тот же
   // класс дефекта, что §073 выше). У записи другого

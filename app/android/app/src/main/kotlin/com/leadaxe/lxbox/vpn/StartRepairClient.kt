@@ -79,8 +79,43 @@ suspend fun repairStartOnce(
     }
 }
 
+/// Чем кончилась проверка «конфиг на диске свежий» перед стартом.
+sealed class ConfigFreshness {
+    /// Свежий, сразу или после пересборки: стартовать.
+    object Fresh : ConfigFreshness()
+    /// Старт больше не наш (Stop, служба уничтожена).
+    object NotOurs : ConfigFreshness()
+    /// Отменил человек в окне — остановить как Stop.
+    object Cancelled : ConfigFreshness()
+    /// Пересобрать не удалось: [reason] — почему конфиг не годится.
+    class Stale<R>(val reason: R) : ConfigFreshness()
+}
+
+/// Конфиг на диске не годится для старта ([stale] называет причину, `null` —
+/// годится): собран прошлой версией приложения или из прежних настроек.
+/// Пересобрать **один раз** и проверить снова; [refuse] — не пересобирать, а
+/// отказать. Негодный конфиг до ядра не доходит ни при каком исходе.
+suspend fun <R : Any> freshConfigOnce(
+    stale: () -> R?,
+    refuse: Boolean,
+    alive: () -> Boolean,
+    rebuild: suspend (alive: () -> Boolean) -> StartRepairOutcome,
+): ConfigFreshness {
+    val reason = stale() ?: return ConfigFreshness.Fresh
+    if (refuse) return ConfigFreshness.Stale(reason)
+    val outcome = rebuild(alive)
+    if (!alive()) return ConfigFreshness.NotOurs
+    return when (outcome) {
+        StartRepairOutcome.Abandoned -> ConfigFreshness.NotOurs
+        StartRepairOutcome.Cancelled -> ConfigFreshness.Cancelled
+        is StartRepairOutcome.Failed -> ConfigFreshness.Stale(reason)
+        StartRepairOutcome.Repaired ->
+            stale()?.let { ConfigFreshness.Stale(it) } ?: ConfigFreshness.Fresh
+    }
+}
+
 /// Просьба процессу `:ui` починить конфиг, который отвергло ядро
-/// ([StartRepairService]). Привязка живёт ровно на время ожидания: снята —
+/// ([StartRepairService]). Пустой отказ — пересобрать конфиг прошлой версии. Привязка живёт ровно на время ожидания: снята —
 /// починка на той стороне отменяется.
 object StartRepairClient {
     /// Дольше человек не ждёт: старт кончается ошибкой ядра, как раньше.

@@ -37,6 +37,7 @@ import '../config/consts.dart' show kBlockOutboundTag;
 import 'app_log.dart';
 import 'build_records_store.dart' show BuildRecordsStore;
 import 'config_dirty_check.dart';
+import 'home_widget_sync.dart' show renameWidgetDirections;
 import 'settings_storage.dart';
 import 'workspaces/workspace_store.dart';
 
@@ -54,6 +55,12 @@ class PendingGroupPicks {
   /// ничего не делает и не теряет его.
   static const replacedKey = 'settings_replaced';
 
+  /// Ключ файла: группы, чей выбор сделан на виджете домашнего экрана при
+  /// выключенном VPN (`PendingGroupPicks.queue` службы). Такого выбора нет в
+  /// настройках, и `default` сборки его не знает: [configSaving] оставляет
+  /// члена, пока он есть в группе.
+  static const widgetKey = 'widget_groups';
+
   /// Ручные группы последней сборки с выбором в настройках — для посева
   /// после [settingsReplaced]; считаются, только когда посев нужен.
   static ({String config, Iterable<String> Function() groups})? _seeds;
@@ -70,7 +77,8 @@ class PendingGroupPicks {
   static void resetForTesting() {
     _chain = null;
     _seeds = null;
-    _created.clear();
+    _last = null;
+    _hasRenamed = false;
   }
 
   /// Сборка выдала конфиг [config]; [groups] — её ручные группы с выбором в
@@ -166,7 +174,7 @@ class PendingGroupPicks {
   /// текущий): загрузка слота ставит отметку до копирования.
   static Future<void> settingsReplaced({String? workspace}) =>
       _edit((s, dir) async {
-        s.picks.clear();
+        s.clearPicks();
         s.replacedOn = _configSha(dir);
         s.workspace = workspace ?? await WorkspaceStore.I.currentName();
         return true;
@@ -202,7 +210,16 @@ class PendingGroupPicks {
               'config_sha256': s.sha,
               'workspace': s.workspace,
               'picks': s.picks,
+              if (s.renamed.isNotEmpty || s.carried.isNotEmpty) ...{
+                'renamed': s.renamed,
+                'carried': s.carried,
+                'renamed_config': ?s.renamedOn,
+              },
+              if (s.created.any(s.picks.containsKey))
+                'created': [...s.created.where(s.picks.containsKey)],
               replacedKey: ?s.replacedOn,
+              if (s.widget.any(s.picks.containsKey))
+                widgetKey: [...s.widget.where(s.picks.containsKey)],
             }),
             flush: true);
         tmp.renameSync(f.path);
@@ -250,7 +267,7 @@ class PendingGroupPicks {
   static Future<bool> _rebase(_State s, Directory dir) async {
     final current = await WorkspaceStore.I.currentName();
     // Пары другого слота сюда не относятся.
-    if (s.workspace != null && s.workspace != current) s.picks.clear();
+    if (s.workspace != null && s.workspace != current) s.clearPicks();
     s.workspace = current;
     final disk = await _diskState(dir);
     if (s.sha != disk.sha) {
@@ -276,6 +293,9 @@ class PendingGroupPicks {
   static Future<void> _picked(String group, String member) =>
       _edit((s, dir) async {
         final built = await _rebase(s, dir);
+        s.carried.remove(group);
+        s.widget.remove(group);
+        s.created.remove(group);
         s.picks[group] = built ? member : '';
         return true;
       });
@@ -289,6 +309,8 @@ class PendingGroupPicks {
 
   static Future<void> _awaitBuild(String group) => _edit((s, dir) async {
         await _rebase(s, dir);
+        s.carried.remove(group);
+        s.widget.remove(group);
         s.picks[group] = '';
         return true;
       });
@@ -296,18 +318,258 @@ class PendingGroupPicks {
   /// Направление [tag] только что создано. `cache.db` помнит выбор по имени:
   /// от удалённого тёзки новому достался бы его сервер. Ближайшая сборка даст
   /// паре свой `default`, для Направления с автовыбором — автовыбор.
-  static Future<void> created(String tag) {
-    _created.add(tag);
-    return _awaitBuild(tag);
+  static Future<void> created(String tag) => _edit((s, dir) async {
+        await _rebase(s, dir);
+        s.markCreated(tag);
+        return true;
+      });
+
+  // ── Переименованные Направления ──
+  //
+  // `cache.db` помнит выбор по тегу, у нового тега там пусто. Поэтому выбор
+  // переносится парой: группа под новым тегом → её сервер. Переносится и
+  // выбор групп, где стояло само Направление. Пара с переносом ждёт старта
+  // ядра, как обычная, но члена берёт не из `default` сборки, а из переноса.
+  // Под новым тегом в `cache.db` может лежать и запись прежнего его
+  // владельца (тег вернули, заняли тег удалённого): пара её перебивает, а
+  // если выбора не знаем — пишется, как у созданного Направления ([created]).
+  //
+  // Чьи теги у ядра, по именам не узнать (теги могли поменяться местами).
+  // Поэтому файл помнит конфиг, лежавший на диске при переименовании
+  // ([_State.renamedOn]): другой текст на диске собран уже под новые теги, и
+  // старт ядра на нём заканчивает перенос.
+
+  static const _lastFile = 'last_group_picks.json';
+
+  /// Что выбрано в группах ядра, по последнему снимку. Живёт и в файле: при
+  /// выключенном VPN спросить ядро нельзя. Как и `cache.db` — на устройстве,
+  /// не в бэкапе и не в слоте.
+  static Map<String, String>? _last;
+
+  static Future<Map<String, String>> _lastPicks() async {
+    if (_last case final known?) return known;
+    try {
+      final f =
+          File('${(await ConfigDirtyCheck.configDir()).path}/$_lastFile');
+      if (f.existsSync()) {
+        final j = jsonDecode(f.readAsStringSync());
+        if (j is Map) return _last ??= j.cast<String, String>();
+      }
+    } catch (_) {
+      // Файла нет или он битый — выбор неизвестен.
+    }
+    return _last ??= {};
   }
 
-  static final _created = <String>{};
+  /// Выбор в группах работающего ядра (каждый снимок групп).
+  static void noteLive(Map<String, String> picks) {
+    if (picks.isEmpty || mapEquals(picks, _last)) return;
+    _last = Map.of(picks);
+    unawaited(_saveLast());
+    if (!_hasRenamed) return;
+    unawaited(_edit((s, _) async {
+      if (s.renamed.isEmpty) {
+        _hasRenamed = false;
+        return false;
+      }
+      if (s.rebuilt) {
+        // Снимок может быть и от нового ядра, раньше [coreOnDiskConfig]: в
+        // нём есть тег, которого прежнее не знало. По обмену тегами не
+        // отличить — выбор человека тогда приносит [pickedLive].
+        final fresh =
+            s.renamed.values.toSet().difference(s.renamed.keys.toSet());
+        if (fresh.isEmpty || fresh.any(picks.containsKey)) return false;
+      }
+      _carry(s, picks);
+      return true;
+    }));
+  }
 
-  /// Выбор в группе [group] сделан при запущенном ядре (или выбора больше
-  /// нет): пара снимается.
-  static Future<void> forget(String group) => _edit((s, _) async {
-        return s.picks.remove(group) != null;
+  /// Ядро работает на конфиге с диска. Он собран после переименования —
+  /// ядро знает новые теги, перенос закончен; пары с членом ждут службу.
+  /// То же делает служба на старте ядра (`applyIn`, `fresh`).
+  static Future<void> coreOnDiskConfig() => _edit((s, _) async {
+        if (s.renamed.isEmpty && s.carried.isEmpty) return false;
+        if (!s.rebuilt) return false;
+        s.renamed.clear();
+        s.carried.clear();
+        s.renamedOn = null;
+        return true;
       });
+
+  static bool _hasRenamed = false;
+
+  static Future<void> _saveLast() async {
+    try {
+      final path = '${(await ConfigDirtyCheck.configDir()).path}/$_lastFile';
+      final tmp = File('$path.$pid.${_tmpSeq++}.tmp')
+        ..writeAsStringSync(jsonEncode(_last));
+      tmp.renameSync(path);
+    } catch (e) {
+      AppLog.I.warning('last group picks: not saved: $e');
+    }
+  }
+
+  /// Направление переименовано: [moves] — прежний тег → новый, вместе с
+  /// двойником автовыбора. Служба переносит к себе Направление виджетов и
+  /// отвечает выбором, который ядро приняло при закрытом окне.
+  static Future<void> renamed(Map<String, String> moves) async {
+    if (SettingsStorage.inDraft) {
+      SettingsStorage.afterCommit(() => unawaited(renamed(moves)));
+      return;
+    }
+    final last = {...await _lastPicks(), ...await renameInService(moves)};
+    String to(String t) => moves[t] ?? t;
+    await _edit((s, dir) async {
+      await _rebase(s, dir);
+      // Новый тег в настройках был свободен: запись под ним, если ядро не
+      // знает так другое Направление, — от прежнего владельца.
+      for (final t in moves.values) {
+        if (!s.renamed.containsKey(t)) last.remove(t);
+      }
+      final diskRenamed = s.rebuilt ? const {} : Map.of(s.renamed);
+      s.renamed
+        ..updateAll((_, now) => to(now))
+        ..addAll({
+          for (final m in moves.entries)
+            if (!s.renamed.containsKey(m.key)) m.key: m.value,
+        });
+      // Вернули тег, под которым Направление знает и ядро.
+      final back = {
+        for (final e in s.renamed.entries)
+          if (e.key == e.value) e.key,
+      };
+      s.renamed.removeWhere((from, now) => from == now);
+      s.renamedOn = s.sha;
+      final created = s.created.map(to).toSet();
+      s.created
+        ..clear()
+        ..addAll(created);
+      String now(String t) => to(diskRenamed[t] ?? t);
+
+      final pairs = Map.of(s.picks);
+      final carried = {
+        for (final e in s.carried.entries)
+          if (pairs.containsKey(e.key)) to(e.key): to(e.value),
+      };
+      s.picks.clear();
+      s.carried.clear();
+      _carry(s, last);
+      // Уже перенесённое новее снимка: туда же пишет виджет.
+      for (final e in carried.entries) {
+        s.carried[e.key] = e.value;
+        s.picks[e.key] ??= '';
+      }
+      pairs.forEach((group, member) {
+        if (member.isEmpty) {
+          // Пара без члена — уже под тегом настроек. Члена даст сборка; без
+          // переноса это новая правка человека.
+          final g = to(group);
+          if (!carried.containsKey(g)) s.carried.remove(g);
+          s.picks[g] ??= '';
+          return;
+        }
+        // Пара с членом — для конфига на диске, в нём теги прежние: без
+        // новой сборки VPN запустится на нём. Для сборки — перенос.
+        final g = now(group), m = now(member);
+        s.picks[group] = member;
+        if (g == group && m == member) {
+          s.carried.remove(g);
+        } else {
+          s.carried[g] = m;
+          s.picks[g] ??= '';
+        }
+      });
+      // Выбор неизвестен: чужой записи под новым тегом не брать.
+      for (final t in moves.values) {
+        if (!t.endsWith('-auto') &&
+            !back.contains(t) &&
+            !s.picks.containsKey(t)) {
+          s.markCreated(t);
+        }
+      }
+      _hasRenamed = true;
+      return true;
+    });
+  }
+
+  /// Сообщить службе о новых тегах; ответ — последний выбор групп, принятый
+  /// ядром, под прежними тегами.
+  @visibleForTesting
+  static Future<Map<String, String>> Function(Map<String, String> moves)
+      renameInService = renameWidgetDirections;
+
+  /// Перенести выбор [live] (теги ядра) под нынешние теги. Ждущая пара с
+  /// членом и пара без переноса — более новый выбор: остаются.
+  static void _carry(_State s, Map<String, String> live) {
+    live.forEach((group, member) {
+      final g = s.renamed[group] ?? group;
+      if (!s.rebuilt && (s.picks[group] ?? '').isNotEmpty) return;
+      if (s.picks.containsKey(g) && !s.carried.containsKey(g)) return;
+      _carryOne(s, group, member);
+    });
+  }
+
+  static void _carryOne(_State s, String group, String member) {
+    final g = s.renamed[group] ?? group;
+    final m = s.renamed[member] ?? member;
+    if (g == group && m == member) {
+      if (s.carried.remove(g) != null) s.picks.remove(g);
+      return;
+    }
+    s.carried[g] = m;
+    if (s.rebuilt) {
+      // VPN может запуститься и без новой сборки: пара — сразу с членом.
+      s.picks[g] = m;
+    } else {
+      // Члена поставит ближайшая сборка: конфиг на диске ещё прежний.
+      s.picks[g] ??= '';
+    }
+  }
+
+  /// Переименованные Направления, которых ядро под новым тегом ещё не
+  /// видело: прежний тег → новый.
+  static Future<Map<String, String>> renamedLive() async {
+    await _drain();
+    try {
+      final dir = await ConfigDirtyCheck.configDir();
+      final s = _State.read(File('${dir.path}/$fileName'));
+      _hasRenamed = s.renamed.isNotEmpty;
+      return {
+        for (final e in s.renamed.entries)
+          if (!e.key.endsWith('-auto')) e.key: e.value,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// В группе ядра [group] человек выбрал [member]: пара снимается. Группу
+  /// или члена переименовали, а ядро ещё на прежних тегах, — выбор
+  /// переносится: в `cache.db` он под прежним.
+  static Future<void> pickedLive(String group, String member) =>
+      _edit((s, _) async {
+        if (s.picks.isEmpty) return false;
+        final g = s.renamed[group] ?? group;
+        final moved = g != group || (s.renamed[member] ?? member) != member;
+        if (!moved) return _drop(s, g);
+        // Ждущая пара под прежним тегом отменена этим выбором.
+        if (!s.rebuilt) s.picks.remove(group);
+        s.widget.remove(g);
+        s.created.remove(g);
+        _carryOne(s, group, member);
+        return true;
+      });
+
+  /// Выбора в группе [group] больше нет: пара снимается, ядро остаётся на
+  /// своём члене. Перенесённый выбор и есть этот член — он остаётся.
+  static Future<void> forget(String group) => _edit(
+      (s, _) async => !s.carried.containsKey(group) && _drop(s, group));
+
+  static bool _drop(_State s, String group) {
+    final carried = s.carried.remove(group) != null;
+    return s.picks.remove(group) != null || carried;
+  }
 
   /// Фильтр сервера по умолчанию Направления [tag] сменился с [from] на
   /// [to] (с VPN или без): член станет известен при сборке ([awaitBuild]),
@@ -329,7 +591,7 @@ class PendingGroupPicks {
       final current = await WorkspaceStore.I.currentName();
       var changed = false;
       if (s.workspace != null && s.workspace != current && s.picks.isNotEmpty) {
-        s.picks.clear();
+        s.clearPicks();
         changed = true;
       }
       // Настройки заменены целиком: ручным группам с выбором в настройках —
@@ -349,13 +611,18 @@ class PendingGroupPicks {
       }
       if (s.picks.isEmpty) return changed || seeded;
       if (!fromBuild) {
-        s.picks.clear();
+        s.clearPicks();
         return true;
       }
       s.workspace = current;
       final groups = s.picks.keys.toList();
-      final fresh = groups.where(_created.contains).toSet();
-      _created.removeAll(fresh);
+      final fresh = s.created.intersection(groups.toSet());
+      final carried = Map.of(s.carried);
+      // Выбор с виджета остаётся, если новая сборка сохранила узел.
+      final kept = {
+        for (final g in groups)
+          if (s.widget.contains(g) && s.picks[g]!.isNotEmpty) g: s.picks[g],
+      };
       final r = await Isolate.run(() {
         Object? cfg;
         try {
@@ -365,7 +632,15 @@ class PendingGroupPicks {
           sha: _sha(utf8.encode(text)),
           defaults: {
             for (final g in groups)
-              g: pickedDefault(cfg, g, auto: fresh.contains(g)),
+              g: switch ((carried[g], kept[g])) {
+                // Перенос хранит и выбор с виджета, сделанный после смены
+                // тега: служба пишет его туда же. Пара виджета при нём — для
+                // прежнего конфига.
+                (final String m, _) when _carriedPick(cfg, g, m) != null =>
+                  _carriedPick(cfg, g, m),
+                (_, final String m) when _hasMember(cfg, g, m) => m,
+                _ => pickedDefault(cfg, g, created: fresh.contains(g)),
+              },
           },
         );
       });
@@ -405,13 +680,15 @@ class PendingGroupPicks {
   }) =>
       _edit((s, dir) async {
         final old = _State.from(raw);
-        s.picks
-          ..clear()
-          ..addAll(old.picks);
+        s.clearPicks();
+        s.picks.addAll(old.picks);
         // Ждущий выбор новее того, что стояло в ядре.
         for (final e in picks.entries) {
           if ((s.picks[e.key] ?? '').isEmpty) s.picks[e.key] = e.value;
         }
+        s.widget
+          ..clear()
+          ..addAll(old.widget);
         s.replacedOn = old.replacedOn;
         s.workspace = workspace;
         s.sha = _configSha(dir);
@@ -437,7 +714,10 @@ class PendingGroupPicks {
 /// человека; `null` — группы-селектора нет, `default` нет (ядро берёт
 /// первого члена) или это не выбор: двойник автовыбора `<group>-auto` или
 /// `block` (Направление, чей фильтр ничего не поймал, или пустое).
-String? pickedDefault(Object? config, String group, {bool auto = false}) {
+///
+/// [created] — запись группы в `cache.db` чужая: берётся то, на чём ядро
+/// стояло бы без неё, — любой `default`, а без него первый член.
+String? pickedDefault(Object? config, String group, {bool created = false}) {
   if (config is! Map) return null;
   final outbounds = config['outbounds'];
   if (outbounds is! List) return null;
@@ -445,15 +725,79 @@ String? pickedDefault(Object? config, String group, {bool auto = false}) {
     if (o is! Map || o['tag'] != group) continue;
     if (o['type'] != 'selector') return null;
     final d = o['default'];
+    if (created) {
+      if (d is String && d.isNotEmpty) return d;
+      final members = o['outbounds'];
+      return members is List && members.isNotEmpty ? '${members.first}' : null;
+    }
     if (d is! String || d.isEmpty) return null;
-    if (d == '$group-auto' && !auto || d == kBlockOutboundTag) return null;
+    if (d == '$group-auto' || d == kBlockOutboundTag) return null;
     return d;
   }
   return null;
 }
 
+/// Перенесённый выбор [member] группы [group] в конфиге [config]: он сам, если
+/// член на месте; `''` — группы нет (Направление выключено), пара ждёт;
+/// `null` — такого члена больше нет.
+String? _carriedPick(Object? config, String group, String member) {
+  final outbounds = config is Map ? config['outbounds'] : null;
+  if (outbounds is! List) return null;
+  for (final o in outbounds) {
+    if (o is! Map || o['tag'] != group) continue;
+    final members = o['outbounds'];
+    return members is List && members.contains(member) ? member : null;
+  }
+  return '';
+}
+
+/// В селекторе [group] конфига [config] есть член [member].
+bool _hasMember(Object? config, String group, String member) {
+  final outbounds = config is Map ? config['outbounds'] : null;
+  if (outbounds is! List) return false;
+  return outbounds.any((o) =>
+      o is Map &&
+      o['tag'] == group &&
+      o['type'] == 'selector' &&
+      o['outbounds'] is List &&
+      (o['outbounds'] as List).contains(member));
+}
+
 class _State {
-  _State(this.sha, this.picks, this.workspace, [this.replacedOn]);
+  _State(this.sha, this.picks, this.workspace,
+      [this.replacedOn, Set<String>? widget])
+      : widget = widget ?? {};
+
+  /// Переименованные Направления: тег в ядре → тег в настройках.
+  final Map<String, String> renamed = {};
+
+  /// Выбор, перенесённый под новые теги: группа → член.
+  final Map<String, String> carried = {};
+
+  /// Отпечаток конфига, лежавшего на диске при последнем переименовании.
+  String? renamedOn;
+
+  /// Конфиг, к которому относятся пары, собран уже под новые теги.
+  bool get rebuilt => renamedOn != sha;
+
+  /// Направления, под чьим тегом в `cache.db` может быть чужая запись: пока
+  /// пара ждёт, члена даёт `default` сборки, каким бы он ни был.
+  final Set<String> created = {};
+
+  void markCreated(String tag) {
+    created.add(tag);
+    carried.remove(tag);
+    widget.remove(tag);
+    picks[tag] = '';
+  }
+
+  void clearPicks() {
+    picks.clear();
+    renamed.clear();
+    carried.clear();
+    created.clear();
+    renamedOn = null;
+  }
 
   String sha;
   final Map<String, String> picks;
@@ -462,6 +806,9 @@ class _State {
   /// Отметка [PendingGroupPicks.replacedKey]: отпечаток конфига прежних
   /// настроек (`''` — неизвестен); `null` — отметки нет.
   String? replacedOn;
+
+  /// Группы [PendingGroupPicks.widgetKey].
+  final Set<String> widget;
 
   static _State read(File f) {
     try {
@@ -489,8 +836,29 @@ class _State {
           true => '',
           _ => null,
         },
-      );
+        {
+          if (j[PendingGroupPicks.widgetKey] case final List<dynamic> tags)
+            ...tags.whereType<String>(),
+        },
+      )
+        ..renamed.addAll(_strings(j['renamed']))
+        ..carried.addAll(_strings(j['carried']))
+        ..renamedOn = switch (j['renamed_config']) {
+          final String sha => sha,
+          _ => null,
+        }
+        ..created.addAll([
+          if (j['created'] case final List<dynamic> tags)
+            ...tags.whereType<String>(),
+        ]);
     }
     return _State('', {}, null);
   }
+
+  static Map<String, String> _strings(Object? m) => {
+        if (m is Map)
+          for (final e in m.entries)
+            if (e.key is String && e.value is String)
+              e.key as String: e.value as String,
+      };
 }

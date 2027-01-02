@@ -83,6 +83,7 @@ class BootReceiver : BroadcastReceiver() {
         /// Пишет окно вызовом `:bg`, читает служба.
         private const val KEY_DIRECTION_AUTO_TAGS = "direction_auto_tags"
         private const val KEY_AUTOMATION_EMIT_STATE = "automation_emit_state"
+        private const val KEY_AUTOMATION_EMIT_LIFECYCLE = "automation_emit_lifecycle"
 
         /// §428 — окно предохранителя от шторма `START_STICKY`-рестартов.
         /// Счётчик, начало окна и «туннель желателен» — в [NativeCache].
@@ -210,10 +211,19 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         /// Default false — как гейт в окне (события выключены, пока их не включили).
-        /// Копия есть всегда, когда служба поднимает туннель: после обновления
-        /// VPN не стартует, пока окно не открыли, а окно на старте её пушит.
+        /// Копию пушит окно на старте, а после обновления — и пересборка конфига
+        /// без окна, до старта VPN.
         fun isAutomationEmitState(context: Context): Boolean =
             prefs(context).getBoolean(KEY_AUTOMATION_EMIT_STATE, false)
+
+        /// Зеркало var `automation_emit_lifecycle`: события туннеля шлёт
+        /// служба ([TunnelEvents]).
+        fun setAutomationEmitLifecycle(context: Context, enabled: Boolean) {
+            prefs(context).edit().putBoolean(KEY_AUTOMATION_EMIT_LIFECYCLE, enabled).apply()
+        }
+
+        fun isAutomationEmitLifecycle(context: Context): Boolean =
+            prefs(context).getBoolean(KEY_AUTOMATION_EMIT_LIFECYCLE, false)
 
         /// §721 — зеркало var `appfunctions_enabled` (тумблер «AI assistant
         /// control»). Default false: пока Dart не включил, функции отказывают.
@@ -368,6 +378,6 @@ class BootReceiver : BroadcastReceiver() {
 
         Log.d(TAG, "Boot completed — auto-starting VPN")
         BoxApplication.initialize(context)
-        BoxVpnService.start(context)
+        BoxVpnService.start(context, StartSource.BOOT)
     }
 }

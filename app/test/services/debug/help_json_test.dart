@@ -68,6 +68,11 @@ void main() {
     );
     expect(check['body'], contains('JSON'));
 
+    final starts = endpoints.singleWhere(
+      (e) => e['method'] == 'GET' && e['path'] == '/diag/vpn-starts',
+    );
+    expect(starts['description'], contains('always_on'));
+
     final sub = endpoints.singleWhere(
       (e) => e['method'] == 'GET' && e['path'] == '/subs/{id}',
     );

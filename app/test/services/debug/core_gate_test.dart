@@ -405,6 +405,8 @@ void main() {
       'POST /nodes/test',
       'PUT /settings/app', // настройки самого приложения
       'PUT /settings/node_sort',
+      'PUT /settings/node_sort/directions/{tag}',
+      'DELETE /settings/node_sort/directions/{tag}',
       'PUT /settings/config_locked',
       'PUT /settings/ping_options',
       'PUT /settings/ping_options/groups/{tag}',

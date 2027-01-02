@@ -85,6 +85,49 @@ void main() {
     ], contains('ru-direct:yandex_doh'));
   });
 
+  test('миксин: имя переводится в условии цели и в значении, прочее как в файле',
+      () async {
+    final presets = (await TemplateLoader.load()).selectableRules;
+    Map<String, dynamic> mixin(String target) => {
+          'name': 'russian:yandex_doh',
+          'enabled': true,
+          'target': target,
+          'op': 'merge',
+          'value': {'russian:yandex_doh': 'russian:yandex_doh'},
+        };
+    const targets = {
+      'dns.rules[server=russian:yandex_doh]':
+          'dns.rules[server=ru-direct:yandex_doh]',
+      'dns.rules[rule_set = russian:ru-domains , a.b=x].server':
+          'dns.rules[rule_set = ru-direct:ru-domains , a.b=x].server',
+      'a[x=1,tag=russian:yandex_doh].b[tag=russian:yandex_dot]':
+          'a[x=1,tag=ru-direct:yandex_doh].b[tag=ru-direct:yandex_dot]',
+      // Не значение условия целиком или тега нет у пресета.
+      'dns.rules[server=russian:yandex_doh2]': null,
+      'dns.rules[server=my-russian:yandex_doh]': null,
+      'dns.rules[server=russian:gone]': null,
+      'dns.rules[server=russian]': null,
+      'dns.rules[russian:yandex_doh=x]': null,
+      'dns.rules[a=b=russian:yandex_doh]': null,
+      'dns.russian:yandex_doh.server': null,
+      'russian:yandex_doh': null,
+      'dns.rules[0]': null,
+      '': null,
+    };
+    final out = jsonDecode(readPresetRefsAs(
+        jsonEncode({
+          'mixins': [for (final t in targets.keys) mixin(t)],
+        }),
+        presets)) as Map;
+    expect(out['mixins'], [
+      for (final e in targets.entries)
+        {
+          ...mixin(e.value ?? e.key),
+          'value': {'russian:yandex_doh': 'ru-direct:yandex_doh'},
+        },
+    ]);
+  });
+
   test('свои имена и пресет, который у приёмника есть, не меняются', () async {
     final presets = (await TemplateLoader.load()).selectableRules;
     const own = '{"server": "ru-direct:yandex_doh", "x": "cn-direct:geoip-cn"}';

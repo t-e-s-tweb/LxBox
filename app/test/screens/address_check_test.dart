@@ -306,6 +306,31 @@ void main() {
     expect(inStep, findsNothing);
   });
 
+  testWidgets('раскрытая строка внутри этапа не сворачивается, когда экран '
+      'перерисован фоновым обновлением', (t) async {
+    await open(t);
+    await t.enterText(field(), 'a.com');
+    await t.testTextInput.receiveAction(TextInputAction.go);
+    await settle(t);
+    sink!.success([
+      {'event': 'stage', 'id': 1, 'kind': 'dial', 'subject': 'a', 'result': 1,
+        'attrs': [{'key': 'address', 'value': '192.0.2.7'}]},
+      {'event': 'result', 'elapsed_ms': 50},
+    ]);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(t);
+    await t.tap(find.text('Connection'));
+    await settle(t);
+    await t.tap(find.descendant(
+        of: find.byType(ConnectionTestStages),
+        matching: find.textContaining('dial')));
+    await settle(t);
+    expect(find.textContaining('192.0.2.7'), findsOneWidget);
+    home.notifyListeners();
+    await settle(t);
+    expect(find.textContaining('192.0.2.7'), findsOneWidget);
+  });
+
   test('ошибки соединения словами, незнакомая — концом текста', () {
     expect([
       for (final e in [

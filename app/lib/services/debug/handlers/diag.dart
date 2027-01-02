@@ -19,6 +19,7 @@ Future<DebugResponse> diagHandler(DebugRequest req, DebugContext ctx) async {
   return switch (req.path) {
     '/diag/dump' => _dump(),
     '/diag/exit-info' => _exitInfo(),
+    '/diag/vpn-starts' => JsonResponse(await ExitInfoReader.readStartJournal()),
     '/diag/logcat' => _logcat(req),
     '/diag/stderr' => _stderr(),
     '/diag/applog' => _applog(req),

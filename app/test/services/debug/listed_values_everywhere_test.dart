@@ -179,6 +179,25 @@ void main() {
       await call(settingsHandler, 'PUT', '/settings/node_sort', got);
     });
 
+    test('node_sort/directions: поставить, прочитать, снять', () async {
+      const one = '/settings/node_sort/directions/vpn-1';
+      await call(settingsHandler, 'PUT', one, {
+        'mode': 'manual',
+        'order': ['b', 'a'],
+      });
+      await call(settingsHandler, 'PUT', one, {'mode': 'nameAsc'});
+      final got = wire(await call(settingsHandler, 'GET', one));
+      expect(got['mode'], 'nameAsc');
+      expect(got['order'], ['b', 'a'], reason: 'без order порядок прежний');
+      for (final m in ['latency', '']) {
+        await refused(settingsHandler, 'PUT', one, {'mode': m}, ['"manual"']);
+      }
+      await call(settingsHandler, 'DELETE', one);
+      final all = wire(await call(
+          settingsHandler, 'GET', '/settings/node_sort/directions'));
+      expect(all['directions'], isEmpty);
+    });
+
     test('vpn_mode: чужой режим — 400, а не 500', () async {
       await refused(settingsHandler, 'PUT', '/settings/vpn_mode',
           {'mode': 'tun'}, ['"vpn"', '"proxy"', '"vpn_proxy"']);
@@ -214,6 +233,9 @@ void main() {
             ],
           },
           'node_sort_mode': 'latency',
+          'node_sort_directions': {
+            'vpn-1': {'mode': 'latency'},
+          },
           'vpn_mode': {'mode': 'tun', 'proxy_port': 3456},
         };
     const names = [
@@ -222,6 +244,7 @@ void main() {
       'rules.ru-direct.vars.dns_ip',
       'dns.servers.google_udp.vars.dns_ip',
       'node_sort_mode',
+      'node_sort_directions.vpn-1',
       'vpn_mode.mode',
     ];
 
@@ -340,6 +363,9 @@ void main() {
             ],
           },
           'node_sort_mode': v,
+          'node_sort_directions': {
+            'vpn-1': {'mode': v},
+          },
           'vpn_mode': {'mode': v, 'proxy_port': 3456},
         };
 

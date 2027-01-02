@@ -161,6 +161,30 @@ void main() {
   });
 
   group('сохранение конфига', () {
+    test('выбор с виджета переживает сборку, пока узел в группе', () async {
+      Future<void> widgetPick(String member) async =>
+          (await picksFile()).writeAsStringSync(jsonEncode({
+            'format': 1,
+            'config_sha256': _sha('{}'),
+            'picks': {'vpn-1': member, 'GSel': 'y'},
+            PendingGroupPicks.widgetKey: ['vpn-1'],
+          }));
+      await diskConfig('{}');
+      final text = config({'vpn-1': 'vpn-1-auto', 'GSel': 'x'});
+
+      await widgetPick('y');
+      await PendingGroupPicks.configSaving(text, fromBuild: true);
+      // Без отметки член берётся из `default`.
+      expect(await PendingGroupPicks.read(), {'vpn-1': 'y', 'GSel': 'x'});
+      // Отметка остаётся и для следующей сборки.
+      await PendingGroupPicks.configSaving('$text ', fromBuild: true);
+      expect(await PendingGroupPicks.read(), {'vpn-1': 'y', 'GSel': 'x'});
+
+      await widgetPick('gone');
+      await PendingGroupPicks.configSaving(text, fromBuild: true);
+      expect(await PendingGroupPicks.read(), {'GSel': 'x'});
+    });
+
     test('сборка: члены — из `default`, отпечаток — нового текста', () async {
       await diskConfig('{}');
       await PendingGroupPicks.picked('GSel', 'old');

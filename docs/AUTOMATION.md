@@ -141,11 +141,15 @@ All of them are broadcast intents. The prefix is `com.leadaxe.lxbox.`.
 > a dialog.
 
 > **Only `START_VPN`, `STOP_VPN` and `TOGGLE_VPN` work without the app loaded.**
-> Every other command, and every outgoing event, needs the app window process
+> Every other command, and almost every outgoing event, needs the app window process
 > with its UI engine up: the app is open, or was sent to the background with
 > Home. Once the window is closed (the task swiped away, the app finished) its
 > process ends ([UI and background processes](spec/tasks/747-two-processes-ui-bg.md)), and such a command is skipped silently, with no
-> `VPN_ERROR`, until the app is opened again.
+> `VPN_ERROR`, until the app is opened again. Without the window come the
+> events of the VPN itself (`VPN_CONNECTED`, `VPN_DISCONNECTED`, `VPN_REVOKED`,
+> `VPN_ERROR` with `code=tunnel_error`) and the switch of an auto group
+> (`ACTIVE_NODE_CHANGED` with `reason=urltest`). If Android kills the VPN process,
+> `VPN_DISCONNECTED` comes late, when the process starts again, or not at all.
 
 ---
 

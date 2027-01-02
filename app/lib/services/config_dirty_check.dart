@@ -78,6 +78,16 @@ class ConfigDirtyCheck {
     return _mtimeOf(_configDir(), _singboxConfigFileName);
   }
 
+  /// Конфиг на диске ядру давать нельзя; с ним не стартует и служба VPN.
+  static Future<bool> isStale() async =>
+      // §768 — конфиг собран прошлой версией приложения: после обновления
+      // новое ядро может его не принять, mtime об этом не знает.
+      await BoxVpnClient().isConfigFromOtherVersion() ||
+      // Задача 811 — настройки заменены целиком (слот Workspaces, бэкап), а
+      // конфиг на диске — прежних: флаг в памяти умер с процессом, а время
+      // изменения смена слота выравнивает в ту же секунду.
+      await PendingGroupPicks.configPredatesSettings();
+
   /// True если settings file новее config file (или config отсутствует).
   /// Это означает что есть pending changes в settings которые ещё не
   /// запеклись в saved config. См. spec §076 «Bootstrap on app launch».
@@ -91,13 +101,7 @@ class ConfigDirtyCheck {
   ///   - settings mtime > config mtime → true
   ///   - settings mtime <= config mtime → false (config свежее или equal)
   static Future<bool> isDirty() async {
-    // §768 — конфиг собран прошлой версией приложения: после обновления
-    // новое ядро может его не принять, mtime об этом не знает.
-    if (await BoxVpnClient().isConfigFromOtherVersion()) return true;
-    // Задача 811 — настройки заменены целиком (слот Workspaces, бэкап), а
-    // конфиг на диске — прежних: флаг в памяти умер с процессом, а время
-    // изменения смена слота выравнивает в ту же секунду.
-    if (await PendingGroupPicks.configPredatesSettings()) return true;
+    if (await isStale()) return true;
     final s = await settingsModifiedTime();
     final c = await configModifiedTime();
     if (s == null) return false; // fresh install / no settings

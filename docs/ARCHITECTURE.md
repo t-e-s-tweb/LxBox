@@ -1469,9 +1469,10 @@ the README names the version that ships in the APK.
 │                           # NOT the documents dir (Android: app_flutter/) (§316/§414)
 ├── singbox_config.json     # ConfigManager (Kotlin) — the final sing-box JSON
 ├── singbox_config.version  # §768 — versionCode of the app that wrote the config; another
-│                           #   version → the window rebuilds it, a background start refuses
-├── start_after_rebuild     # §768 — a background start waits for that rebuild; the window
+│                           #   version → the window rebuilds it, a background start has it rebuilt
+├── start_after_rebuild     # §768 — that rebuild failed without the window; the window
 │                           #   takes it and starts the VPN after rebuilding
+├── start_journal.json      # StartJournal (Kotlin, :bg) — the last 20 VPN starts: source, result, reason
 ├── cache.db                # libbox cache_file (basePath = filesDir)
 └── sub_cache/              # HttpCache — the raw body plus headers of the subscriptions;
     └── <url.hashCode>{,.headers}   # the only persisted source of subscription nodes (§027/§129)
@@ -1491,7 +1492,7 @@ SharedPreferences (Android), shared_prefs/:
 └── lxbox_native_cache                   # Kotlin's own cache, Kotlin writes and reads, not backed up
     ├── clip_tag, clip_peer, clip_name   #   the last recipient of the Send window
     └── vpn_desired, sticky_restart_count, sticky_restart_window_start,
-        last_pushed_locale, shortcut_relabel_pending
+        last_pushed_locale, shortcut_relabel_pending, tunnel_open
 └── lxbox_automation                     # AutomationCache (§047): Dart pushes, the Locale plugin reads
     └── active_node, active_group, all_nodes, all_groups   # runtime state, not settings, not backed up
 
@@ -1630,8 +1631,8 @@ The Cloudflare WARP integration (`services/warp/`, the wizard `screens/warp_wiza
 - **MASQUE (§130, the flagship of v2.9.0).** Separate cryptography (`masque_keys.dart` — ECDSA P-256, not the WireGuard keys).
 - **The endpoint generator (§284/§305).** The **“Make experiment”** button in the wizard (`services/warp/scan/`).
 - **The endpoint pool (§305, device-verified).** `assets/warp_endpoints.json` is grouped by transport:
-  - `wireguard`: `v4_cidr` · `v6_cidr` · `ports` (2408/500/1701/4500 — the verified ones) · `ports_extra`
-  - `masque` (§420): общие `hosts_preset` + `recommended_host` (оба транспорта) · `h3.hosts_extra` (h3-only) · `h2.v4_cidr` + `h2.exclude` · `h3.ports` / `h2.ports` · `sni_pool`. Старые плоские ключи (`v4_cidr`, `h3_v4_cidr`, `ports_h3/h2`) читаются как фолбэк.
+  - `wireguard`: `v4_cidr` · `v6_cidr` · `ports` (2408/500/1701/4500 — the verified ones) · `ports_extra` · `zero_trust_cidr` (also in `masque`; last in the lists, never random)
+  - `masque` (§420): общие `hosts_preset` + `recommended_host` (оба транспорта) · `reliable_ports` (пометка в списке Port; при h3 и Auto кубик берёт только их) · `hosts_v6` + `h3.hosts_v6` (только для списков) · `h3.hosts_extra` (h3-only) · `h2.v4_cidr` + `h2.exclude` · `h3.ports` / `h2.ports` · `zero_trust_hosts` (обе версии) + `h3.zero_trust_hosts` + `h2.zero_trust_cidr` без `h2.zero_trust_exclude` (только для списков) · `sni_pool`. Старые плоские ключи (`v4_cidr`, `h3_v4_cidr`, `ports_h3/h2`) читаются как фолбэк.
 
   The physics of MASQUE (tested for real through a working tunnel): **h2** works on every port.
 

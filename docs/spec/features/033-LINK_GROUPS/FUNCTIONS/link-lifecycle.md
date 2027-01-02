@@ -19,7 +19,8 @@ leaves it alone.
 | edit of the original node | the group sees it at once: there is one node |
 | rename of a node, chain, group | `type: node` links are rewritten by the same operation as detours and hops |
 | move of a node to another folder | the link's `folder_id` is rewritten |
-| Direction label | links untouched: a Direction tag is immutable |
+| Direction label | links untouched |
+| Direction tag | `direction` links to it and to its `-auto` are rewritten |
 | deletion of a node, chain, group | `type: node` links to the target are removed; the delete confirmation names the groups |
 | deletion of a Direction | `type: direction` links to it and its `-auto` are removed (not retargeted to `vpn-1`); the confirmation names the groups |
 | deletion of a folder or subscription | whole-container links are removed; links to single nodes of the container dangle and drop at build time with ⚠, like the other links of the registry |

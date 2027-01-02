@@ -466,6 +466,9 @@ void main() {
             true,
           // 031F — режим не из списка импорт не применяет.
           'node_sort_mode' => 'manual',
+          'node_sort_directions' => {
+              'vpn-1': {'mode': 'manual'}
+            },
           _ => '_probe', // строковые: route_final, ...
         };
       }

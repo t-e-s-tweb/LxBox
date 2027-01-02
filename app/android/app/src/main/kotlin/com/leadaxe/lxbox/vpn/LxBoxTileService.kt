@@ -107,10 +107,11 @@ class LxBoxTileService : TileService() {
 
     private fun connectOrPromptConsent() {
         // §192 — proxy-режим без TUN: prepare не нужен (и зря рвёт чужой VPN).
-        val needConsent = BootReceiver.hasTun(applicationContext) &&
-            VpnService.prepare(applicationContext) != null
-        if (!needConsent) {
-            BoxVpnService.start(applicationContext)
+        val consent = vpnConsent(BootReceiver.hasTun(applicationContext)) {
+            VpnService.prepare(applicationContext)
+        }
+        if (consent == null) {
+            BoxVpnService.start(applicationContext, StartSource.TILE)
             return
         }
         // VpnService.prepare показывает диалог только из Activity. Из tile

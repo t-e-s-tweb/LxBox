@@ -1,10 +1,9 @@
 import '../../vpn/box_vpn_client.dart';
 import '../app_log.dart';
 import '../settings_storage.dart';
-import '../url_mask.dart';
 
 /// §047 — outgoing automation events. Эмиттер хучится в существующие точки
-/// смены состояния (`HomeController._handleStatusEvent`, `switchNode`,
+/// смены состояния (`switchNode`,
 /// `setSelectedGroup`, `SubscriptionController` refresh-пути, `UpdateChecker`)
 /// и шлёт Android broadcast'ы наружу (Tasker / Macrodroid подписываются через
 /// `Profile → Event → Intent Received`).
@@ -48,10 +47,11 @@ class AutomationEventEmitter {
   Future<void> reload() async {
     _lifecycleEnabled = await SettingsStorage.getAutomationEmitLifecycle();
     _stateEnabled = await SettingsStorage.getAutomationEmitState();
-    // Автосмену узла (`reason=urltest`) шлёт служба (`:bg`) — ей зеркало
-    // гейта. Нет канала (тест) — молча.
+    // Автосмену узла (`reason=urltest`) и события туннеля шлёт служба
+    // (`:bg`) — ей зеркало гейтов. Нет канала (тест) — молча.
     if (_sendOverride == null) {
       try {
+        await BoxVpnClient.I.setAutomationEmitLifecycle(_lifecycleEnabled);
         await BoxVpnClient.I.setAutomationEmitState(_stateEnabled);
       } catch (_) {}
     }
@@ -77,23 +77,12 @@ class AutomationEventEmitter {
 
   // ─── Lifecycle ─────────────────────────────────────────────────────────────
 
-  void emitVpnConnected() => _emit('VPN_CONNECTED', const {}, _lifecycleEnabled);
+  // События самого туннеля (`VPN_CONNECTED`, `VPN_DISCONNECTED`, `VPN_REVOKED`,
+  // `VPN_ERROR` с `tunnel_error`) шлёт служба — `TunnelEvents.kt`.
 
-  void emitVpnDisconnected(String reason) =>
-      _emit('VPN_DISCONNECTED', {'reason': reason}, _lifecycleEnabled);
-
-  /// §638: у `tunnel_error` `message` — сырой текст ошибки ядра
-  /// (`dial tcp <ip>:<port>`); адреса скрываются до broadcast'а.
+  /// Провал команды автоматизации.
   void emitVpnError(String code, String message) => _emit(
-      'VPN_ERROR',
-      {
-        'code': code,
-        'message':
-            code == 'tunnel_error' ? maskNetworkAddresses(message) : message,
-      },
-      _lifecycleEnabled);
-
-  void emitVpnRevoked() => _emit('VPN_REVOKED', const {}, _lifecycleEnabled);
+      'VPN_ERROR', {'code': code, 'message': message}, _lifecycleEnabled);
 
   void emitUpdateAvailable(String version, String url) => _emit(
       'UPDATE_AVAILABLE', {'version': version, 'url': url}, _lifecycleEnabled);

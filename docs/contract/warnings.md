@@ -67,6 +67,7 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`grpc_multi_mode_ignored`](#grpc_multi_mode_ignored) · `warning` — gRPC: multi mode not applied
 - [`handshake_detour_conflict`](#handshake_detour_conflict) · `error` — Node {tag} left out: it cannot be opened through another server
 - [`handshake_detour_core_unsupported`](#handshake_detour_core_unsupported) · `error` — Node {tag} left out: core too old to open it through {target}
+- [`handshake_detour_mode_core_unsupported`](#handshake_detour_mode_core_unsupported) · `warning` — Node {tag}: this core does not know the Handshake detour mode
 - [`handshake_detour_unavailable`](#handshake_detour_unavailable) · `error` — Node {tag} left out: it cannot be opened through {target}
 - [`hysteria2_server_ports_item_invalid`](#hysteria2_server_ports_item_invalid) · `warning` — Hysteria2: port hopping range dropped
 - [`hysteria_server_ports_item_invalid`](#hysteria_server_ports_item_invalid) · `warning` — Hysteria: port hopping range dropped
@@ -138,6 +139,8 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`ssh_user_default`](#ssh_user_default) · `info` — SSH: user root substituted
 - [`tailscale_core_unsupported`](#tailscale_core_unsupported) · `warning` — Tailscale is unavailable in this core
 - [`tailscale_default_route_advertised`](#tailscale_default_route_advertised) · `warning` — Tailscale: default route {value} removed from advertised routes
+- [`tailscale_derp_detour_region_missing`](#tailscale_derp_detour_region_missing) · `warning` — Tailscale: the separate server for the relay is not used
+- [`tailscale_direct_detour_listen_conflict`](#tailscale_direct_detour_listen_conflict) · `warning` — Tailscale: direct connections bypass the detour server
 - [`template_fragment_dropped`](#template_fragment_dropped) · `warning` — Entry of {kind} from {owner} left out
 - [`template_int_clamped`](#template_int_clamped) · `warning` — Value of {name} clamped
 - [`template_int_invalid`](#template_int_invalid) · `warning` — Variable {name} is not a number
@@ -1366,6 +1369,26 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
   - [`handshake_detour`](protocols/masque.md#body-handshake-detour) — the core does not know the field → node dropped
 - [`masque-client`](protocols/masque-client.md)
   - [`handshake_detour`](protocols/masque-client.md#body-handshake-detour) — the core does not know the field → node dropped
+
+<a id="handshake_detour_mode_core_unsupported"></a>
+### handshake_detour_mode_core_unsupported
+
+**severity:** `warning` · **params:** `tag`, `target`
+
+**Node {tag}: this core does not know the Handshake detour mode**
+
+- **What happened:** WARP node {tag} is opened through {target}, and the mode chosen for it needs VPN core 1.15.0-lx.1-rc.19 or newer. The node stays and opens through a temporary HTTP/2 tunnel.
+- **Why it happens:** Older cores open WARP through another server in one way only and refuse a config with the mode, so the build leaves the mode out.
+- **What you can do:**
+  - If the node connects, there is nothing to do.
+  - If it does not, update the core to 1.15.0-lx.1-rc.19 or newer, or the app to a version that comes with it.
+
+**Where it comes from:**
+
+- [`masque`](protocols/masque.md)
+  - [`handshake_detour_mode`](protocols/masque.md#body-handshake-detour-mode) — the core does not know the field; reported next to `handshake_detour` → removed
+- [`masque-client`](protocols/masque-client.md)
+  - [`handshake_detour_mode`](protocols/masque-client.md#body-handshake-detour-mode) — the core does not know the field; reported next to `handshake_detour` → removed
 
 <a id="handshake_detour_unavailable"></a>
 ### handshake_detour_unavailable
@@ -2599,6 +2622,42 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
 - [`tailscale`](protocols/tailscale.md)
   - [`advertise_routes`](protocols/tailscale.md#body-advertise-routes) — a list item is `0.0.0.0/0`, `::/0` → item removed
 
+<a id="tailscale_derp_detour_region_missing"></a>
+### tailscale_derp_detour_region_missing
+
+**severity:** `warning` · **params:** `path`
+
+**Tailscale: the separate server for the relay is not used**
+
+- **What happened:** {path} works only together with derp_region or derp_servers, and the server has neither. The core would refuse the whole config, so {path} was removed. The relay goes through the detour of the server.
+- **Why it happens:** The core has to know which relay to reach through the other server.
+- **What you can do:**
+  - Add derp_region or derp_servers to the JSON of the server.
+
+**Where it comes from:**
+
+- [`tailscale`](protocols/tailscale.md)
+  - [`derp_dialer.detour`](protocols/tailscale.md#body-derp-dialer-detour) — set without `derp_region` (unless `derp_servers` is set) → removed
+
+<a id="tailscale_direct_detour_listen_conflict"></a>
+### tailscale_direct_detour_listen_conflict
+
+**severity:** `warning` · **params:** `with`
+
+**Tailscale: direct connections bypass the detour server**
+
+- **What happened:** The server is set to send direct connections through another server, but it also has {with}, and the core does not accept the two together. So devices still connect to each other directly. The rest of the server works as set.
+- **Why it happens:** A listening port means that other devices reach this one directly, and that is not possible through another server.
+- **What you can do:**
+  - To send everything through the detour server, remove {with} from the JSON of the server.
+  - If the port is needed, turn the switch off.
+
+**Where it comes from:**
+
+- [`tailscale`](protocols/tailscale.md)
+  - [`wireguard_dialer.detour`](protocols/tailscale.md#body-wireguard-dialer-detour) — conflicts with `listen_port` → removed
+  - [`wireguard_dialer.detour`](protocols/tailscale.md#body-wireguard-dialer-detour) — conflicts with `relay_server_port` → removed
+
 <a id="template_fragment_dropped"></a>
 ### template_fragment_dropped
 
@@ -2978,12 +3037,14 @@ The `contract/registry/warnings.json` dictionary is shared with LxBox: both apps
   - [`stream_receive_window`](protocols/hysteria2.md#body-stream-receive-window) — the value does not fit the field → removed
   - [`up_mbps`](protocols/hysteria2.md#body-up-mbps) — the value does not fit the field → removed
 - [`masque`](protocols/masque.md)
+  - [`handshake_detour_mode`](protocols/masque.md#body-handshake-detour-mode) — the value does not fit the field → removed
   - [`ip`](protocols/masque.md#body-ip) — the value does not fit the field → removed
   - [`ipv6`](protocols/masque.md#body-ipv6) — the value does not fit the field → removed
   - [`mtu`](protocols/masque.md#body-mtu) — the value does not fit the field → removed
   - [`profile`](protocols/masque.md#body-profile) — the value does not fit the field → removed
   - [`sni`](protocols/masque.md#body-sni) — the value does not fit the field → removed
 - [`masque-client`](protocols/masque-client.md)
+  - [`handshake_detour_mode`](protocols/masque-client.md#body-handshake-detour-mode) — the value does not fit the field → removed
   - [`http2_connect_mode`](protocols/masque-client.md#body-http2-connect-mode) — the value does not fit the field → removed
   - [`mtu`](protocols/masque-client.md#body-mtu) — the value does not fit the field → removed
   - [`profile`](protocols/masque-client.md#body-profile) — the value does not fit the field → node dropped

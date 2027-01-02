@@ -425,6 +425,18 @@ class BoxService(
         BoxApplication.initialize(service.applicationContext)
     }
 
+    /// Запись [StartJournal] идущего старта; 0 — старт закончен.
+    @Volatile
+    private var startRecord = 0
+
+    /// Итог идущего старта — в журнал, один раз.
+    private fun startEnded(result: String, reason: String? = null, detail: String? = null) {
+        val id = startRecord
+        if (id == 0) return
+        startRecord = 0
+        StartJournal.finish(service, id, result, reason, detail)
+    }
+
     /// §428 (issue #115) — `START_STICKY` из ОБОИХ выходов (система запоминает
     /// результат последнего вызова, guard-выход тоже обязан быть sticky).
     /// Раньше было `START_NOT_STICKY`: OOM/lmkd/OEM-чистилка убивала процесс
@@ -518,6 +530,15 @@ class BoxService(
             }
             return Service.START_NOT_STICKY
         }
+        // Службу подняла сама система: команды [BoxVpnService.start] не было.
+        val record = intent?.getIntExtra(BoxVpnService.EXTRA_JOURNAL, 0)?.takeIf { it != 0 }
+            ?: StartJournal.begin(
+                service, if (intent == null) StartSource.SYSTEM_RESTART else StartSource.ALWAYS_ON,
+            )
+        fun refused(reason: String, message: String) {
+            StartJournal.finish(service, record, StartJournal.REFUSED, reason)
+            TunnelEvents.refused(service, message)
+        }
         if (intent == null) {
             val n = BootReceiver.noteStickyRestart(service)
             Log.w(TAG, "[vpn §428] sticky restart #$n (limit=${BootReceiver.STICKY_RESTART_LIMIT} per ${BootReceiver.STICKY_RESTART_WINDOW_MS / 1000}s)")
@@ -526,6 +547,7 @@ class BoxService(
                     L10n.str(service, R.string.sticky_restart_storm_title),
                     L10n.str(service, R.string.sticky_restart_storm_text),
                 )
+                refused("restart_limit", "The VPN process died several times in a row")
                 service.stopSelf(ledger.stopToken())
                 return Service.START_NOT_STICKY
             }
@@ -545,6 +567,7 @@ class BoxService(
             // ForegroundServiceStartNotAllowedException. Раньше это был краш
             // процесса; со sticky краш = ещё один рестарт. Останавливаемся тихо.
             Log.e(TAG, "[vpn §428] startForeground failed — stopSelf", t)
+            refused("foreground_not_allowed", "Android did not allow the VPN service to start")
             service.stopSelf(ledger.stopToken())
             return Service.START_NOT_STICKY
         }
@@ -556,6 +579,7 @@ class BoxService(
         if (intent != null && BoxVpnService.startArrived()) {
             if (status == VpnStatus.Stopped) {
                 BgLifecycle.journal("start cancelled in pid ${android.os.Process.myPid()}: a Stop came before the service existed")
+                StartJournal.finish(service, record, StartJournal.CANCELLED)
                 notification.stop()
                 service.stopSelf(ledger.stopToken())
                 return Service.START_NOT_STICKY
@@ -567,6 +591,7 @@ class BoxService(
             if (intent != null) {
                 BgLifecycle.journal("start ignored in pid ${android.os.Process.myPid()}: service status is ${status.name}")
             }
+            StartJournal.finish(service, record, StartJournal.IGNORED, "already_${status.name.lowercase()}")
             return Service.START_STICKY
         }
         if (intent != null) {
@@ -577,6 +602,7 @@ class BoxService(
         // старта) — пометка «старт в пути» больше не нужна.
         BgLifecycle.startSettled()
         ledger.begin()
+        startRecord = record
         val previousTeardown = forceTeardown
         resetScope()
         tunFd.allow()
@@ -658,6 +684,7 @@ class BoxService(
     fun onDestroy(current: Boolean = true) {
         Log.d(TAG, "[vpn] onDestroy status=${status.name} receiverRegistered=$receiverRegistered current=$current")
         destroyed = true
+        startEnded(StartJournal.CANCELLED, "service_destroyed")
         serviceScope.cancel()
         if (receiverRegistered) {
             runCatching { service.unregisterReceiver(receiver) }
@@ -665,7 +692,9 @@ class BoxService(
         }
         if (current && TunnelState.status != VpnStatus.Stopped) {
             UsageJournal.onStopped(service.applicationContext)
+            TunnelEvents.onStatus(service, TunnelState.status, VpnStatus.Stopped)
             BoxVpnService.setCurrentStatus(VpnStatus.Stopped)
+            VpnWidgets.refresh(service)
             runCatching { LxBoxTileService.refreshTile(service.applicationContext) }
                 .onFailure { Log.w(TAG, "refreshTile in onDestroy failed: ${it.message}") }
         }
@@ -824,46 +853,81 @@ class BoxService(
         return end
     }
 
+    /// Почему конфиг на диске не годится для старта: строка уведомления,
+    /// `null` — годится.
+    private fun staleConfigReason(): Int? = when {
+        ConfigFile.isFromOtherVersion(service) -> R.string.stop_alert_config_from_other_version
+        PendingGroupPicks.configPredatesSettings(service.filesDir) -> R.string.stop_alert_settings_replaced
+        else -> null
+    }
+
+    /// Свежий конфиг до старта ([freshConfigOnce]). Срок старта на время
+    /// пересборки снят, как в [repairStart].
+    private suspend fun freshConfig(generation: Int, guarded: Boolean): ConfigFreshness {
+        val scope = currentCoroutineContext()
+        return freshConfigOnce(
+            ::staleConfigReason,
+            // Окно собирает само; неудача этой версии повторена не будет.
+            guarded || ConfigFile.rebuildLeftToWindow(service),
+            alive = {
+                scope.isActive && !destroyed && status == VpnStatus.Starting && ledger.owns(generation)
+            },
+            rebuild = { alive ->
+                startLimit?.cancel()
+                val t0 = SystemClock.elapsedRealtime()
+                StartRepairClient.repair(service, "", alive).also {
+                    val line = "[vpn] config of another app version or of replaced settings: $it in ${SystemClock.elapsedRealtime() - t0}ms"
+                    Log.i(TAG, line)
+                    appLogLine("INFO $line")
+                    startLimit = armStartLimit(generation)
+                }
+            },
+        )
+    }
+
     private suspend fun startSingbox(generation: Int, guarded: Boolean) {
         try {
             BoxApplication.ensureLibbox()
         } catch (t: Throwable) {
             stopAndAlert(L10n.str(
-                service, R.string.stop_alert_libbox_init_failed, t.message ?: ""))
+                service, R.string.stop_alert_libbox_init_failed, t.message ?: ""),
+                reason = StartJournal.CORE_INIT_FAILED)
             return
         }
 
         var config = ConfigManager.load()
         if (config.isBlank() || config == "{}") {
-            stopAndAlert(L10n.str(service, R.string.stop_alert_empty_config))
+            stopAndAlert(L10n.str(service, R.string.stop_alert_empty_config), reason = StartJournal.NO_CONFIG)
             return
         }
 
-        // §768 — конфиг собрала прошлая версия приложения: новое ядро может его
-        // не принять (2.25.x → 2.26.0). Собирает конфиг только окно, поэтому
-        // здесь не стартуем, а оставляем пометку — окно пересоберёт и поднимет
-        // VPN само. Из окна сюда со старым конфигом не попадают: Start там
-        // пересобирает грязный конфиг, а не пересобранный (сбой сборки) не
-        // запускает; заблокированный (Debug API) пересохраняет с новой
-        // отметкой (задача 797).
-        if (ConfigFile.isFromOtherVersion(service)) {
-            ConfigFile.markStartAfterRebuild(service)
-            stopAndAlert(L10n.str(service, R.string.stop_alert_config_from_other_version), usage = 0)
-            return
+        // §768 / 811 — конфиг собрала прошлая версия приложения (новое ядро
+        // может его не принять) или он собран из прежних настроек (слот
+        // Workspaces, бэкап): ядро подняло бы не то. Собирает конфиг процесс
+        // `:ui` — живое окно или движок без окна, как при починке старта
+        // (issue 266). Не вышло — не стартуем и оставляем пометку: окно при
+        // открытии пересоберёт и поднимет VPN само.
+        when (val f = freshConfig(generation, guarded)) {
+            ConfigFreshness.Fresh -> Unit
+            ConfigFreshness.NotOurs -> return
+            ConfigFreshness.Cancelled -> {
+                withContext(Dispatchers.Main) { doStop() }
+                return
+            }
+            is ConfigFreshness.Stale<*> -> {
+                ConfigFile.markStartAfterRebuild(service)
+                stopAndAlert(
+                    L10n.str(service, f.reason as Int), usage = 0,
+                    reason = if (f.reason == R.string.stop_alert_config_from_other_version) {
+                        StartJournal.CONFIG_OF_OTHER_VERSION
+                    } else {
+                        StartJournal.CONFIG_OF_REPLACED_SETTINGS
+                    },
+                )
+                return
+            }
         }
-
-        // Задача 811 — настройки заменены целиком (слот Workspaces, бэкап), а
-        // конфиг на диске собран из прежних: ядро поднялось бы на чужом
-        // наборе. Как с конфигом другой версии: не стартуем, окно при
-        // открытии пересоберёт и поднимет VPN. Из окна сюда с таким конфигом
-        // не попадают: Start пересобирает грязный конфиг, а закреплённый
-        // (Debug API) окно отпускает, сняв отметку. Без отметки — одна
-        // проверка файла.
-        if (PendingGroupPicks.configPredatesSettings(service.filesDir)) {
-            ConfigFile.markStartAfterRebuild(service)
-            stopAndAlert(L10n.str(service, R.string.stop_alert_settings_replaced), usage = 0)
-            return
-        }
+        config = ConfigManager.load()
 
         // §087 — на genuine смену интерфейса (WiFi↔LTE) дёргаем resetNetwork()
         // (ядро CloseAll + flush DNS + rebind): закрывает стейл-сокеты на мёртвом
@@ -879,7 +943,7 @@ class BoxService(
         // один раз в BoxApplication.setupLibbox.
 
         val cs = commandServer.get() ?: run {
-            stopAndAlert(L10n.str(service, R.string.stop_alert_no_command_server))
+            stopAndAlert(L10n.str(service, R.string.stop_alert_no_command_server), reason = StartJournal.CORE_INIT_FAILED)
             return
         }
 
@@ -962,7 +1026,8 @@ class BoxService(
                 Log.e(TAG, "[vpn] config requires WIFI state but missing: $missing")
                 // Structured alert: `alert:<type>:<details>` — Flutter parses
                 // type and shows AlertDialog with "Open Settings" button.
-                stopAndAlert("alert:permission_location:${missing.joinToString(",")}", usage = USAGE_NO_LOCATION)
+                stopAndAlert("alert:permission_location:${missing.joinToString(",")}", usage = USAGE_NO_LOCATION,
+                    reason = StartJournal.NO_LOCATION_PERMISSION)
                 return
             }
             Log.d(TAG, "[vpn] sing-box uses WIFI state, all permissions granted: $needed")
@@ -1005,6 +1070,7 @@ class BoxService(
             return
         }
         setStatus(VpnStatus.Started)
+        startEnded(StartJournal.STARTED)
         // §637 — старт удался: ошибка прошлой попытки (id=2) больше не актуальна.
         notification.cancelAlert()
         // Задача 811 — пометка «поднять VPN после пересборки» (§768) пережила
@@ -1029,6 +1095,7 @@ class BoxService(
         runCatching {
             val cc = ServiceCommandClient(commandClientHost)
             CoreSession.open(cc)
+            VpnWidgets.refresh(service) // список серверов — уже от ядра
             WakeGroupCheck.log.started()
             current = this
             CommandLane.warningSink = laneWarningSink
@@ -1229,6 +1296,7 @@ class BoxService(
             return
         }
         if (alert != null) {
+            startEnded(StartJournal.REFUSED, "start_timeout")
             LastCoreStop.save(service, alert, null)
             runCatching {
                 notification.showAlert(L10n.str(service, R.string.notification_error_title), alert)
@@ -1353,6 +1421,7 @@ class BoxService(
         message: String,
         coreError: String? = null,
         usage: Int = USAGE_START_OTHER,
+        reason: String = StartJournal.OTHER,
     ) {
         if (hungStart == ledger.generation) {
             // Старт уже остановлен по сроку с причиной; запоздалый отказ того же
@@ -1369,6 +1438,8 @@ class BoxService(
             )
         }
         Log.e(TAG, "stopAndAlert: $message")
+        val (why, detail) = if (coreError == null) reason to null else StartJournal.coreReason(coreError)
+        startEnded(StartJournal.REFUSED, why, detail)
         // Ядро не поднялось: причина ждёт окно, которое откроют позже.
         // Структурные `alert:` (разрешения) окно показывает диалогом само.
         if (!message.startsWith("alert:")) LastCoreStop.save(service, message, coreError)
@@ -1427,12 +1498,18 @@ class BoxService(
         }
         Log.d(TAG, "[vpn] setStatus(${newStatus.name})${if (error != null) " error=$error" else ""} — sendBroadcast")
         status = newStatus
+        if (newStatus == VpnStatus.Stopping || newStatus == VpnStatus.Stopped) {
+            startEnded(StartJournal.CANCELLED, if (revoked) "revoked" else null)
+        }
+        val was = TunnelState.status
         BoxVpnService.setCurrentStatus(newStatus, revoked)
+        TunnelEvents.onStatus(service, was, newStatus, error, revoked)
         // §428 — туннель поднялся: окно sticky-рестартов закрыто, туннель
         // «желателен», сторож взведён. Stopped (любой явный путь: doStop /
         // doForceStop / onRevoke / stopAndAlert / exit) — желание снято,
         // сторож снят. Гибель процесса сюда не приходит — на то и сторож.
         val appCtx = service.applicationContext
+        VpnWidgets.refresh(appCtx)
         vpnDesiredAfter(newStatus)?.let { BootReceiver.setVpnDesired(appCtx, it) }
         when (newStatus) {
             VpnStatus.Started -> {
@@ -1577,6 +1654,7 @@ class BoxService(
             result
                 .onSuccess {
                     TunnelState.reloadDone()
+                    VpnWidgets.refresh(service)
                     // §654 C — после reload прежний стрим статуса мог
                     // закончиться молча, а состав endpoint'ов — смениться.
                     runCatching { CoreSession.client?.syncOpenConnectStatus(config) }

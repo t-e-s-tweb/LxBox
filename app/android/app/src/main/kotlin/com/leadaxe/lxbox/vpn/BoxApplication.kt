@@ -79,6 +79,8 @@ class BoxApplication : Application() {
         // прежнего процесса `:bg`: окно спросит её через `getVpnStatus`.
         runCatching { if (NativeCache.isTunnelRevoked(this)) TunnelState.restoreRevoked() }
 
+        runCatching { TunnelEvents.onProcessStart(this) }
+
         runCatching { QuickShortcuts.refresh(this) }
             .onFailure { android.util.Log.w(TAG, "QuickShortcuts.refresh failed: ${it.message}") }
         runCatching { QuickShortcuts.migrateIntents(this) }
@@ -99,6 +101,7 @@ class BoxApplication : Application() {
         if (corePanic) UsageEvents.count(this, 1400)
         @Suppress("OPT_IN_USAGE")
         GlobalScope.launch(Dispatchers.IO) {
+            StartJournal.onProcessStart(this@BoxApplication)
             val crashes = ExitMarks.collectBgDeaths(this@BoxApplication)
             if (!corePanic) crashes.forEach { UsageEvents.count(this@BoxApplication, 1400, at = it) }
         }
@@ -128,6 +131,9 @@ class BoxApplication : Application() {
 
         // §747 G — завершение процесса, когда он никому не нужен.
         BgLifecycle.install(this)
+        // Прошлый процесс погиб при включённом VPN — виджеты ещё показывают
+        // «Подключено».
+        VpnWidgets.onProcessStart(this)
     }
 
     /**

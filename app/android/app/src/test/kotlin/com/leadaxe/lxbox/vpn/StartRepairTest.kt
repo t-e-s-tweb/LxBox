@@ -71,6 +71,43 @@ class StartRepairTest {
         assertEquals(0, retries)
     }
 
+    private fun fresh(
+        outcome: StartRepairOutcome = StartRepairOutcome.Repaired,
+        refuse: Boolean = false,
+        alive: () -> Boolean = { true },
+        stale: () -> String?,
+    ): ConfigFreshness = runBlocking {
+        freshConfigOnce(stale, refuse, alive) { repairs++; outcome }
+    }
+
+    @Test
+    fun `a config of the previous app version is rebuilt without the window and started`() {
+        assertSame(ConfigFreshness.Fresh, fresh { if (repairs == 0) "old version" else null })
+        assertEquals(1, repairs)
+    }
+
+    @Test
+    fun `a fresh config is not rebuilt`() {
+        assertSame(ConfigFreshness.Fresh, fresh { null })
+        assertEquals(0, repairs)
+    }
+
+    @Test
+    fun `a config that could not be rebuilt is refused with its reason`() {
+        fun reason(f: ConfigFreshness) = (f as ConfigFreshness.Stale<*>).reason
+        assertEquals("old", reason(fresh(StartRepairOutcome.Failed("")) { "old" }))
+        assertEquals("old", reason(fresh { "old" }))
+        assertEquals(2, repairs)
+        assertEquals("old", reason(fresh(refuse = true) { "old" }))
+        assertEquals(2, repairs)
+    }
+
+    @Test
+    fun `stop while the config is rebuilt ends the start`() {
+        assertSame(ConfigFreshness.NotOurs, fresh(alive = { false }) { "old" })
+        assertSame(ConfigFreshness.Cancelled, fresh(StartRepairOutcome.Cancelled) { "old" })
+    }
+
     @Test
     fun `waiting ends at stop and at the limit`() = runBlocking {
         val never = CompletableDeferred<StartRepairOutcome>()

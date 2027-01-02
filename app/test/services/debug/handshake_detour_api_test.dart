@@ -26,6 +26,7 @@ import 'package:lxbox/services/debug/transport/response.dart';
 import 'package:lxbox/services/settings_storage.dart';
 import 'package:lxbox/services/usage_stats/usage_features.dart'
     show kWarpPeerPublicKey;
+import 'package:lxbox/services/warp/device_ipv6.dart';
 
 import '../../parser/engine_test_setup.dart';
 
@@ -328,6 +329,24 @@ void main() {
     expect(aiUndoReturns('PATCH', '/nodes/warp'), isTrue);
   });
 
+  test('handshake_detour_mode: хранится, auto снимает, чужое — отказ', () async {
+    for (final tag in ['warp', 'm-warp']) {
+      NodeSpec node() => [for (final e in sub.entries) ...e.list.nodes]
+          .firstWhere((n) => n.tag == tag);
+      for (final v in ['h3', 'h2', 'auto']) {
+        final r = await patch(tag, {'handshake_detour_mode': v});
+        expect(r['handshake_detour_mode'], v);
+        sub = await boot(); // прочитано с диска
+        expect(node().emit(TemplateVars.empty).map['handshake_detour_mode'],
+            v == 'auto' ? null : v);
+      }
+    }
+    await expectLater(patch('warp', {'handshake_detour_mode': 'h1'}),
+        throwsA(isA<BadRequest>()));
+    await expectLater(patch('de', {'handshake_detour_mode': 'h3'}),
+        throwsA(isA<BadRequest>()));
+  });
+
   group('handshake_detour_warmup', () {
     Future<Map<String, dynamic>> set(String tag, Object? on) =>
         patch(tag, {'handshake_detour_warmup': on});
@@ -431,12 +450,22 @@ void main() {
     await patch('warp', {'vhttp': 'h2'});
     final bad = await patch('warp', {'server': '162.159.198.1', 'port': 443});
     expect(bad['server'], '162.159.198.1');
-    expect(bad['http2_hint'], {
-      'text': 'If it does not connect over HTTP/2, try another address.',
+    expect(bad['http_hint'], {
+      'text': 'This address works only over HTTP/3.',
       'use': {'server': '162.159.198.2', 'port': 443},
     });
-    expect((await patch('warp', {'server': '162.159.198.2'}))['http2_hint'],
+    expect((await patch('warp', {'server': '162.159.198.2'}))['http_hint'],
         isNull);
+    // Блок вместо адреса: в узел идёт случайный адрес из него.
+    final block = await patch('warp', {'server': '162.159.198.0/24'});
+    expect(block['server'], startsWith('162.159.198.'));
+    expect(block['server'], isNot(contains('/')));
+    expect(server('warp').nodes.first.server, block['server']);
+    expect(block['http_hint'], isNull);
+    expect(((await patch('warp', {'vhttp': 'h3'}))['http_hint'] as Map)['text'],
+        'This address works only over HTTP/2.');
+    await patch('warp', {'server': '162.159.198.2', 'port': 443});
+    await patch('warp', {'vhttp': 'h2'});
     await expectLater(
         patch('warp', {'handshake_detour': 'de'}),
         throwsA(isA<BadRequest>().having(
@@ -470,9 +499,65 @@ void main() {
     await patch('warp', {'server': '162.159.198.2'});
     await patch('warp', {'port': 443});
     expect(raw(), was);
+    // MASQUE, Zero Trust: о Handshake detour API не говорит.
+    final masque = (jsonDecode(jsonEncode((await warpHandler(
+            DebugRequest.forTest(path: '/warp/servers'), ctx()) as JsonResponse)
+        .body)) as Map)['masque'] as Map;
+    final zeroTrust = [
+      for (final o in [...masque['direct'] as List, ...masque['blocks'] as List])
+        if ((o as Map)['zero_trust'] == true) o,
+    ];
+    expect([for (final o in zeroTrust) o['server'] ?? o['block']], [
+      '162.159.197.2', '2606:4700:102::2', '162.159.197.1', //
+      '2606:4700:102::1', '162.159.197.0/24',
+    ]);
+    for (final o in zeroTrust) {
+      expect(o.keys.where((k) => '$k'.startsWith('handshake')), isEmpty);
+    }
+    final zt = await patch('warp', {'server': '162.159.197.0/24'});
+    expect(zt['server'], allOf(startsWith('162.159.197.'), isNot(contains('/'))));
+    await patch('warp', {'server': '162.159.198.2'});
+    expect(raw(), was);
+    // WireGuard: блок из списка, свои адрес и порт, обратно.
+    final wg = server('wg').rawBody;
+    final lists = await servers('wg');
+    for (final b in (lists['blocks'] as List).cast<Map>()) {
+      final r = await patch('wg', {'server': b['block']});
+      expect(r['server'], isNot(contains('/')));
+      expect('${r['server']}'.contains(':'), b['needs_ipv6'] == true);
+      expect(server('wg').nodes.first.server, r['server']);
+    }
+    expect((lists['blocks'] as List).last,
+        {'block': '162.159.193.0/24', 'zero_trust': true});
+    final own = await patch('wg', {'server': '203.0.113.7', 'port': 12345});
+    expect([own['server'], own['port']], ['203.0.113.7', 12345]);
+    await patch('wg', {'server': '162.159.192.1', 'port': 2408});
+    expect(server('wg').rawBody, wg);
+    await expectLater(patch('wg', {'server': '162.159.198.0/24'}),
+        throwsA(isA<BadRequest>()));
+    // В сети нет IPv6: с Handshake detour совета поставить Detour нет.
+    final networks = DeviceIpv6.networks;
+    addTearDown(() => DeviceIpv6.networks = networks);
+    DeviceIpv6.networks = () async => const [
+          {'type': 'wifi', 'internet': true, 'default': true},
+        ];
+    await patch('warp', {'server': gateway['server']});
+    final plain = await servers('warp');
+    expect(plain['ipv6_warning'], contains('Add an IPv4 WARP server in Detour'));
+    expect((plain['detour_hint'] as Map)['kind'], 'noIpv6');
+    await patch('warp', {'server': '162.159.198.2'});
+    await patch('warp', {'handshake_detour': 'de'});
+    await patch('warp', {'server': gateway['server']});
+    final helped = await servers('warp');
+    expect(helped['ipv6_warning'],
+        contains('will not open with a handshake detour'));
+    expect(helped.containsKey('detour_hint'), isFalse);
+    await patch('warp', {'handshake_detour': null});
+    await patch('warp', {'server': '162.159.198.2'});
     for (final (tag, body) in <(String, Map<String, Object?>)>[
       ('de', {'port': 500}),
       ('warp', {'server': '1.2.3.4:500'}),
+      ('warp', {'server': '162.159.192.0/24'}),
       ('warp', {'server': null}),
       ('warp', {'port': 0}),
       ('warp', {'port': 500, 'sni': 'max.ru'}),

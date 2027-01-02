@@ -8,6 +8,7 @@ import '../models/home_state.dart';
 import '../models/validation.dart';
 import '../services/ai_chat/chat_controller.dart';
 import '../services/background_update/background_update_bridge.dart';
+import '../services/background_update/start_repair.dart';
 import '../services/source_update_notice.dart';
 import '../services/core_stop_notice.dart';
 import '../services/chains/chain_trouble_state.dart';
@@ -198,6 +199,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
   /// Задача 083 (03.12.2026) — подписка на удаление Направления: его набор
   /// фильтров забывается и в памяти.
   StreamSubscription<String>? _directionDeletedSub;
+  StreamSubscription<({String from, String to})>? _directionRenamedSub;
 
   // §070 frozen-sort cache живёт в presenter'е (создаётся один раз в
   // initState → переживает rebuild'ы, cache-семантика идентична оригиналу).
@@ -301,6 +303,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     ));
     _directionDeletedSub =
         SettingsStorage.directionDeleted.listen(_filter.forgetDirection);
+    _directionRenamedSub = SettingsStorage.directionRenamed
+        .listen((r) => _filter.renameDirection(r.from, r.to));
     // Создаём presenter один раз тут чтобы §070 frozen-sort cache переживал
     // rebuild'ы (как и раньше когда жил в State).
     _nodeList = NodeListPresenter(
@@ -586,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     // §083 — per-direction match-filter memory. Направление сменилось → save старого
     // + restore нового. ViewModel сам guard'ит no-op и notify'ит только при
     // реальной смене (→ _onFilterChanged → setState).
-    _filter.syncDirection(state.selectedGroup);
+    _filter.syncDirection(_controller.storedDirection(state.selectedGroup));
 
     // §105 — накопление активного времени туннеля (порог nudge-диалога).
     // tick() дешёвый: пишет не чаще раза в минуту, сам решает когда.
@@ -653,6 +657,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
   }
 
   Future<void> _initSubsAndAutoUpdate() async {
+    final done = WindowStartRepair.I.bootstrapStarted();
+    try {
+      await _bootstrapScene();
+    } finally {
+      done();
+    }
+  }
+
+  Future<void> _bootstrapScene() async {
     await _subController.init();
     // Задача 772 — хранилище подписок прочитано, регидрация запущена.
     StartupTiming.I.mark('subscriptions');
@@ -805,6 +818,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver, Ti
     }
     _updateCheckTimer?.cancel(); // §141 P1.9f
     unawaited(_directionDeletedSub?.cancel());
+    unawaited(_directionRenamedSub?.cancel());
     _filter.removeListener(_onFilterChanged);
     _filter.dispose();
     _controller.removeListener(_onControllerChange);

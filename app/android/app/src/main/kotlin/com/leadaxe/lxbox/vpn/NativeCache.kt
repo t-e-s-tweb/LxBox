@@ -101,6 +101,15 @@ object NativeCache {
         p.edit().putBoolean("tunnel_revoked", revoked).apply()
     }
 
+    /// Туннель поднят или поднимается: метка гибели процесса посреди работы
+    /// ([TunnelEvents.onProcessStart]).
+    fun isTunnelOpen(ctx: Context): Boolean = prefs(ctx).getBoolean("tunnel_open", false)
+
+    fun setTunnelOpen(ctx: Context, open: Boolean) {
+        val p = prefs(ctx)
+        if (p.getBoolean("tunnel_open", false) != open) p.edit().putBoolean("tunnel_open", open).apply()
+    }
+
     /// §747 — см. `BootReceiver.flushPrefs`.
     fun flush(ctx: Context) {
         prefs(ctx).edit().commit()
@@ -140,6 +149,74 @@ object NativeCache {
             .remove(KEY_STICKY_RESTART_WINDOW_START)
             .apply()
     }
+
+    // ─────────────── виджеты домашнего экрана ───────────────
+
+    /// Направление, открытое в списке серверов виджета [id]; `null` — главное.
+    fun widgetGroup(ctx: Context, id: Int): String? = prefs(ctx).getString("widget_group_$id", null)
+
+    fun setWidgetGroup(ctx: Context, id: Int, group: String?) {
+        prefs(ctx).edit().putString("widget_group_$id", group).apply()
+    }
+
+    /// Прежний тег Направления → нынешний. До перезапуска VPN ядро, а до сборки
+    /// и конфиг знают Направление под прежним.
+    fun renamedDirections(ctx: Context): Map<String, String> =
+        decodePairs(prefs(ctx).getString("direction_renames", null))
+
+    /// Теги сменились ([moves]: прежний → новый): виджеты остаются на своих
+    /// Направлениях. [lastSelected] не трогаем: он повторяет `cache.db` ядра,
+    /// а под новым тегом там пусто — выбор ждёт парой (`PendingGroupPicks`).
+    fun renameDirections(ctx: Context, moves: Map<String, String>) {
+        putPairs(ctx, "direction_renames", composeRenames(renamedDirections(ctx), moves))
+        val p = prefs(ctx)
+        val edit = p.edit()
+        for ((key, tag) in p.all) {
+            if (key.startsWith("widget_group_")) (tag as? String)?.let(moves::get)?.let { edit.putString(key, it) }
+        }
+        edit.apply()
+    }
+
+    fun composeRenames(known: Map<String, String>, moves: Map<String, String>): Map<String, String> =
+        (known.mapValues { moves[it.value] ?: it.value } + moves).filter { it.key != it.value }
+
+    /// Состояние, с которым виджеты нарисованы последний раз: новый процесс
+    /// `:bg` перерисовывает их, только если оно уже неправда.
+    fun widgetStatus(ctx: Context): String? = prefs(ctx).getString("widget_status", null)
+
+    fun setWidgetStatus(ctx: Context, status: String?) {
+        val p = prefs(ctx)
+        if (p.getString("widget_status", null) != status) p.edit().putString("widget_status", status).apply()
+    }
+
+    /// Имена Направлений от окна, по порядку главного экрана: JSON `[[тег, имя], …]`.
+    fun directionLabels(ctx: Context): Map<String, String> =
+        decodePairs(prefs(ctx).getString("direction_labels", null))
+
+    /// `true` — имена или порядок изменились.
+    fun setDirectionLabels(ctx: Context, labels: Map<String, String>): Boolean =
+        putPairs(ctx, "direction_labels", labels)
+
+    /// Последний выбор групп, принятый ядром: без VPN его знает только
+    /// `cache.db` ядра, а список серверов виджета рисуется и тогда.
+    fun lastSelected(ctx: Context): Map<String, String> =
+        decodePairs(prefs(ctx).getString("last_selected", null))
+
+    fun setLastSelected(ctx: Context, picks: Map<String, String>): Boolean =
+        putPairs(ctx, "last_selected", picks)
+
+    private fun putPairs(ctx: Context, key: String, pairs: Map<String, String>): Boolean {
+        val text = org.json.JSONArray(pairs.map { (k, v) -> org.json.JSONArray(listOf(k, v)) }).toString()
+        val p = prefs(ctx)
+        if (p.getString(key, null) == text) return false
+        p.edit().putString(key, text).apply()
+        return true
+    }
+
+    private fun decodePairs(text: String?): Map<String, String> = runCatching {
+        val a = org.json.JSONArray(text ?: return emptyMap())
+        (0 until a.length()).associate { a.getJSONArray(it).run { getString(0) to getString(1) } }
+    }.getOrDefault(emptyMap())
 
     // ─────────────── §279 локаль и ярлыки ───────────────
 
