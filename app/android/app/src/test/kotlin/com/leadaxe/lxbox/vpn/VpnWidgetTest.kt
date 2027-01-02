@@ -127,6 +127,41 @@ class VpnWidgetTest {
         }
     }
 
+    private fun row(kind: WidgetNodeKind, delay: Int?, flag: String? = null) =
+        WidgetNode("t", kind, "N", flag, delay)
+
+    @Test
+    fun `a row laid over any other row leaves nothing of it`() {
+        val rows = WidgetNodeKind.values().flatMap { kind ->
+            listOf(null, -1, 50, 243, 900).flatMap { ms -> listOf(row(kind, ms), row(kind, ms, "🇪🇪")) }
+        }
+        for (old in rows) for (new in rows) {
+            val fresh = WidgetViews.rowTexts(new, new.name)
+            // Рабочий стол накладывает новую строку на вид прежней.
+            val view = WidgetViews.rowTexts(old, old.name).toMutableMap().apply { putAll(fresh) }
+            assertEquals("$old -> $new", fresh, view)
+        }
+    }
+
+    @Test
+    fun `a row shows one delay and either a flag or an icon`() {
+        val delays = listOf(R.id.widget_delay_good, R.id.widget_delay_fair, R.id.widget_delay_bad)
+        fun shown(n: WidgetNode) = WidgetViews.rowTexts(n, n.name).filter { it.key in delays && it.value != "" }
+        assertEquals(mapOf(R.id.widget_delay_good to "196 ms"), shown(row(WidgetNodeKind.NODE, 196)))
+        assertEquals(mapOf(R.id.widget_delay_fair to "243 ms"), shown(row(WidgetNodeKind.AUTO, 243)))
+        assertEquals(mapOf(R.id.widget_delay_bad to "ERR"), shown(row(WidgetNodeKind.NODE, -1)))
+        assertEquals(emptyMap<Int, String>(), shown(row(WidgetNodeKind.DIRECT, null)))
+        assertEquals(emptyMap<Int, String>(), shown(row(WidgetNodeKind.BLOCK, 50)))
+
+        val flagged = row(WidgetNodeKind.NODE, null, "🇪🇪")
+        assertEquals("🇪🇪", WidgetViews.rowTexts(flagged, "N")[R.id.widget_flag])
+        assertEquals(0, WidgetViews.rowIcon(flagged))
+        for (n in listOf(row(WidgetNodeKind.NODE, null), row(WidgetNodeKind.DIRECT, null, "🇪🇪"))) {
+            assertEquals("", WidgetViews.rowTexts(n, "N")[R.id.widget_flag])
+            assertTrue(WidgetViews.rowIcon(n) != 0)
+        }
+    }
+
     @Test
     fun `delay colours match the node list of the window`() {
         assertEquals(R.id.widget_delay_good, WidgetViews.delayCell(199))
