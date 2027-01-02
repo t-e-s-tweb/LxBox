@@ -46,6 +46,13 @@
   default, like the Test button. (RU: Debug API: адрес проверки и время ожидания папки (`ping_url`, `ping_timeout_ms`)
   видны в `GET /folders` и `GET /subs`, меняются через `PATCH /subs/{id}`; `null` — общие. `POST /folders/{id}/probe`
   по умолчанию берёт их, как кнопка Test.)
+- **A mixin from a launcher backup finds its DNS rule.** The preset for Russia has different names in the two apps, and
+  the name of its server stayed the launcher's inside the target of a mixin, for example
+  `dns.rules[server=russian:yandex_doh]`, so the mixin changed nothing. It is now read as
+  `dns.rules[server=ru-direct:yandex_doh]`. Contract 1.1.310. (RU: миксин из копии лаунчера находит своё DNS-правило.
+  Пресет для России называется в двух приложениях по-разному, и внутри цели миксина имя его сервера оставалось
+  лаунчерским, например `dns.rules[server=russian:yandex_doh]`, поэтому миксин ничего не менял. Теперь оно читается
+  как `dns.rules[server=ru-direct:yandex_doh]`. Контракт 1.1.310.)
 
 ## [2.27.7] — 2027-01-02
 

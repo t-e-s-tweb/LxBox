@@ -8,6 +8,7 @@ import 'package:lxbox/models/custom_rule.dart';
 import 'package:lxbox/models/direction.dart';
 import 'package:lxbox/models/dns_ref.dart';
 import 'package:lxbox/models/link_group.dart';
+import 'package:lxbox/models/mixin.dart';
 import 'package:lxbox/models/node_link.dart';
 import 'package:lxbox/models/parser_config.dart' show SelectableRule;
 import 'package:lxbox/models/record_codec.dart';
@@ -196,6 +197,7 @@ void main() {
         }
 
         _checkDns(state, expected);
+        _checkMixins(state, expected);
 
         // §722 (контракт 1.1.165) — источник своего сервера и члена папки
         // после импорта: текст в своём диалекте, документ — документом.
@@ -251,6 +253,7 @@ class _State {
   String dnsFinal = '';
   String dnsStrategy = '';
   String dnsResolver = '';
+  List<Mixin> mixins = [];
 
   LxBackupFile import(
     String raw, {
@@ -277,6 +280,7 @@ class _State {
         ),
         recordVars: recordVars,
         selectableRules: presets,
+        mixins: mixins,
       ),
     );
     lists = plan.lists;
@@ -285,6 +289,7 @@ class _State {
     groups = plan.groups;
     // `rules[]` — единственная секция полной замены (BACKUP.md §9 п. 7).
     rules = plan.rules;
+    mixins = plan.mixins;
     final file = plan.file;
     final applied = plan.dns;
     if (applied != null) {
@@ -854,6 +859,14 @@ void _checkDns(
   }
 }
 
+/// Контракт 1.1.310 — `mixins`: миксины после импорта по порядку, без `id`.
+void _checkMixins(_State state, Map<String, dynamic> expected) {
+  final want = expected['mixins'] as List?;
+  if (want == null) return;
+  expect([for (final m in state.mixins) m.toBackupJson()],
+      _deepEqualsJson(want),
+      reason: 'миксины');
+}
 
 /// Канон цепочки (`schema/source_chain.schema.json`) из мобильной модели —
 /// ровно поля маршрута, без идентичности записи (`tag`/`label`/`enabled`),

@@ -15,6 +15,9 @@ import '../contract/registry.dart';
 /// как в файле. Имя — вся строка значения, поэтому места в файле не
 /// перечислены: определение и ссылки на него переводятся одинаково.
 ///
+/// У миксина (контракт 1.1.310) переводятся `value` и значения условий в
+/// `target`; имя миксина и остальной путь остаются как в файле.
+///
 /// Там же: `ref` DNS-правила пресета-пары и значения `enum`, которых у
 /// пресета приёмника нет, — они снимаются. Само правило пресета переводит
 /// `applyPresetReadAs`.
@@ -51,6 +54,20 @@ String readPresetRefsAs(String raw, List<SelectableRule> presets,
       };
   final out = walk(doc);
   if (out is Map) {
+    if (doc case {'mixins': final List mixins}) {
+      out['mixins'] = [
+        for (final m in mixins)
+          if (m is Map)
+            {
+              ...m,
+              if (m['target'] case final String t)
+                'target': _mixinTargetAs(t, names),
+              if (m.containsKey('value')) 'value': walk(m['value']),
+            }
+          else
+            m,
+      ];
+    }
     if (out['dns'] case {'rules': final List rules}) {
       for (final r in rules) {
         if (r is Map && r['kind'] == 'preset') {
@@ -73,3 +90,14 @@ String readPresetRefsAs(String raw, List<SelectableRule> presets,
   }
   return jsonEncode(out);
 }
+
+final _pathBrackets = RegExp(r'\[[^\]]*\]');
+final _conditionValue = RegExp(r'(=\s*)([^,\]]*?)(\s*[,\]])');
+
+/// Путь миксина [target], где значение условия `[поле=<id>:<тег>]`, равное
+/// имени из [names] целиком, переведено.
+String _mixinTargetAs(String target, Map<String, String> names) =>
+    target.replaceAllMapped(
+        _pathBrackets,
+        (b) => b[0]!.replaceAllMapped(_conditionValue,
+            (c) => '${c[1]}${names[c[2]] ?? c[2]}${c[3]}'));
