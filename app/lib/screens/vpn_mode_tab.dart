@@ -342,6 +342,8 @@ class _VpnModeTabState extends State<VpnModeTab>
   }) {
     return DropdownMenu<String>(
       initialSelection: current,
+      // Длинный пункт переносится: в одну строку он не входит.
+      maxLines: null,
       label: Text(node.title),
       expandedInsets: EdgeInsets.zero,
       dropdownMenuEntries: node.options

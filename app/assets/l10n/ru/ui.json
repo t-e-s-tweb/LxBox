@@ -6376,6 +6376,12 @@
   "Switchable detour direction": {
     "value": "Переключаемое detour-Направление"
   },
+  "Memory and sleep mode of the VPN": {
+    "value": "Память и режим сна VPN"
+  },
+  "Optimization": {
+    "value": "Оптимизация"
+  },
   "System": {
     "value": "Система"
   },

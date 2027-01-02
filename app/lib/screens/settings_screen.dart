@@ -290,8 +290,8 @@ class _SettingsScreenState extends State<SettingsScreen>
         // соединений при смене узла — галка Направления (ядро, SPEC 064).
         // §709 — WireGuard и QUIC переехали на Core островами.
         SettingsIsland(
-          title: 'Optimization',
-          description: 'Health checks, memory and VPN lifecycle',
+          title: getLocalText.s("Optimization"),
+          description: getLocalText.s("Memory and sleep mode of the VPN"),
           children: [
             // §271 — memory limit ядра. Применяется к работающему ядру сразу.
             Padding(
