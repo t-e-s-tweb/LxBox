@@ -79,6 +79,8 @@ class BoxApplication : Application() {
         // прежнего процесса `:bg`: окно спросит её через `getVpnStatus`.
         runCatching { if (NativeCache.isTunnelRevoked(this)) TunnelState.restoreRevoked() }
 
+        runCatching { TunnelEvents.onProcessStart(this) }
+
         runCatching { QuickShortcuts.refresh(this) }
             .onFailure { android.util.Log.w(TAG, "QuickShortcuts.refresh failed: ${it.message}") }
         runCatching { QuickShortcuts.migrateIntents(this) }

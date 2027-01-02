@@ -112,8 +112,8 @@ The feature protects three principles:
 - **P14. A tunnel error does not reveal the server address.** The `message`
   of `VPN_ERROR(tunnel_error)` is the core error text with IP addresses and
   host names replaced by `***` (§638). **Witness:** unit
-  `test/services/automation/event_emitter_test` "VPN_ERROR(tunnel_error)
-  hides server address". **Mutation:** the raw `errorReason` is broadcast.
+  `TunnelEventsTest` (Kotlin) "addresses in the error are masked".
+  **Mutation:** the raw error is broadcast.
 - **P15. Android assistants act only with the user's permission.** On
   Android 16+ the app declares functions for assistants: connect, disconnect
   and read the tunnel state; check an address and an exit; list and switch a

@@ -22,9 +22,11 @@
   `GET /diag/vpn-starts`. (RU: в отладочном отчёте есть последние 20 запусков VPN: когда, откуда пришла команда (окно,
   плитка, виджет, автоматизация, загрузка, «Постоянная VPN»), чем кончился и почему отказ. Имён серверов, адресов и
   ключей там нет. Debug API: `GET /diag/vpn-starts`.)
-- **Automation gets `VPN_ERROR` when the app is closed.** A VPN that did not start or dropped with an error now reports
-  the reason without the window, if Lifecycle events are on. (RU: автоматизация получает `VPN_ERROR` и при закрытом
-  приложении. Если VPN не запустился или упал с ошибкой, причина приходит и без окна, когда события Lifecycle включены.)
+- **Automation gets the VPN events when the app is closed**: `VPN_CONNECTED`, `VPN_DISCONNECTED`, `VPN_REVOKED` and
+  `VPN_ERROR` with the reason, if Lifecycle events are on. Opening the app over a running VPN no longer repeats
+  `VPN_CONNECTED`. (RU: автоматизация получает события VPN и при закрытом приложении: `VPN_CONNECTED`,
+  `VPN_DISCONNECTED`, `VPN_REVOKED` и `VPN_ERROR` с причиной, когда события Lifecycle включены. Открытие приложения при
+  работающем VPN больше не повторяет `VPN_CONNECTED`.)
 
 ### Fixed
 

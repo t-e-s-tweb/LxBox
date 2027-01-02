@@ -137,10 +137,11 @@ Profile активируется, пока условие истинно. Host �
 > `TOGGLE_VPN`.** Остальным командам и почти всем исходящим событиям нужен процесс
 > приложения с поднятым UI-движком (приложение открывали после загрузки
 > устройства и его не убили). Без него такая команда пропускается молча, без
-> `VPN_ERROR`. Без окна приходят два события: `VPN_ERROR` с `code=tunnel_error`
-> (VPN не запустился, получил отказ или упал с ошибкой) и автосмена узла
-> (`ACTIVE_NODE_CHANGED` с `reason=urltest`). `VPN_CONNECTED` и
-> `VPN_DISCONNECTED` без окна не приходят.
+> `VPN_ERROR`. Без окна приходят события самого VPN (`VPN_CONNECTED`,
+> `VPN_DISCONNECTED`, `VPN_REVOKED`, `VPN_ERROR` с `code=tunnel_error`) и
+> автосмена узла (`ACTIVE_NODE_CHANGED` с `reason=urltest`). Если Android убил
+> процесс VPN, `VPN_DISCONNECTED` приходит с опозданием, когда процесс
+> запустится снова, или не приходит вовсе.
 
 ---
 

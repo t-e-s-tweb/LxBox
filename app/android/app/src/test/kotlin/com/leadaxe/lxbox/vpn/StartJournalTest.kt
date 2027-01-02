@@ -1,8 +1,6 @@
 package com.leadaxe.lxbox.vpn
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -80,21 +78,5 @@ class StartJournalTest {
             "android: missing vpn permission" to ("no_vpn_permission" to ""),
         )
         for ((text, want) in cases) assertEquals(text, want, StartJournal.coreReason(text))
-    }
-
-    @Test
-    fun `the service sends VPN_ERROR only without the window and when events are on`() {
-        assertTrue(ServiceErrorEvent.due(window = false, enabled = true))
-        assertFalse(ServiceErrorEvent.due(window = true, enabled = true))
-        assertFalse(ServiceErrorEvent.due(window = false, enabled = false))
-    }
-
-    /// Те же случаи, что у `maskNetworkAddresses` в окне.
-    @Test
-    fun `addresses in the event are masked`() {
-        assertEquals("dial tcp ***:443: i/o timeout", ServiceErrorEvent.maskAddresses("dial tcp 1.2.3.4:443: i/o timeout"))
-        assertEquals("dial tcp [***]:443: refused", ServiceErrorEvent.maskAddresses("dial tcp [2001:db8::1]:443: refused"))
-        assertEquals("lookup ***: no such host", ServiceErrorEvent.maskAddresses("lookup srv.example.com: no such host"))
-        assertEquals("via *** at 12:34:56", ServiceErrorEvent.maskAddresses("via fe80::1 at 12:34:56"))
     }
 }

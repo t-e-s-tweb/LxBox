@@ -737,8 +737,6 @@ class HomeController extends ChangeNotifier
       // §366 — проверка TTL rule-set'ов через 30с после connected.
       _ruleSetAutoUpdater?.onVpnConnected();
       unawaited(_scheduleAutoPing());
-      // §047 — outgoing lifecycle event (gated, default OFF).
-      AutomationEventEmitter.I.emitVpnConnected();
     } else if (tunnel == TunnelStatus.disconnected ||
         tunnel == TunnelStatus.revoked) {
       // §122 — guard от stale-терминала. Если мы УЖЕ в терминальном состоянии
@@ -871,18 +869,6 @@ class HomeController extends ChangeNotifier
       // правило вкладки Rules, которое эту запись выпустило.
       if (stopReason is StopDnsRuleIpOnly) {
         unawaited(_nameDnsRuleStop(stopReason, _statusEpoch));
-      }
-      // §047 — outgoing lifecycle events (gated, default OFF). revoked → своё
-      // событие; ошибочный stop (errorReason present) → VPN_ERROR + DISCONNECTED;
-      // чистый user-stop → DISCONNECTED reason=user.
-      if (tunnel == TunnelStatus.revoked) {
-        AutomationEventEmitter.I.emitVpnRevoked();
-        AutomationEventEmitter.I.emitVpnDisconnected('revoked');
-      } else if (event.errorReason != null) {
-        AutomationEventEmitter.I.emitVpnError('tunnel_error', event.errorReason!);
-        AutomationEventEmitter.I.emitVpnDisconnected('error');
-      } else {
-        AutomationEventEmitter.I.emitVpnDisconnected('user');
       }
     } else if (tunnel == TunnelStatus.stopping || tunnel == TunnelStatus.connecting) {
       _stopHeartbeat();

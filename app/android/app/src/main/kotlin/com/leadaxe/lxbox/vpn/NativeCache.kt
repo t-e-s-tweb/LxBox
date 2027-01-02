@@ -101,6 +101,15 @@ object NativeCache {
         p.edit().putBoolean("tunnel_revoked", revoked).apply()
     }
 
+    /// Туннель поднят или поднимается: метка гибели процесса посреди работы
+    /// ([TunnelEvents.onProcessStart]).
+    fun isTunnelOpen(ctx: Context): Boolean = prefs(ctx).getBoolean("tunnel_open", false)
+
+    fun setTunnelOpen(ctx: Context, open: Boolean) {
+        val p = prefs(ctx)
+        if (p.getBoolean("tunnel_open", false) != open) p.edit().putBoolean("tunnel_open", open).apply()
+    }
+
     /// §747 — см. `BootReceiver.flushPrefs`.
     fun flush(ctx: Context) {
         prefs(ctx).edit().commit()
