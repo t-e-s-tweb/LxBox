@@ -28,6 +28,9 @@
 - **A subscription larger than 10 MB says so in the list of sources.** Before, the list showed only “update failed”,
   the reason was on the Source tab. (RU: Подписка больше 10 МБ: причина видна прямо в списке источников. Раньше там
   было только «обновление не удалось», а причина — на вкладке «Источник».)
+- **VPN Settings → Mode is fully in the language of the app:** the description of the mode and the messages about a
+  wrong address or port were in English. (RU: Настройки VPN → Режим полностью на языке приложения: описание режима и
+  сообщения о неверном адресе или порте были на английском.)
 
 ## [2.27.7] — 2027-01-02
 

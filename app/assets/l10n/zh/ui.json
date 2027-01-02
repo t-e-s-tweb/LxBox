@@ -4678,6 +4678,21 @@
   "Reachable from other devices on the network — auth required.": {
     "value": "同网络下的其它设备可访问——需要认证。"
   },
+  "Enter a valid IPv4 (e.g. 127.0.0.1)": {
+    "value": "请输入有效的 IPv4（例如 127.0.0.1）"
+  },
+  "Port must be 1024..65535": {
+    "value": "端口范围为 1024..65535"
+  },
+  "Local HTTP+SOCKS proxy only. No system-wide tunnel, no VPN key icon. Point apps at the proxy manually.": {
+    "value": "仅本地 HTTP+SOCKS 代理：无系统级隧道，不显示 VPN 图标。需在应用中手动设置代理。"
+  },
+  "System-wide tunnel AND a local proxy port at the same time.": {
+    "value": "同时启用系统级隧道和本地代理端口。"
+  },
+  "System-wide tunnel — all traffic goes through the VPN (default).": {
+    "value": "系统级隧道：所有流量都经过 VPN（默认）。"
+  },
   "Reachable only from this device.": {
     "value": "仅本机可访问。"
   },
