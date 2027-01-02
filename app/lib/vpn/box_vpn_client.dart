@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -1556,6 +1557,15 @@ class BoxVpnClient {
         SlowCallsLog.I.add(method, timeout);
       }
       return onTimeoutValue;
+    } on MissingPluginException {
+      // Метод не дошёл до Kotlin: вызывающие это глотают, и настройка молча
+      // не работала бы. Строка в журнале — раз на метод.
+      if (Platform.isAndroid && _unknownMethods.add(method)) {
+        AppLog.I.error('BoxVpnClient: $method is not handled by the native side');
+      }
+      rethrow;
     }
   }
+
+  static final _unknownMethods = <String>{};
 }

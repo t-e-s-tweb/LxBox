@@ -63,9 +63,12 @@ rows), `WidgetConnectActivity` (turning on), `WidgetDeathWatch`.
 - **Workspace switched, the config not rebuilt yet**: the old list would belong
   to other settings, so the widget asks to open L×Box.
 - **No servers**: the text opens L×Box.
-- **200+ servers**: the home screen asks for rows while scrolling. New Android
-  versions send the list in one parcel with a size cap, so a row carries few
-  actions.
+- **200+ servers**: up to Android 14 the home screen asks for rows while scrolling
+  (`WidgetListService`). From Android 15 the rows go inside the widget view, in one
+  parcel with the header: with the service these versions collect the list on
+  their own, and “the list changed” took the previous view and put it over the new
+  one (the chip stayed “VPN ①” over the list of VPN ②). The parcel has a cap of
+  800 kB, over a thousand rows; a row carries few actions.
 
 ### The process died with the VPN on
 

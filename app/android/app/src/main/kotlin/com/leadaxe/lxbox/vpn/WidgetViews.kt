@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Parcel
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import com.leadaxe.lxbox.MainActivity
 import com.leadaxe.lxbox.R
 
@@ -110,12 +112,16 @@ internal class WidgetViews(
                 strings.getString(if (servers.outdated) R.string.widget_outdated else R.string.widget_empty))
             setOnClickPendingIntent(R.id.widget_empty, openApp())
 
-            val rows = Intent(ctx, WidgetListService::class.java)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-            // Список различают по адресу, а не по extras.
-            rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
-            @Suppress("DEPRECATION")
-            setRemoteAdapter(R.id.widget_list, rows)
+            if (ROWS_INLINE) {
+                setRemoteAdapter(R.id.widget_list, rows(ctx, group, servers.configSha))
+            } else {
+                val rows = Intent(ctx, WidgetListService::class.java)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                // Список различают по адресу, а не по extras.
+                rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
+                @Suppress("DEPRECATION")
+                setRemoteAdapter(R.id.widget_list, rows)
+            }
             // Узел подставляет строка, поэтому шаблон изменяемый; получатель
             // назван явно и закрыт для других приложений.
             val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
@@ -127,6 +133,34 @@ internal class WidgetViews(
         }
 
     companion object {
+        /// Android 15+: строки едут в самом виде, одной посылкой с шапкой. Со
+        /// службой ([WidgetListService]) эти версии собирают список сами и
+        /// по отдельности: по «список изменился» они берут прежний вид и кладут
+        /// его поверх нового — чип оставался «VPN ①» над списком VPN ②.
+        val ROWS_INLINE = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+        /// Потолок строк в посылке: у неё около 1 МБ на всё, система берёт
+        /// столько же. Это больше тысячи строк.
+        private const val ROWS_MAX_BYTES = 800_000
+
+        @RequiresApi(Build.VERSION_CODES.S)
+        private fun rows(ctx: Context, group: WidgetGroup?, sha: String?): RemoteViews.RemoteCollectionItems {
+            // Обычная и выбранная строки — две разметки, даже если выбранной нет.
+            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
+            val size = Parcel.obtain()
+            try {
+                for ((i, node) in group?.nodes.orEmpty().withIndex()) {
+                    val row = row(ctx, group!!, node, sha)
+                    row.writeToParcel(size, 0)
+                    if (size.dataSize() > ROWS_MAX_BYTES) break
+                    items.addItem(i.toLong(), row)
+                }
+            } finally {
+                size.recycle()
+            }
+            return items.build()
+        }
+
         private fun tapIntent(ctx: Context, action: String, id: Int) =
             Intent(ctx, VpnWidgetProvider::class.java).setAction(action)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)

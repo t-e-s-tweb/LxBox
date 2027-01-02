@@ -183,7 +183,7 @@ internal object VpnWidgets {
             val before = shown.put(id, now)
             val moved = before?.group?.tag != now.group?.tag
             manager.updateAppWidget(id, views.list(id, servers, now.group, scroll = moved))
-            if (before != now) {
+            if (before != now && !WidgetViews.ROWS_INLINE) {
                 @Suppress("DEPRECATION")
                 manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)
             }
