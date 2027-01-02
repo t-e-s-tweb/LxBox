@@ -824,6 +824,38 @@ class BoxService(
         return end
     }
 
+    /// Почему конфиг на диске не годится для старта: строка уведомления,
+    /// `null` — годится.
+    private fun staleConfigReason(): Int? = when {
+        ConfigFile.isFromOtherVersion(service) -> R.string.stop_alert_config_from_other_version
+        PendingGroupPicks.configPredatesSettings(service.filesDir) -> R.string.stop_alert_settings_replaced
+        else -> null
+    }
+
+    /// Свежий конфиг до старта ([freshConfigOnce]). Срок старта на время
+    /// пересборки снят, как в [repairStart].
+    private suspend fun freshConfig(generation: Int, guarded: Boolean): ConfigFreshness {
+        val scope = currentCoroutineContext()
+        return freshConfigOnce(
+            ::staleConfigReason,
+            // Окно собирает само; неудача этой версии повторена не будет.
+            guarded || ConfigFile.rebuildLeftToWindow(service),
+            alive = {
+                scope.isActive && !destroyed && status == VpnStatus.Starting && ledger.owns(generation)
+            },
+            rebuild = { alive ->
+                startLimit?.cancel()
+                val t0 = SystemClock.elapsedRealtime()
+                StartRepairClient.repair(service, "", alive).also {
+                    val line = "[vpn] config of another app version or of replaced settings: $it in ${SystemClock.elapsedRealtime() - t0}ms"
+                    Log.i(TAG, line)
+                    appLogLine("INFO $line")
+                    startLimit = armStartLimit(generation)
+                }
+            },
+        )
+    }
+
     private suspend fun startSingbox(generation: Int, guarded: Boolean) {
         try {
             BoxApplication.ensureLibbox()
@@ -839,31 +871,26 @@ class BoxService(
             return
         }
 
-        // §768 — конфиг собрала прошлая версия приложения: новое ядро может его
-        // не принять (2.25.x → 2.26.0). Собирает конфиг только окно, поэтому
-        // здесь не стартуем, а оставляем пометку — окно пересоберёт и поднимет
-        // VPN само. Из окна сюда со старым конфигом не попадают: Start там
-        // пересобирает грязный конфиг, а не пересобранный (сбой сборки) не
-        // запускает; заблокированный (Debug API) пересохраняет с новой
-        // отметкой (задача 797).
-        if (ConfigFile.isFromOtherVersion(service)) {
-            ConfigFile.markStartAfterRebuild(service)
-            stopAndAlert(L10n.str(service, R.string.stop_alert_config_from_other_version), usage = 0)
-            return
+        // §768 / 811 — конфиг собрала прошлая версия приложения (новое ядро
+        // может его не принять) или он собран из прежних настроек (слот
+        // Workspaces, бэкап): ядро подняло бы не то. Собирает конфиг процесс
+        // `:ui` — живое окно или движок без окна, как при починке старта
+        // (issue 266). Не вышло — не стартуем и оставляем пометку: окно при
+        // открытии пересоберёт и поднимет VPN само.
+        when (val f = freshConfig(generation, guarded)) {
+            ConfigFreshness.Fresh -> Unit
+            ConfigFreshness.NotOurs -> return
+            ConfigFreshness.Cancelled -> {
+                withContext(Dispatchers.Main) { doStop() }
+                return
+            }
+            is ConfigFreshness.Stale<*> -> {
+                ConfigFile.markStartAfterRebuild(service)
+                stopAndAlert(L10n.str(service, f.reason as Int), usage = 0)
+                return
+            }
         }
-
-        // Задача 811 — настройки заменены целиком (слот Workspaces, бэкап), а
-        // конфиг на диске собран из прежних: ядро поднялось бы на чужом
-        // наборе. Как с конфигом другой версии: не стартуем, окно при
-        // открытии пересоберёт и поднимет VPN. Из окна сюда с таким конфигом
-        // не попадают: Start пересобирает грязный конфиг, а закреплённый
-        // (Debug API) окно отпускает, сняв отметку. Без отметки — одна
-        // проверка файла.
-        if (PendingGroupPicks.configPredatesSettings(service.filesDir)) {
-            ConfigFile.markStartAfterRebuild(service)
-            stopAndAlert(L10n.str(service, R.string.stop_alert_settings_replaced), usage = 0)
-            return
-        }
+        config = ConfigManager.load()
 
         // §087 — на genuine смену интерфейса (WiFi↔LTE) дёргаем resetNetwork()
         // (ядро CloseAll + flush DNS + rebind): закрывает стейл-сокеты на мёртвом

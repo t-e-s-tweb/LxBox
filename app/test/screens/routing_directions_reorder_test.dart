@@ -2,6 +2,7 @@
 @Timeout(Duration(seconds: 180))
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,15 +11,18 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lxbox/controllers/home_controller.dart';
 import 'package:lxbox/controllers/subscription_controller.dart';
+import 'package:lxbox/models/custom_rule.dart';
 import 'package:lxbox/models/direction.dart';
 import 'package:lxbox/models/server_list.dart';
 import 'package:lxbox/models/source_replace.dart';
 import 'package:lxbox/screens/routing_screen.dart';
 import 'package:lxbox/screens/routing_screen/widgets/routing_group_tile.dart';
+import 'package:lxbox/services/app_log.dart';
 import 'package:lxbox/services/builder/build_config.dart';
 import 'package:lxbox/services/builder/direction_pool_preview.dart';
 import 'package:lxbox/services/direction_mutations.dart';
 import 'package:lxbox/services/l10n/locale_controller.dart';
+import 'package:lxbox/services/rule_set_downloader.dart';
 import 'package:lxbox/services/settings_storage.dart';
 import 'package:lxbox/services/template_loader.dart';
 import 'package:lxbox/widgets/reorder_grab_strip.dart';
@@ -43,6 +47,44 @@ class _FakePathProvider extends PathProviderPlatform
   Future<String?> getApplicationDocumentsPath() async => '$tempRoot/docs';
   @override
   Future<String?> getTemporaryPath() async => '$tempRoot/tmp';
+}
+
+/// Каталог наборов правил: уборке лишних файлов отвечает только [held].
+class _RuleSetsDir extends Fake implements Directory {
+  _RuleSetsDir(this._real, this.held);
+  final Directory _real;
+  final Completer<bool> held;
+  static bool asked = false;
+
+  @override
+  String get path => _real.path;
+  @override
+  Future<bool> exists() {
+    if (!'${StackTrace.current}'
+        .contains('_refreshSrsCache.<anonymous closure>')) {
+      return _real.exists();
+    }
+    asked = true;
+    return held.future;
+  }
+
+  @override
+  Future<Directory> create({bool recursive = false}) =>
+      _real.create(recursive: recursive);
+  @override
+  Stream<FileSystemEntity> list(
+          {bool recursive = false, bool followLinks = true}) =>
+      _real.list(recursive: recursive, followLinks: followLinks);
+}
+
+base class _HeldRuleSets extends IOOverrides {
+  _HeldRuleSets(this.held);
+  final Completer<bool> held;
+  @override
+  Directory createDirectory(String path) {
+    final real = super.createDirectory(path);
+    return path.endsWith('/rule_sets') ? _RuleSetsDir(real, held) : real;
+  }
 }
 
 void main() {
@@ -232,6 +274,33 @@ void main() {
     expect(tags.indexOf('vpn-3'), lessThan(tags.indexOf('vpn-1')));
     expect(r.emitWarnings, isNot(contains(contains('dropped'))));
     await unmount(tester);
+  });
+
+  testWidgets('экран закрыли раньше, чем удалены лишние файлы наборов: сбой '
+      'удаления — строка журнала, а не падение', (tester) async {
+    // Без пресета с наборами сбой каталога до уборки не доходит.
+    await tester.runAsync(() => SettingsStorage.saveCustomRules([
+          CustomRulePreset(name: 'P', presetId: 'ru-direct'),
+        ]));
+    final held = Completer<bool>();
+    final before = IOOverrides.current;
+    _RuleSetsDir.asked = false;
+    RuleSetDownloader.resetCacheForTesting();
+    IOOverrides.global = _HeldRuleSets(held);
+    addTearDown(() {
+      IOOverrides.global = before;
+      RuleSetDownloader.resetCacheForTesting();
+    });
+    await pumpScreen(tester);
+    await pumpUntil(tester, () async => _RuleSetsDir.asked,
+        what: 'начало уборки');
+    await unmount(tester);
+    held.completeError(const FileSystemException('no directory'));
+    await pumpUntil(
+        tester,
+        () async => AppLog.I.entries.any(
+            (e) => e.message.startsWith('Rule sets: files without a rule')),
+        what: 'строка журнала о сбое');
   });
 
   // Задача 820 — группу источника переименовали поверх открытого экрана

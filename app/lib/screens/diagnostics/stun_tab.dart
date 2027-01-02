@@ -285,7 +285,7 @@ class _StunTabState extends State<StunTab> with AutomaticKeepAliveClientMixin {
         if (_trace case final t? when !t.isEmpty && t.rows().isNotEmpty) ...[
           const SizedBox(height: 12),
           ConnectionTestStages(
-            key: const ValueKey('stun-stages'),
+            key: ObjectKey(t),
             trace: t,
             running: _running,
           ),

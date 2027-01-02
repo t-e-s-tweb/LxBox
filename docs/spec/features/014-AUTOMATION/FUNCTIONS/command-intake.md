@@ -57,6 +57,10 @@ only in the system log under the `LxBoxIntent` tag.
   tile); `START_VPN` does not request consent — a start without the permission
   ends in `VPN_ERROR`. The asymmetry is kept: only `TOGGLE_VPN` opens the app
   (audit 591, 2026-10-13).
+- The first start after an update of the app works without opening it: the VPN
+  service has the config rebuilt in the background and starts on the new one.
+  If that fails, the start is refused with a notification and the next ones
+  are refused at once until the app is opened.
 - Other commands are executed by the shared handlers with Debug API error
   codes: an empty `tag`/`group` → `bad_request`; no group, tunnel down, config
   lock, app not ready → `conflict`; no group with that name → `not_found`; a

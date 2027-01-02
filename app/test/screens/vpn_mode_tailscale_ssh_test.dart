@@ -154,6 +154,55 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('русский язык: описание режима и ошибки полей переведены',
+      (tester) async {
+    await tester.runAsync(() => LocaleController.I.bootstrap('ru'));
+    addTearDown(LocaleController.I.resetForTesting);
+    for (final (mode, english, russian) in const [
+      ('vpn', 'System-wide tunnel', 'весь трафик идёт через VPN'),
+      ('proxy', 'Local HTTP+SOCKS proxy only', 'Только локальный прокси'),
+      ('vpn_proxy', 'a local proxy port at', 'порт локального прокси'),
+    ]) {
+      await open(tester, mode: mode);
+      expect(find.textContaining(english), findsNothing);
+      expect(find.textContaining(russian), findsOneWidget);
+      if (mode != 'vpn') {
+        await tester.enterText(
+            find.widgetWithText(TextField, 'Порт прослушивания'), '80');
+        await tester.pump();
+        expect(find.text('Порт: от 1024 до 65535'), findsOneWidget);
+      }
+      await close(tester);
+    }
+  });
+
+  testWidgets('язык сменили при открытой вкладке: подписи шаблона — на новом',
+      (tester) async {
+    addTearDown(LocaleController.I.resetForTesting);
+    await open(tester);
+    expect(find.text('VPN mode'), findsOneWidget);
+    final ru = await tester.runAsync(() async {
+      await LocaleController.I.bootstrap('ru');
+      return TemplateLoader.load();
+    });
+    final tab = tester.widget<VpnModeTab>(find.byType(VpnModeTab));
+    await tester.pumpWidget(RepaintBoundary(
+      key: boundary,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: VpnModeTab(
+              homeController: tab.homeController,
+              subController: tab.subController,
+              template: ru!),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('Режим VPN'), findsOneWidget);
+    await close(tester);
+  });
+
   // Снимки: SSH_SHOTS=<папка> ROBOTO=<папка со шрифтами>.
   final shots = Platform.environment['SSH_SHOTS'];
   for (final lang in ['en', 'ru', 'zh']) {

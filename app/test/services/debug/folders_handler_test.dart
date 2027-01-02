@@ -126,6 +126,38 @@ void main() {
     expect(folder['members'], isEmpty);
   });
 
+  test('PATCH ping_url / ping_timeout_ms: поставить, прочитать, снять; проверка '
+      'берёт их по умолчанию', () async {
+    final id = await createFolder('WARP');
+    Future<DebugResponse> patch(Map<String, dynamic> body) =>
+        subsHandler(req('PATCH', '/subs/$id', body: body), ctx());
+    expect(await getFolder(id),
+        allOf(containsPair('ping_url', null), containsPair('ping_timeout_ms', null)));
+
+    final r = asMap(await patch(
+        {'ping_url': 'https://a.test/204', 'ping_timeout_ms': 12000}));
+    expect(r['ping_url'], 'https://a.test/204');
+    expect((await getFolder(id))['ping_timeout_ms'], 12000);
+    final probe =
+        asMap(await foldersHandler(req('POST', '/folders/$id/probe'), ctx()));
+    expect(probe['url'], 'https://a.test/204');
+    expect(probe['timeout_ms'], 12000);
+
+    await patch({'ping_url': null});
+    expect(await getFolder(id),
+        allOf(containsPair('ping_url', null), containsPair('ping_timeout_ms', 12000)));
+    await expectLater(
+        patch({'ping_timeout_ms': 0}), throwsA(isA<BadRequest>()));
+
+    await controller.addFromInput(uriA);
+    await expectLater(
+        subsHandler(
+            req('PATCH', '/subs/${controller.entries.last.id}',
+                body: {'ping_url': 'https://a.test/204'}),
+            ctx()),
+        throwsA(isA<BadRequest>()));
+  });
+
   test('POST /folders без имени → 400', () async {
     await expectLater(
       foldersHandler(req('POST', '/folders', body: {'name': '  '}), ctx()),

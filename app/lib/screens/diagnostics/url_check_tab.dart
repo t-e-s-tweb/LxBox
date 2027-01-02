@@ -806,6 +806,7 @@ class _UrlCheckTabState extends State<UrlCheckTab>
         ? _reply
         : null;
     return Padding(
+      key: ValueKey(step),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

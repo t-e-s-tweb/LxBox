@@ -278,25 +278,8 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
       if (now == null || _record.index < 0) return _leaveDeleted();
       if (identical(now, _shownState)) return;
       if (_saving || !_ready) return setState(() {});
-      _reloadKeepingEdits();
+      unawaited(_load(keepEdits: true));
     });
-  }
-
-  void _reloadKeepingEdits() {
-    final tag = _tagCtrl.text != _originalTag ? _tagCtrl.value : null;
-    final source = _sourceCtrl.text != _shownRaw ? _sourceCtrl.value : null;
-    final nodeTags = {
-      for (var i = 0; i < _nodeTagCtrls.length; i++)
-        if (_nodeTagCtrls[i].text != _recordNodes[i + 1].node.tag)
-          _recordNodes[i + 1].node.tag: _nodeTagCtrls[i].value,
-    };
-    // Поля меняются до первого ожидания внутри.
-    unawaited(_load());
-    if (tag != null) _tagCtrl.value = tag;
-    if (source != null) _sourceCtrl.value = source;
-    for (final c in _nodeTagCtrls) {
-      if (nodeTags[c.text] case final v?) c.value = v;
-    }
   }
 
   /// Как у экрана удалённой папки; несохранённая правка пропала — сказать.
@@ -429,10 +412,16 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
   /// Узла у записи нет: вместо вкладок — причина, исходный текст и удаление.
   bool _unreadable = false;
 
-  Future<void> _load() async {
+  /// [keepEdits] — запись сменилась мимо экрана: поле с правкой человека не
+  /// трогаем вовсе. Записать другое и вернуть набранное нельзя: нативный
+  /// редактор на каждую запись уводит курсор в начало.
+  Future<void> _load({bool keepEdits = false}) async {
+    final keepTag = keepEdits && _tagCtrl.text != _originalTag;
+    final keepSource = keepEdits && _sourceCtrl.text != _shownRaw;
     var ok = false;
     try {
-      ok = await _loadNode();
+      ok = await _loadNode(
+          keepTag: keepTag, keepSource: keepSource, keepNodeTags: keepEdits);
     } catch (e) {
       AppLog.I.warning('Node Settings: the record is not shown: $e');
     }
@@ -440,27 +429,32 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     setState(() {
       _ready = true;
       _unreadable = !ok;
-      if (!ok) _showUnreadable();
+      if (!ok) _showUnreadable(keepTag: keepTag, keepSource: keepSource);
     });
   }
 
-  void _showUnreadable() {
+  void _showUnreadable({bool keepTag = false, bool keepSource = false}) {
     final member = _member;
     final list = _record.entry.list;
     _node = null;
     _recordNodes = const [];
     _shownState = _record.state;
-    _sourceCtrl.text = _shownRaw = _containerRaw;
+    _shownRaw = _containerRaw;
+    if (!keepSource) _sourceCtrl.text = _shownRaw;
     _dialect = _containerDialect;
     _originalTag = unreadableName(
         member?.nameHint ?? (list is UserServer ? list.nameHint : ''),
         _containerRaw);
-    _tagCtrl.text = _originalTag;
+    if (!keepTag) _tagCtrl.text = _originalTag;
     _notifications = unreadableTextReasons(_containerRaw);
   }
 
   /// `false` — узла у записи нет.
-  Future<bool> _loadNode() async {
+  Future<bool> _loadNode({
+    bool keepTag = false,
+    bool keepSource = false,
+    bool keepNodeTags = false,
+  }) async {
     // v2: одиночный — узел уже распарсен в entry.list.nodes.first;
     // §237 член папки — из members[memberIndex].
     final NodeSpec node;
@@ -530,7 +524,9 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
     final raw = _containerRaw;
     _shownState = _record.state;
     _shownRaw = raw;
-    if (_sourceCtrl.text != raw) _sourceCtrl.text = raw; // курсор на месте
+    if (!keepSource && _sourceCtrl.text != raw) {
+      _sourceCtrl.text = raw; // тот же текст не пишем: курсор на месте
+    }
     _dialect = _containerDialect;
     Object? bodyOf(NodeSpec n) {
       if (_dialect != SourceDialect.singbox ||
@@ -548,15 +544,33 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         : bodyOf(node);
     // §722 D — узлы записи: владелец и звенья его цепочки (у одиночного —
     // и прочие корни источника). Поля Tag не-владельцев — свои.
+    final oldTagCtrls = {
+      for (var i = 0; i < _nodeTagCtrls.length; i++)
+        _recordNodes[i + 1].node.tag: _nodeTagCtrls[i],
+    };
+    final spareTagCtrls = _nodeTagCtrls.toSet();
     _recordNodes = recordNodesOf(
         member != null ? [node] : _record.entry.list.nodes);
-    for (final c in _nodeTagCtrls) {
-      c.dispose();
+    TextEditingController tagCtrlOf(String tag) {
+      final c = oldTagCtrls[tag];
+      if (c == null || !spareTagCtrls.remove(c)) {
+        return TextEditingController(text: tag);
+      }
+      if (!keepNodeTags && c.text != tag) c.text = tag;
+      return c;
     }
+
     _nodeTagCtrls = [
-      for (final r in _recordNodes.skip(1))
-        TextEditingController(text: r.node.tag),
+      for (final r in _recordNodes.skip(1)) tagCtrlOf(r.node.tag),
     ];
+    // Поле с прежним контроллером ещё на экране до следующего кадра.
+    if (spareTagCtrls.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final c in spareTagCtrls) {
+          c.dispose();
+        }
+      });
+    }
     const enc = JsonEncoder.withIndent('  ');
     _ownerJson = enc.convert(preview);
     // §722 D — вкладка JSON одна: при N > 1 — массив тел записи в порядке
@@ -573,7 +587,7 @@ class _NodeSettingsScreenState extends State<NodeSettingsScreen>
         ? wireguardIniOf(Map<String, dynamic>.from(preview))
         : null;
     _autoLastGroup = null;
-    if (_tagCtrl.text != _originalTag) _tagCtrl.text = _originalTag;
+    if (!keepTag && _tagCtrl.text != _originalTag) _tagCtrl.text = _originalTag;
     // Вкладки видны сразу; остальное ниже дочитывается из хранилища.
     _ready = true;
 

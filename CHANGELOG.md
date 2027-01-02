@@ -8,6 +8,35 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The VPN starts after an update of the app without opening it** — by automation (`START_VPN`), the tile, at boot,
+  by Always-on. Before, the first such start was refused with “L×Box was updated. Open the app once to finish the
+  update”. The config is now rebuilt in the background, nodes the new core refuses are switched off as on Start. If it
+  cannot be rebuilt, the start is refused as before. The same after the settings were replaced (a workspace, a backup).
+  (RU: VPN запускается после обновления приложения, даже если его не открывали: автоматизацией (`START_VPN`), плиткой,
+  при загрузке телефона, через «Постоянную VPN». Раньше первый такой запуск отклонялся с просьбой один раз открыть
+  приложение. Теперь конфиг пересобирается в фоне, а узлы, которые не принимает новое ядро, выключаются, как при
+  «Старт». Если пересобрать не удалось, запуск отклоняется, как раньше. То же после замены настроек: слота или
+  восстановления копии.)
+- **Address check: a line you opened stays open** until you close it. Lines inside a step closed by themselves in
+  about a second. (RU: Проверка адреса: раскрытая строка остаётся раскрытой, пока её не свернут. Строки внутри
+  этапа сворачивались сами примерно через секунду.)
+- **The cursor in the text of a server no longer jumps to the start** when the server list is updated in the
+  background while you edit. (RU: Курсор в тексте сервера больше не прыгает в начало, когда во время правки список
+  серверов обновляется в фоне.)
+- **A subscription larger than 10 MB says so in the list of sources.** Before, the list showed only “update failed”,
+  the reason was on the Source tab. (RU: Подписка больше 10 МБ: причина видна прямо в списке источников. Раньше там
+  было только «обновление не удалось», а причина — на вкладке «Источник».)
+- **VPN Settings → Mode is fully in the language of the app:** the description of the mode and the messages about a
+  wrong address or port were in English. (RU: Настройки VPN → Режим полностью на языке приложения: описание режима и
+  сообщения о неверном адресе или порте были на английском.)
+- **Debug API: the address and the wait of a folder's Test** (`ping_url`, `ping_timeout_ms`) are shown by `GET /folders`
+  and `GET /subs` and set by `PATCH /subs/{id}`; `null` means the global ones. `POST /folders/{id}/probe` uses them by
+  default, like the Test button. (RU: Debug API: адрес проверки и время ожидания папки (`ping_url`, `ping_timeout_ms`)
+  видны в `GET /folders` и `GET /subs`, меняются через `PATCH /subs/{id}`; `null` — общие. `POST /folders/{id}/probe`
+  по умолчанию берёт их, как кнопка Test.)
+
 ## [2.27.7] — 2027-01-02
 
 ### Added

@@ -9,6 +9,7 @@ import 'package:lxbox/controllers/subscription_controller.dart';
 import 'package:lxbox/models/server_list.dart';
 import 'package:lxbox/screens/node_settings_screen.dart';
 import 'package:lxbox/services/settings_storage.dart';
+import 'package:lxbox/widgets/lx_code_editor.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -292,5 +293,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(tagText('mine'), findsOneWidget);
     expect(state(c)[1], 'outside@beta.example');
+  });
+
+  testWidgets('Source с правкой при правке извне: в поле не пишется ничего, '
+      'курсор там, куда его поставили', (tester) async {
+    final c = folder();
+    await show(tester, c, 0, member: 1);
+    await tester.tap(find.byType(Tab).at(1));
+    await tester.pumpAndSettle();
+    final source = tester
+        .widget<LxTextCodeField>(
+            find.byKey(const ValueKey('node-source-editor')))
+        .controller;
+    final mine = TextEditingValue(
+      text: _link('beta').replaceFirst('beta.example', 'typed.example'),
+      selection: const TextSelection.collapsed(offset: 12),
+    );
+    source.value = mine;
+    await tester.pump();
+    // Каждая запись уходит в нативный редактор и сбрасывает его курсор, даже
+    // если следом вернуть прежний текст.
+    final writes = <TextEditingValue>[];
+    void note() => writes.add(source.value);
+    source.addListener(note);
+    addTearDown(() => source.removeListener(note));
+    await change(
+        tester, () => c.updateMemberAt(0, 1, _link('beta'), nameHint: 'outside'));
+    await tester.pumpAndSettle();
+    expect(state(c)[1], 'outside@beta.example');
+    expect(writes, isEmpty);
+    expect(source.value, mine);
   });
 }

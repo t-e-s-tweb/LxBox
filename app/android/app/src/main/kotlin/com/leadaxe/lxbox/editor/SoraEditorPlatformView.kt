@@ -492,9 +492,21 @@ class SoraEditorPlatformView(
     private fun setTextFromDart(text: String) {
         main.removeCallbacks(flushChanged)
         pending = false
+        // sora ставит курсор нового текста в начало. Человек в поле: фоновая
+        // запись курсор с его места не уводит.
+        val caret = if (editor.hasFocus() && editor.isEditable) {
+            caretAfterReplace(editor.text.toString(), text, editor.cursor.left)
+        } else {
+            0
+        }
         applyingFromDart = true
         try {
             editor.setText(text)
+            if (caret > 0) {
+                val at = editor.text.indexer
+                    .getCharPosition(caret.coerceAtMost(editor.text.length))
+                editor.setSelection(at.line, at.column, false)
+            }
         } finally {
             applyingFromDart = false
         }
@@ -825,4 +837,17 @@ class SoraEditorPlatformView(
             else -> result.notImplemented()
         }
     }
+}
+
+/// Место курсора [caret] текста [old] в тексте [new]: до правки — то же
+/// смещение, после неё — то же расстояние до конца, внутри — начало правки.
+internal fun caretAfterReplace(old: String, new: String, caret: Int): Int {
+    val at = caret.coerceIn(0, old.length)
+    val head = old.commonPrefixWith(new).length
+    if (at <= head) return at
+    val tail = minOf(
+        old.commonSuffixWith(new).length,
+        minOf(old.length, new.length) - head,
+    )
+    return if (old.length - at <= tail) new.length - (old.length - at) else head
 }
