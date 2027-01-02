@@ -110,12 +110,13 @@ class PendingGroupPicksTest {
         {"type":"urltest","tag":"vpn-5-auto","outbounds":["A","B"]},
         {"type":"selector","tag":"vpn-1","outbounds":["vpn-5","A"]}]}"""
 
-    private fun writeRenamed(text: String) {
+    private fun writeRenamed(text: String, renamedOn: String = beforeRename) {
         File(dir, "singbox_config.json").writeText(text)
         val j = JSONObject().put("format", 1).put("config_sha256", sha(text)).put("workspace", "Default")
             .put("picks", JSONObject(mapOf("work" to "")))
             .put(PendingGroupPicks.RENAMED_KEY, JSONObject(mapOf("vpn-5" to "work", "vpn-5-auto" to "work-auto")))
             .put(PendingGroupPicks.CARRIED_KEY, JSONObject(mapOf("work" to "A")))
+            .put(PendingGroupPicks.RENAMED_CONFIG_KEY, sha(renamedOn))
         File(dir, PendingGroupPicks.FILE).writeText(j.toString())
     }
 
@@ -154,8 +155,41 @@ class PendingGroupPicksTest {
     @Test
     fun `pick in the running core after a rename replaces the carried one`() {
         writeRenamed(beforeRename)
-        PendingGroupPicks.forget(dir, "vpn-5", "B") { it in setOf("vpn-5", "vpn-1") }
+        PendingGroupPicks.forget(dir, "vpn-5", "B")
         assertEquals(mapOf("work" to "B"), carried())
+        assertEquals(mapOf("work" to ""), picks())
+    }
+
+    @Test
+    fun `pick in the old core after the rebuild goes to the next start at once`() {
+        val rebuilt = """{"outbounds":[{"type":"selector","tag":"work","outbounds":["A","B"]}]}"""
+        writeRenamed(rebuilt)
+        PendingGroupPicks.forget(dir, "vpn-5", "B")
+        assertEquals(mapOf("work" to "B"), carried())
+        assertEquals(mapOf("work" to "B"), picks())
+        // Память ядра под новым тегом от прежнего владельца пару не держит.
+        val core = FakeCore(mapOf("work" to selector("A", "A", "B")))
+        assertEquals(1, PendingGroupPicks.applyIn(dir, core, fresh = true))
+        assertEquals(listOf("work=B"), core.selects)
+        assertEquals(null, picks())
+    }
+
+    @Test
+    fun `start on the rebuilt config ends the rename, start on the old one does not`() {
+        writeRenamed(beforeRename)
+        val core = FakeCore(mapOf("vpn-5" to selector("A", "A", "B")))
+        PendingGroupPicks.applyIn(dir, core, fresh = true)
+        assertEquals(mapOf("work" to "A"), carried())
+
+        val rebuilt = """{"outbounds":[{"type":"selector","tag":"work","outbounds":["A","B"]}]}"""
+        writeRenamed(rebuilt)
+        // Запасной проход окна: ядро может быть ещё прежним.
+        PendingGroupPicks.applyIn(dir, core, fresh = false)
+        assertEquals(mapOf("work" to "A"), carried())
+        PendingGroupPicks.applyIn(dir, core, fresh = true)
+        val j = JSONObject(File(dir, PendingGroupPicks.FILE).readText())
+        assertFalse(j.has(PendingGroupPicks.RENAMED_KEY))
+        assertFalse(j.has(PendingGroupPicks.CARRIED_KEY))
         assertEquals(mapOf("work" to ""), picks())
     }
 

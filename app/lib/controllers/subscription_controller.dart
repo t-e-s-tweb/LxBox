@@ -2724,7 +2724,7 @@ class SubscriptionController extends ChangeNotifier with _FolderOpsMixin {
       {required bool live}) async {
     // Задача 811 — живой выбор уже в ядре (и в `cache.db`): ждущая пара
     // группы снимается, даже если запомнить выбор не вышло.
-    if (live) unawaited(PendingGroupPicks.forget(groupTag));
+    if (live) unawaited(PendingGroupPicks.pickedLive(groupTag, memberTag));
     final ok = await _rememberGroupMember(groupTag, memberTag, live: live);
     // Выбор без VPN ядро на старте не видит (`cache.db` раньше `default`):
     // пара «группа → член» ждёт старта ядра.

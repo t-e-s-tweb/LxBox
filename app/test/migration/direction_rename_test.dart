@@ -245,7 +245,7 @@ void main() {
       expect(await PendingGroupPicks.read(), {'vpn-1': 'work', 'work': 'b'});
 
       // Ядро ещё на прежнем конфиге, человек выбрал другой сервер.
-      await PendingGroupPicks.forget('vpn-5');
+      await PendingGroupPicks.pickedLive('vpn-5', 'vpn-5-auto');
       PendingGroupPicks.noteLive({'vpn-1': 'vpn-5', 'vpn-5': 'vpn-5-auto'});
       await PendingGroupPicks.configSaving(after, fromBuild: true);
       expect(await PendingGroupPicks.read(),
@@ -254,6 +254,7 @@ void main() {
 
       // Перезапуск: перенос закончен.
       PendingGroupPicks.noteLive({'vpn-1': 'work', 'work': 'work-auto'});
+      await PendingGroupPicks.coreOnDiskConfig();
       expect(await PendingGroupPicks.renamedLive(), isEmpty);
     });
 
@@ -392,7 +393,6 @@ void main() {
       PendingGroupPicks.noteLive({'vpn-5': 'b'});
       await PendingGroupPicks.renamed(moves);
       await PendingGroupPicks.created('vpn-5');
-      expect(await PendingGroupPicks.renamedLive(), isEmpty);
       expect(
           await built(config({
             'vpn-5': ['a', 'b'],
@@ -401,7 +401,196 @@ void main() {
             'vpn-5': 'a',
           })),
           {'work': 'b', 'vpn-5': 'a'});
+      await PendingGroupPicks.coreOnDiskConfig();
+      expect(await PendingGroupPicks.renamedLive(), isEmpty);
     });
+  });
+
+  // Ядро с его памятью (`cache.db`: выбор по тегу, старше `default`) и служба,
+  // которая на старте отдаёт ему ждущие пары и помнит последний выбор.
+  group('память ядра под тегом, который уже был', () {
+    late Map<String, String> cache, service;
+    late Map<String, List<String>> disk, running;
+    late Map<String, String> selected;
+
+    String text(Map<String, List<String>> groups) => jsonEncode({
+          'outbounds': [
+            for (final e in groups.entries)
+              {'type': 'selector', 'tag': e.key, 'outbounds': e.value},
+          ],
+        });
+
+    void frame() {
+      service.addAll(selected);
+      PendingGroupPicks.noteLive(Map.of(selected));
+    }
+
+    Future<void> build(Map<String, List<String>> groups) async {
+      await PendingGroupPicks.configSaving(text(groups), fromBuild: true);
+      final dir = (await ConfigDirtyCheck.configDir()).path;
+      File('$dir/singbox_config.json').writeAsStringSync(text(groups));
+      disk = groups;
+    }
+
+    Future<void> start() async {
+      running = disk;
+      selected = {
+        for (final e in running.entries)
+          e.key: e.value.contains(cache[e.key])
+              ? cache[e.key]!
+              : e.value.first,
+      };
+      frame(); // снимок раньше службы
+      for (final e in (await PendingGroupPicks.read()).entries) {
+        if (running[e.key]?.contains(e.value) ?? false) {
+          selected[e.key] = cache[e.key] = e.value;
+          final dir = (await ConfigDirtyCheck.configDir()).path;
+          final f = File('$dir/${PendingGroupPicks.fileName}');
+          final j = jsonDecode(f.readAsStringSync()) as Map;
+          (j['picks'] as Map).remove(e.key);
+          f.writeAsStringSync(jsonEncode(j));
+        }
+      }
+      await PendingGroupPicks.coreOnDiskConfig();
+      frame();
+      await PendingGroupPicks.read();
+    }
+
+    /// Выбор при включённом VPN; снимок групп приходит до или после него.
+    Future<void> pick(String g, String m, {bool frameFirst = true}) async {
+      selected = {...selected, g: m};
+      cache[g] = m;
+      if (frameFirst) frame();
+      await PendingGroupPicks.pickedLive(g, m);
+      if (!frameFirst) frame();
+      await PendingGroupPicks.read();
+    }
+
+    Future<void> rename(String from, String to) => PendingGroupPicks.renamed(
+        {from: to, '$from-auto': '$to-auto'});
+
+    setUp(() async {
+      cache = {};
+      service = {};
+      PendingGroupPicks.renameInService = (_) async => Map.of(service);
+      addTearDown(
+          () => PendingGroupPicks.renameInService = (_) async => const {});
+      await build({
+        'vpn-3': ['a', 'b', 'c'],
+      });
+      await start();
+      await pick('vpn-3', 'b');
+    });
+
+    test('вернули прежний тег: остаётся последний выбор, а не память ядра',
+        () async {
+      await rename('vpn-3', 'gamma');
+      await build({
+        'gamma': ['a', 'b', 'c'],
+      });
+      await start();
+      expect(selected, {'gamma': 'b'});
+      await pick('gamma', 'c');
+      await rename('gamma', 'vpn-3');
+      await build({
+        'vpn-3': ['a', 'b', 'c'],
+      });
+      await start();
+      expect(selected, {'vpn-3': 'c'});
+    });
+
+    for (final frameFirst in [true, false]) {
+      for (final rebuilt in [true, false]) {
+        test('выбор между сменой тега и перезапуском: снимок '
+            '${frameFirst ? 'до' : 'после'}, конфиг '
+            '${rebuilt ? 'уже' : 'ещё не'} собран', () async {
+          for (final (from, to, m) in [
+            ('vpn-3', 'gamma', 'c'),
+            ('gamma', 'vpn-3', 'a'),
+            ('vpn-3', 'gamma', 'b'),
+          ]) {
+            final next = {
+              to: ['a', 'b', 'c'],
+            };
+            await rename(from, to);
+            if (rebuilt) await build(next);
+            await pick(from, m, frameFirst: frameFirst);
+            if (!rebuilt) await build(next);
+            await start();
+            expect(selected, {to: m}, reason: '$from → $to');
+          }
+        });
+      }
+    }
+
+    test('тег вернули до перезапуска: выбор прежний и новый', () async {
+      await rename('vpn-3', 'gamma');
+      await build({
+        'gamma': ['a', 'b', 'c'],
+      });
+      await rename('gamma', 'vpn-3');
+      await pick('vpn-3', 'c');
+      await build({
+        'vpn-3': ['a', 'b', 'c'],
+      });
+      await start();
+      expect(selected, {'vpn-3': 'c'});
+    });
+
+    test('новое Направление с тегом удалённого: его выбора не берёт, и после '
+        'второй сборки до старта', () async {
+      await build({});
+      await start();
+      await PendingGroupPicks.created('vpn-3');
+      await build({
+        'vpn-3': ['a', 'b', 'c'],
+      });
+      await build({
+        'vpn-3': ['a', 'b', 'c', 'd'],
+      });
+      await start();
+      expect(selected, {'vpn-3': 'a'});
+    });
+
+    test('тег удалённого занял тот, чей выбор неизвестен', () async {
+      await build({});
+      await start();
+      await rename('never-ran', 'vpn-3');
+      await build({
+        'vpn-3': ['a', 'b', 'c'],
+      });
+      await start();
+      expect(selected, {'vpn-3': 'a'});
+    });
+
+    for (final step in ['без перезапусков', 'с перезапуском на каждом шаге']) {
+      test('два Направления поменялись тегами через третий, $step', () async {
+        const all = ['a', 'b', 'c', 'd'];
+        await build({'vpn-3': all, 'vpn-4': all});
+        await start();
+        await pick('vpn-4', 'd');
+        final restart = step != 'без перезапусков';
+        for (final (from, to, tags) in [
+          ('vpn-3', 'tmp', ['tmp', 'vpn-4']),
+          ('vpn-4', 'vpn-3', ['tmp', 'vpn-3']),
+          ('tmp', 'vpn-4', ['vpn-4', 'vpn-3']),
+        ]) {
+          await rename(from, to);
+          await build({for (final t in tags) t: all});
+          if (restart) await start();
+        }
+        if (!restart) {
+          // Бывший vpn-4 у ядра ещё под прежним тегом.
+          await pick('vpn-4', 'c');
+          await start();
+        }
+        expect(selected, {'vpn-4': 'b', 'vpn-3': restart ? 'd' : 'c'});
+        // Теперь теги настоящие: новый выбор не переносится.
+        await pick('vpn-3', 'a');
+        await start();
+        expect(selected, {'vpn-4': 'b', 'vpn-3': 'a'});
+      });
+    }
   });
 
   test('до перезапуска VPN прежний тег ядра живёт с новым названием, своей '

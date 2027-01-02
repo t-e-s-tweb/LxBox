@@ -86,6 +86,8 @@ counters; the tag conflict reason in the dialog.
     the next start, including a choice made before the restart. Groups where the Direction itself
     was chosen keep it too. With the VPN off it is the last choice the core accepted, also with
     the window closed. Home screen widgets stay on the Direction; a pick made there is kept too.
+    A tag that was in use before (given back, left by a deleted Direction, swapped between two)
+    brings no old choice with it: the core's own memory of that tag is overridden.
   - **Until the VPN restarts** the core knows the old tag; the main screen shows it under the
     current title. The VPN is not restarted by the rename: the usual banner asks for it.
   - **Backups and the launcher** match Directions by tag. Merging a copy made before the rename

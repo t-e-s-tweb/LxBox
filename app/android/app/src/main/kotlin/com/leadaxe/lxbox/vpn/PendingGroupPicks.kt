@@ -45,6 +45,9 @@ internal object PendingGroupPicks {
     const val RENAMED_KEY = "renamed"
     const val CARRIED_KEY = "carried"
 
+    /// Отпечаток конфига, лежавшего на диске при переименовании.
+    const val RENAMED_CONFIG_KEY = "renamed_config"
+
     /// Ядро ещё не отвечает на список групп — повторить позже.
     const val NOT_READY = -1
 
@@ -169,10 +172,11 @@ internal object PendingGroupPicks {
         // Как в окне: пары под другой конфиг ждут сборки без члена.
         if (old.configSha != configSha) old.picks.replaceAll { _, _ -> "" }
         old.picks[group] = member
-        val types = WidgetConfig(cfg.readText()).types
         val marked = (if (base.isEmpty()) JSONObject() else JSONObject(base)).apply {
             // Пара — для конфига на диске, перенос — для сборки под новые теги.
-            carry(this, old.picks, group, member) { it in types }
+            // Конфиг уже под новые теги — переносить нечего.
+            if (!rebuilt(this, configSha)) carry(this, old.picks, group, member, rebuilt = false)
+            else optJSONObject(CARRIED_KEY)?.remove(group)
             val groups = optJSONArray(WIDGET_KEY)
             val tags = (0 until (groups?.length() ?: 0)).mapTo(linkedSetOf()) { groups!!.optString(it) }
             put(WIDGET_KEY, org.json.JSONArray(tags + group))
@@ -180,19 +184,19 @@ internal object PendingGroupPicks {
         write(dir, marked.toString(), Picks(configSha, old.picks))
     }
 
-    /// Направление переименовано, а [group] и [member] — ещё под прежними
-    /// тегами: выбор записывается и под новыми, иначе сборка вернула бы
-    /// перенесённый раньше. [has] — тег есть среди нынешних групп: новый на
-    /// месте — значит, прежний носит уже другое Направление. `true` — записан.
+    /// Ядро или конфиг ещё под прежними тегами Направлений: выбор [member] в
+    /// [group] записывается и под новыми, иначе старт вернул бы перенесённый
+    /// раньше или запись `cache.db`. [rebuilt] — конфиг на диске уже под новые
+    /// теги: пара сразу с членом. `true` — записан.
     private fun carry(
         file: JSONObject,
         picks: MutableMap<String, String>,
         group: String,
         member: String,
-        has: (String) -> Boolean,
+        rebuilt: Boolean,
     ): Boolean {
         val renamed = file.optJSONObject(RENAMED_KEY)
-        fun now(tag: String) = renamed?.optString(tag)?.takeIf { it.isNotEmpty() && !has(it) } ?: tag
+        fun now(tag: String) = renamed?.optString(tag)?.takeIf { it.isNotEmpty() } ?: tag
         val g = now(group)
         val m = now(member)
         val carried = file.optJSONObject(CARRIED_KEY)
@@ -201,8 +205,23 @@ internal object PendingGroupPicks {
             return false
         }
         file.put(CARRIED_KEY, (carried ?: JSONObject()).put(g, m))
-        if (g !in picks) picks[g] = ""
+        if (rebuilt) picks[g] = m else if (g !in picks) picks[g] = ""
         return true
+    }
+
+    /// Конфиг с отпечатком [sha] собран после переименования.
+    private fun rebuilt(file: JSONObject, sha: String): Boolean =
+        file.optString(RENAMED_CONFIG_KEY) != sha
+
+    /// Ядро запустилось на конфиге, собранном под новые теги: перенос
+    /// закончен, прежние теги уже ничьи или чужие.
+    private fun finishRename(dir: File, text: String, p: Picks): Boolean {
+        val j = JSONObject(text)
+        if (!j.has(RENAMED_KEY) && !j.has(CARRIED_KEY)) return false
+        val cfg = File(dir, CONFIG_FILE)
+        if (!cfg.exists() || sha256Hex(cfg.readBytes()) != p.configSha || !rebuilt(j, p.configSha)) return false
+        for (key in listOf(RENAMED_KEY, CARRIED_KEY, RENAMED_CONFIG_KEY)) j.remove(key)
+        return write(dir, j.toString(), p)
     }
 
     /// Под блокировкой: снять из файла пары [done] (группа → значение на
@@ -239,10 +258,10 @@ internal object PendingGroupPicks {
         if (!f.exists()) return 0
         val read = locked<Picks?>(dir) {
             if (!f.exists()) return@locked null
-            parse(f.readText()) ?: run {
-                f.delete()
-                null
-            }
+            val text = f.readText()
+            val p = parse(text)
+            if (p == null) f.delete() else if (fresh) finishRename(dir, text, p)
+            p
         } ?: return 0
         if (read.picks.values.all { it.isEmpty() }) return 0
         val cfg = File(dir, CONFIG_FILE)
@@ -303,8 +322,9 @@ internal object PendingGroupPicks {
     }
 
     /// В группе [group] при запущенном ядре выбран [member] (ассистент, виджет):
-    /// пара группы снимается. [has] — группа есть у ядра ([carry]). Сбой молча: пара применится на следующем старте.
-    fun forget(dir: File, group: String, member: String, has: (String) -> Boolean = { false }) {
+    /// пара группы снимается, а у переименованной — переносится ([carry]).
+    /// Сбой молча: пара применится на следующем старте.
+    fun forget(dir: File, group: String, member: String) {
         val f = File(dir, FILE)
         if (!f.exists()) return
         runCatching {
@@ -312,9 +332,15 @@ internal object PendingGroupPicks {
                 if (!f.exists()) return@locked
                 val text = f.readText()
                 val p = parse(text) ?: return@locked
-                val left = LinkedHashMap(p.picks).apply { remove(group) }
                 val j = JSONObject(text)
-                if (!carry(j, left, group, member, has) && !p.picks.containsKey(group)) return@locked
+                val left = LinkedHashMap(p.picks)
+                val rebuilt = j.has(RENAMED_KEY) && rebuilt(j, p.configSha)
+                // Под прежними тегами пары — только у конфига прежней сборки.
+                if (!rebuilt) left.remove(group)
+                if (!carry(j, left, group, member, rebuilt)) {
+                    left.remove(group)
+                    if (!p.picks.containsKey(group)) return@locked
+                }
                 write(dir, j.toString(), Picks(p.configSha, left))
             }
         }
