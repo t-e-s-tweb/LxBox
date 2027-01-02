@@ -280,14 +280,29 @@ void main() {
     }
   });
 
-  test('§393 A3 — PATCH тега по-прежнему запрещён (immutable)', () async {
-    await expectLater(
-      directionsHandler(
-        req('PATCH', '/directions/vpn-1', body: {'tag': 'x'}),
-        ctx(),
-      ),
-      throwsA(isA<BadRequest>()),
-    );
+  test('PATCH тега переименовывает: ссылки следом, vpn-1 и занятый — 409',
+      () async {
+    await directionsHandler(req('POST', '/directions'), ctx()); // vpn-2
+    await SettingsStorage.saveRouteFinal('vpn-2');
+    final r = asMap(await directionsHandler(
+        req('PATCH', '/directions/vpn-2', body: {'tag': 'work', 'label': 'W'}),
+        ctx()));
+    expect((r['tag'], r['label']), ('work', 'W'));
+    expect(r['renamed'], {'from': 'vpn-2', 'json_mentions': 0});
+    expect(await SettingsStorage.getRouteFinal(), 'work');
+    await directionsHandler(req('GET', '/directions/work'), ctx());
+    for (final (from, to) in [
+      ('vpn-1', 'x'),
+      ('work', 'vpn-1'),
+      ('work', 'block'),
+      ('work', 'vpn-1-auto'),
+    ]) {
+      await expectLater(
+          directionsHandler(
+              req('PATCH', '/directions/$from', body: {'tag': to}), ctx()),
+          throwsA(isA<Conflict>()),
+          reason: '$from → $to');
+    }
   });
 
   test('§393 A3 — include принимается PATCH и POST', () async {
@@ -397,14 +412,7 @@ void main() {
       );
     });
 
-    test('tag immutable → 400; битый regex → 400', () async {
-      await expectLater(
-        directionsHandler(
-          req('PATCH', '/directions/vpn-1', body: {'tag': 'vpn-5'}),
-          ctx(),
-        ),
-        throwsA(isA<BadRequest>()),
-      );
+    test('битый regex → 400', () async {
       await expectLater(
         directionsHandler(
           req('PATCH', '/directions/vpn-1', body: {'node_filter': '('}),

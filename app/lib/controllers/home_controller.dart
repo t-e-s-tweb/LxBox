@@ -8,7 +8,7 @@ import '../config/route_config.dart';
 import '../vpn/box_vpn_client.dart';
 import '../vpn/cc_channel.dart';
 import '../config/config_parse.dart';
-import '../models/direction.dart' show UrltestMode;
+import '../models/direction.dart' show kDirectionAutoSuffix, UrltestMode;
 import '../models/home_state.dart';
 import '../services/app_log.dart';
 import '../services/automation/event_emitter.dart';
@@ -128,6 +128,25 @@ class HomeController extends ChangeNotifier
   Set<String> _directionAutoTags = const {};
 
   StreamSubscription<String>? _directionDeletedSub;
+  StreamSubscription<({String from, String to})>? _directionRenamedSub;
+
+  /// Прежний тег → новый: до перезапуска VPN ядро знает Направление под
+  /// прежним тегом, хранение — уже под новым.
+  final Map<String, String> _renamedDirections = {};
+
+  /// Тег, под которым Направление ядра [tag] записано в хранении.
+  @override
+  String? storedDirection(String? tag) => _renamedDirections[tag] ?? tag;
+
+  void _onDirectionRenamed(({String from, String to}) r) {
+    _renamedDirections
+      ..updateAll((_, now) => now == r.from ? r.to : now)
+      ..putIfAbsent(r.from, () => r.to)
+      ..remove(r.to);
+    final sort = _directionSorts.remove(r.from);
+    if (sort != null) _directionSorts[r.to] = sort;
+    if (_savedDirection == r.from) _savedDirection = r.to;
+  }
 
   @override
   HomeState _state = HomeState();
@@ -308,6 +327,8 @@ class HomeController extends ChangeNotifier
 
   Future<void> init() async {
     await _loadSavedConfig();
+    // Окно закрывали между переименованием и перезапуском VPN.
+    _renamedDirections.addAll(await PendingGroupPicks.renamedLive());
     await refreshDirectionLabels(); // §125 — labels для home-dropdown
     // Задача 724 — до подписки на статус: первый снимок групп уже видит тег.
     await loadSavedDirection();
@@ -315,6 +336,8 @@ class HomeController extends ChangeNotifier
     // Issue 277 — удалённое Направление забирает свою сортировку и из памяти.
     _directionDeletedSub ??=
         SettingsStorage.directionDeleted.listen(_directionSorts.remove);
+    _directionRenamedSub ??=
+        SettingsStorage.directionRenamed.listen(_onDirectionRenamed);
     _statusSub = _vpn.onStatusChanged.listen(_handleStatusEvent);
     // Native шлёт broadcast только на переходы. Если Flutter-процесс умер,
     // а foreground-service выжил (keep-on-exit), при reattach мы не узнаём
@@ -363,15 +386,35 @@ class HomeController extends ChangeNotifier
     if (_disposed) return;
     // §248/§274 — detour-Направление получает ⚙-префикс (display-only,
     // централизован в displayLabel): маркер «разрешён как detour-мишень».
+    // Прежний тег — под тем же названием и на том же месте, пока им живёт ядро.
+    final tags = {for (final c in directions) c.tag};
+    final former = <String, List<String>>{};
+    for (final MapEntry(key: from, value: to) in _renamedDirections.entries) {
+      if (!tags.contains(from)) (former[to] ??= []).add(from);
+    }
     _directionLabels = {
-      for (final c in directions) c.tag: c.displayLabel,
+      for (final c in directions) ...{
+        c.tag: c.displayLabel,
+        for (final t in former[c.tag] ?? const <String>[])
+          t: c.label == c.tag ? t : c.displayLabel,
+      },
     };
     // §322 — auto-теги всех Направлений (различитель «двойник Направления vs группа»).
-    _directionAutoTags = {for (final c in directions) c.autoTag};
+    _directionAutoTags = {
+      for (final c in directions) ...[
+        c.autoTag,
+        for (final t in former[c.tag] ?? const <String>[])
+          '$t$kDirectionAutoSuffix',
+      ],
+    };
     // §208 — auto-теги round_robin-Направлений (для гейта «View pool»).
     _roundRobinAutoTags = {
       for (final c in directions)
-        if (c.auto?.mode == UrltestMode.balancer) c.autoTag,
+        if (c.auto?.mode == UrltestMode.balancer) ...[
+          c.autoTag,
+          for (final t in former[c.tag] ?? const <String>[])
+            '$t$kDirectionAutoSuffix',
+        ],
     };
     // §251 — storage-fallback тегов селекторов: fold «селектор (выбор)» в
     // routing-строках работает и до первого подключения (двойники тоже —
@@ -459,6 +502,7 @@ class HomeController extends ChangeNotifier
     _tailnetSub?.cancel();
     _openConnectSub?.cancel(); // §654
     _directionDeletedSub?.cancel();
+    _directionRenamedSub?.cancel();
     if (_tailnetKey != null) unawaited(_cc.releaseTailscaleStatus());
     super.dispose();
   }
@@ -2401,6 +2445,10 @@ class HomeController extends ChangeNotifier
   @override
   void _applyGroups(List<CcGroup> ccGroups) {
     SnapshotService.I.noteGroups(ccGroups);
+    PendingGroupPicks.noteLive({
+      for (final g in ccGroups)
+        if (g.selectable && g.selected.isNotEmpty) g.tag: g.selected,
+    });
     _usageGroups(ccGroups);
     // §251 — снапшот «тег группы → её текущий выбор» для fold'а
     // «селектор (выбор)» в routing-строках и пикере detour. Все группы
@@ -2416,6 +2464,10 @@ class HomeController extends ChangeNotifier
     // Сначала фиксируем свежий снапшот в state, чтобы производные геттеры
     // (`selectorGroupTags`/`groupOf`) считали по новым данным.
     var next = _state.copyWith(ccGroups: ccGroups);
+    if (ccGroups.isNotEmpty) {
+      // Ядро перезапущено: прежних тегов в нём больше нет.
+      _renamedDirections.removeWhere((from, _) => next.groupOf(from) == null);
+    }
 
     final groups = directionsFirst(
       next.selectorGroupTags.where((name) => name != 'GLOBAL').toList(),
@@ -2495,10 +2547,11 @@ class HomeController extends ChangeNotifier
     // Задача 724 — явный выбор (список главного экрана, automation `set-group`)
     // запоминается на диск; подстановка из `_applyGroups` сюда не заходит,
     // поэтому запасное «первое в списке» само себя не запоминает.
-    if (group != null && group != _savedDirection) {
-      _savedDirection = group;
+    final stored = storedDirection(group);
+    if (stored != null && stored != _savedDirection) {
+      _savedDirection = stored;
       unawaited(_persistOwned(
-          'home direction', () => SettingsStorage.setHomeDirection(group)));
+          'home direction', () => SettingsStorage.setHomeDirection(stored)));
     }
   }
 
@@ -2538,10 +2591,20 @@ class HomeController extends ChangeNotifier
 
   /// [s] с сортировкой его Направления: своей, а пока там не выбирали — общей.
   HomeState _withSort(HomeState s) {
-    final own = _directionSorts[s.selectedGroup];
+    final own = _directionSorts[storedDirection(s.selectedGroup)];
+    final order = own?.order ?? _sharedSort.order;
     return s.copyWith(
       sortMode: own?.mode ?? _sharedSort.mode,
-      manualOrder: own?.order ?? _sharedSort.order,
+      // Порядок хранится под новыми тегами, строки ядра — ещё под прежними.
+      manualOrder: _renamedDirections.isEmpty
+          ? order
+          : [
+              for (final t in order) ...[
+                t,
+                for (final e in _renamedDirections.entries)
+                  if (e.value == t) e.key,
+              ],
+            ],
     );
   }
 
@@ -2563,7 +2626,7 @@ class HomeController extends ChangeNotifier
   /// сортировка остаётся прежней для тех, где ещё не выбирали. [order] —
   /// новый ручной порядок, `null` — прежний. Направления нет — пишется общая.
   void _chooseSort(NodeSortMode mode, {List<String>? order}) {
-    final tag = _state.selectedGroup;
+    final tag = storedDirection(_state.selectedGroup);
     if (tag == null) {
       final o = order ?? _sharedSort.order;
       _sharedSort = (mode: mode, order: o);
@@ -2602,7 +2665,8 @@ class HomeController extends ChangeNotifier
   /// Заодно переключает sortMode на `manual`.
   void commitManualReorder(List<String> newOrder) {
     _chooseSort(NodeSortMode.manual,
-        order: List<String>.unmodifiable(newOrder));
+        order: List<String>.unmodifiable(
+            {for (final t in newOrder) storedDirection(t)!}));
   }
 
   void clearError() {

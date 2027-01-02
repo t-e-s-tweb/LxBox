@@ -752,6 +752,25 @@ class SettingsStorage {
   static Future<DirectionHealResult> updateDirection(Direction direction) =>
       _updateDirection(direction);
 
+  /// Переименовать Направление со всеми ссылками, одной записью.
+  ///
+  /// Код приложения зовёт `DirectionMutations.save`: он же ведёт за новым
+  /// тегом контроллер и выбранный сервер.
+  @visibleForTesting
+  static Future<DirectionHealResult> renameDirection(
+          String oldTag, Direction next) =>
+      _renameDirection(oldTag, next);
+
+  /// Корневые имена, занятые для тега Направления [except]: другие
+  /// Направления, цепочки, группы из ссылок, группы источников.
+  static Future<Set<String>> tagsTakenForDirection(String except) =>
+      _tagsTakenForDirection(except);
+
+  /// Сколько JSON-правил и миксинов называют Направление [tag] (или его
+  /// `-auto`). Переименование их не переписывает.
+  static Future<int> directionTagJsonMentions(String tag) =>
+      _directionTagJsonMentions(tag);
+
   /// Удалить Направление. Throws для 'vpn-1'. Переводит правила, `route_final`
   /// и DNS-серверы на цель замены [to] (по умолчанию 'vpn-1', задача 783;
   /// недопустимая цель — [ArgumentError]), §248 detour-ссылки — на '' (None);
@@ -1120,6 +1139,15 @@ class SettingsStorage {
   /// Тег удалённого Направления — сразу после записи удаления. Главная
   /// забывает его набор фильтров, иначе следующая запись вернула бы его.
   static Stream<String> get directionDeleted => _directionDeleted.stream;
+
+  static final StreamController<({String from, String to})> _directionRenamed =
+      StreamController.broadcast(sync: true);
+
+  /// Направление переименовано, записи хранения уже под новым тегом. Держатели
+  /// состояния по тегу переносят его к себе. Синхронно: их следующая запись
+  /// не должна вернуть прежний тег.
+  static Stream<({String from, String to})> get directionRenamed =>
+      _directionRenamed.stream;
 
   /// §143 §9 — разовый перенос снятого тумблера «Interrupt connections on
   /// switch» (`interrupt_connections_on_switch`) в галки Направлений. При

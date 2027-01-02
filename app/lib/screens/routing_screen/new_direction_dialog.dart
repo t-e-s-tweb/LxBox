@@ -95,8 +95,6 @@ class _NewDirectionDialogState extends State<_NewDirectionDialog> {
             autofocus: true,
             decoration: InputDecoration(
               labelText: getLocalText.s("Tag"),
-              helperText: getLocalText.s("System id, cannot be changed later"),
-              helperMaxLines: 2,
               errorText: error,
               errorMaxLines: 2,
               border: const OutlineInputBorder(),

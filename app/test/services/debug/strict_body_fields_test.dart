@@ -509,8 +509,6 @@ void main() {
     await refused(subsHandler, 'PATCH', '/subs/$serverId', {'kind': 'FolderServers'}, 'kind');
     await refused(foldersHandler, 'PATCH', '/folders/$folderId/members/1',
         {'index': 0, 'enabled': false}, 'index');
-    await refused(directionsHandler, 'PATCH', '/directions/vpn-2',
-        {'tag': 'vpn-7', 'label': 'X'}, 'immutable');
     await refused(chainsHandler, 'PATCH', '/chains/chain-1',
         {'folder_id': 'zz'}, 'zz');
   });

@@ -711,7 +711,8 @@ class Direction {
   });
 
   /// Системный immutable id: автовыданный `vpn-N` либо произвольный тег,
-  /// заданный при СОЗДАНИИ (§393 A3). После создания не правится.
+  /// заданный при СОЗДАНИИ (§393 A3). Меняет его только переименование —
+  /// вместе со всеми ссылками; у vpn-1 не меняется.
   final String tag;
 
   /// Отображаемое имя ("Моя Германия") — единственное, что юзер вводит как «имя».
@@ -817,7 +818,7 @@ class Direction {
   /// (`'{parent_tag}-auto'`), эквивалентно `resolveTpl(tpl, tag)`. Значение
   /// здесь захардкожено (дефис!): менять нельзя — сломает матч auto-двойников
   /// (`vpn-1-auto`) в фильтрах/сортировке. Инвариант равенства покрыт тестом.
-  String get autoTag => '$tag-auto';
+  String get autoTag => '$tag$kDirectionAutoSuffix';
 
   /// vpn-1 — продуктово-привилегированный: всегда enabled, неудаляемый,
   /// дефолт route_final. Намеренный хардкод (продуктовое решение).
@@ -833,7 +834,10 @@ class Direction {
     return tags.where((t) => re.hasMatch(t) != nodeFilterInvert).toList();
   }
 
+  /// [tag] меняет только переименование (`SettingsStorage.renameDirection`):
+  /// вместе с ним переписываются ссылки.
   Direction copyWith({
+    String? tag,
     String? label,
     bool? enabled,
     bool? includeDirect,
@@ -849,7 +853,7 @@ class Direction {
     bool? isDetour,
   }) =>
       Direction(
-        tag: tag, // immutable — не параметр copyWith
+        tag: tag ?? this.tag,
         // §274 — смена detour-флага переименовывает Направление (⚙ в label).
         label: normalizeLabel(label ?? this.label, isDetour ?? this.isDetour),
         enabled: enabled ?? this.enabled,

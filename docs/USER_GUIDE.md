@@ -987,8 +987,13 @@ free tag `vpn-N`. The form refuses a tag that is empty, reserved (`direct`,
 `block`, `reject`), already taken or equal to someone's auto twin tag
 `<tag>-auto`, and names the reason.
 
-The tag is set once, when you create the direction, and does not change. The
-**Title** field in the editor changes the name the app shows: in the
+The **Tag** field in the editor changes the tag later, except for `vpn-1`.
+Rules, DNS, detours, chains and groups follow it, and the chosen server stays;
+restart the VPN to apply. The old tag stops working in Tasker and in JSON you
+wrote by hand: the line under the field tells how many JSON rules and mixins
+to change.
+
+The **Title** field in the editor changes the name the app shows: in the
 notification shade, in the node list, in Statistics. The tag stays next to
 the title in small print or in brackets, `Germany (vpn-1)`, so it can be
 matched against rules and the Debug API. Positions of a hop chain show tags.

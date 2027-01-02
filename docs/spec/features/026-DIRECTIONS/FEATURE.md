@@ -30,8 +30,8 @@ Principles the feature protects:
   confirmation (`vpn-1` unless changed) or resets them — in storage and in memory at once.
 - **`vpn-1` always exists and is on.** It is the primary Direction, the fallback of every heal
   and the default of Default traffic; a list without it is repaired on load.
-- **Identity is the tag, not the name.** The tag is immutable; the title is a client field and
-  may carry the `⚙` marker of a detour layer.
+- **Identity is the tag, not the name.** Changing the tag is a rename: every reference follows it
+  in one write; `vpn-1` keeps its tag. The title is a client field and may carry the `⚙` marker of a detour layer.
 - **A Direction without nodes blocks rather than leaks.** An empty membership becomes
   `[block, direct-out]` with `block` as default and a warning.
 
@@ -54,12 +54,14 @@ no detour layers, no auto twins.
   chosen target: rules, route_final and DNS onto it; the rest removed", "a target outside the
   rule picker — ArgumentError, nothing written"; widget "something to switch — a choice, vpn-1
   by default". **Mutation:** a dangling target — fatal at start; a target per reference.
-- **P2. A Direction tag is immutable and does not conflict:** the first free `vpn-N` without a
+- **P2. A Direction tag does not conflict, and a rename loses nothing:** references, per-Direction
+  settings and the chosen server move to the new tag, or nothing changes at all. The tag is the first free `vpn-N` without a
   ceiling, or a custom one; forbidden are empty, service tags, a duplicate, a collision with
   `<tag>-auto`. A tag stored twice (2.27.4 did it on creation) is healed on read and on import:
   the record a person has set up stays, the first of two equal ones; the config is rebuilt.
   **Witness:** units "the first free one, not max + 1", "config service tags and
-  rule pseudo-targets → reserved", "collision with an auto twin in both directions".
+  rule pseudo-targets → reserved", "collision with an auto twin in both directions"; rename —
+  `test/migration/direction_rename_test.dart`.
   **Mutation:** max + 1 — `vpn-2` vanishes forever after a deletion.
 - **P3. `vpn-1` exists and is enabled.** It cannot be disabled or deleted; a loaded list without
   it gets it inserted first. **Witness:** units "import of a list without vpn-1: vpn-1 inserted
@@ -179,7 +181,7 @@ no detour layers, no auto twins.
 
 | Setting | Values | Default | Core config key |
 |---|---|---|---|
-| Tag | `vpn-N` or custom, immutable | first free `vpn-N` | `selector.tag`; references |
+| Tag | `vpn-N` or custom; changed in the editor, except `vpn-1` | first free `vpn-N` | `selector.tag`; references |
 | Title | text; carries `⚙ ` for a detour layer | "VPN ⓝ" or the tag | — |
 | Enabled | on/off, `vpn-1` locked on | `vpn-1` on, `vpn-2` off | emitted or not |
 | Include direct-out / Include block / Other directions | options | off / off / none | head of `outbounds` |

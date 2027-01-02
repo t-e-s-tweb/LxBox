@@ -71,12 +71,45 @@ class DirectionMutations {
     return healed;
   }
 
+  /// Сохранить правку [next] Направления, открытого под тегом [oldTag]. Тег
+  /// сменился — ссылки переписываются одной записью, выбранный в Направлении
+  /// сервер переходит под новый тег.
+  ///
+  /// throws [StateError], если тег не подходит или Направления нет.
+  static Future<DirectionHealResult> save(
+    String oldTag,
+    Direction next,
+    SubscriptionController? sub,
+  ) async {
+    if (next.tag == oldTag) return update(next, sub);
+    final to = next.tag.trim();
+    final moves = {oldTag: to, '$oldTag-auto': '$to-auto'};
+    // Контроллер переходит на новый тег в миг, когда им живёт хранение:
+    // запись источников между ними вернула бы прежний detour. Копия
+    // контроллера (проба правки) — сразу, её никто не видит.
+    final onCommit = SettingsStorage.inDraft
+        ? null
+        : SettingsStorage.directionRenamed
+            .listen((_) => sub?.followDirectionRename(moves));
+    final DirectionHealResult healed;
+    try {
+      // ignore: invalid_use_of_visible_for_testing_member
+      healed = await SettingsStorage.renameDirection(oldTag, next);
+    } finally {
+      unawaited(onCommit?.cancel());
+    }
+    if (SettingsStorage.inDraft) sub?.followDirectionRename(moves);
+    _resync(healed, oldTag, sub);
+    await PendingGroupPicks.renamed(moves);
+    return healed;
+  }
+
   /// Правка [edited], начатая с [opened], поверх записанного сейчас: чего
   /// человек не трогал, остаётся как есть. `null` — Направления больше нет.
   static Future<Direction?> overCurrent(
       Direction opened, Direction edited) async {
     final now = (await SettingsStorage.getDirections())
-        .where((d) => d.tag == edited.tag)
+        .where((d) => d.tag == opened.tag)
         .firstOrNull;
     if (now == null) return null;
     final base = opened.toJson(), theirs = now.toJson();

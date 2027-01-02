@@ -10,6 +10,12 @@
 
 ### Added
 
+- **The tag of a Direction can be changed** in its settings, except `vpn-1`. Rules, DNS, detours, chains, groups and
+  the chosen server follow the new tag. The old one stops working in Tasker and in JSON you wrote by hand; the field
+  says how many JSON rules and mixins name it. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`. (RU: тег
+  Направления можно сменить в его настройках, кроме `vpn-1`. Правила, DNS, detour, цепочки, группы и выбранный сервер
+  идут за новым тегом. Прежний перестаёт работать в Tasker и в JSON, написанном вручную; под полем видно, сколько
+  JSON-правил и миксинов его называют. Debug API: `PATCH /directions/{tag}` `{"tag": "new"}`.)
 - **Each Direction remembers its own server sort.** The sort chosen on one Direction, with the manual order, no longer
   changes the others. A Direction where nothing has been chosen yet keeps the sort you had before the update. Debug
   API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`. (RU: у каждого Направления своя сортировка серверов.

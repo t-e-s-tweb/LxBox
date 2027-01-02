@@ -6370,8 +6370,17 @@
   "System default": {
     "value": "Как в системе"
   },
-  "System id, cannot be changed later": {
-    "value": "Системный id, потом не изменить"
+  "If you change the tag, the old one stops working in automation and in JSON you wrote by hand.": {
+    "value": "Если сменить тег, прежний перестанет работать в автоматизации и в JSON, написанном вручную."
+  },
+  "JSON rules and mixins with this tag: %s. Change them too, or the VPN may not start.": {
+    "value": "JSON-правил и миксинов с этим тегом: %s. Исправьте и их, иначе VPN может не запуститься."
+  },
+  "This tag is already in use": {
+    "value": "Этот тег уже занят"
+  },
+  "Not saved: the tag \"%s\" is already in use": {
+    "value": "Не сохранено: тег «%s» уже занят"
   },
   "System setup": {
     "value": "Настройка системы"
