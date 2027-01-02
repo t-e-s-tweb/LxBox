@@ -81,6 +81,9 @@
   Пресет для России называется в двух приложениях по-разному, и внутри цели миксина имя его сервера оставалось
   лаунчерским, например `dns.rules[server=russian:yandex_doh]`, поэтому миксин ничего не менял. Теперь оно читается
   как `dns.rules[server=ru-direct:yandex_doh]`. Контракт 1.1.310.)
+- **VPN settings: the heading of the Optimization block is translated, a long local proxy protocol is shown in full.**
+  (RU: Настройки VPN: заголовок блока «Оптимизация» переведён, длинное название протокола локального прокси видно
+  целиком.)
 
 ## [2.27.7] — 2027-01-02
 

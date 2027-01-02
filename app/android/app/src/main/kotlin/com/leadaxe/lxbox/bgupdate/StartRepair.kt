@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.leadaxe.lxbox.MainActivity
+import com.leadaxe.lxbox.vpn.ConfigFile
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -52,7 +53,15 @@ object StartRepair {
         cancel()
         val r = Run(ctx.applicationContext, error, done)
         run = r
-        Log.i(TAG, "the core refused the start — repairing the config: $error")
+        Log.i(
+            TAG,
+            when {
+                error.isNotBlank() -> "the core refused the start — repairing the config: $error"
+                ConfigFile.isFromOtherVersion(ctx) ->
+                    "the config was built by another version of the app — rebuilding it"
+                else -> "the config was built from the settings before they were replaced — rebuilding it"
+            },
+        )
         proceed(r)
     }
 

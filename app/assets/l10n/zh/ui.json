@@ -6088,6 +6088,12 @@
   "Switchable detour direction": {
     "value": "可切换的 detour 方向"
   },
+  "Memory and sleep mode of the VPN": {
+    "value": "VPN 的内存与休眠模式"
+  },
+  "Optimization": {
+    "value": "优化"
+  },
   "System": {
     "value": "系统"
   },
