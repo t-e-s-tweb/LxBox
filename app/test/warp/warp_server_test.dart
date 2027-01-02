@@ -208,7 +208,7 @@ void main() {
       for (var i = 0; i < 2000; i++) {
         final ip = l.randomIn(ztNet, Random(i))!;
         expect(ip, startsWith('162.159.197.'));
-        expect(int.parse(ip.split('.').last), anyOf(0, greaterThan(4)));
+        expect(int.parse(ip.split('.').last), inInclusiveRange(5, 254));
         expect(l.blockOf(ip), ztNet);
       }
       for (final o in [...l.direct, ...l.blocks]) {

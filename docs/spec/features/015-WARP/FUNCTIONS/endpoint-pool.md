@@ -85,7 +85,7 @@ the experiment's JSON window (same format).
   both — 443/8443/500/1701/4500/4443/8095, 443 is the most reliable, 8443 is reliable, the other five do not open over h3 on every network;
   IPv6 `2606:4700:103::2` — both transports, `::1` — h3 only.
   `162.159.197.0/24` is the network of the Zero Trust client, a usual registration does not open there:
-  `.2` — both transports, `.1` — h3 only, `.5` and above — h2 only, `.3` and `.4` do not work.
+  `.2` — both transports, `.1` — h3 only, `.5`–`.254` — h2 only, `.3` and `.4` do not work.
   IPv6 of that client: `2606:4700:102::2` — both, `::1` — h3 only. All seven ports open on `.1` and `.2`.
   These rows are the last in the list. A handshake detour is not checked with them, and the list says nothing about it. The `ru` region adds Russian
   domains to both SNI pools and puts `engage.cloudflareclient.com` last in the
