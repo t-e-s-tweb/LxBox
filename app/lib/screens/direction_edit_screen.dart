@@ -628,7 +628,7 @@ class _DirectionEditScreenState extends State<DirectionEditScreen> {
                   helperMaxLines: 5,
                 ),
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
             TextField(
               controller: _labelCtrl,
               decoration: InputDecoration(
