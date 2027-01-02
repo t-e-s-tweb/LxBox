@@ -127,6 +127,8 @@ class HomeController extends ChangeNotifier
   /// со сгенерированным из имени тегом группы §322.
   Set<String> _directionAutoTags = const {};
 
+  StreamSubscription<String>? _directionDeletedSub;
+
   @override
   HomeState _state = HomeState();
   HomeState get state => _state;
@@ -310,6 +312,9 @@ class HomeController extends ChangeNotifier
     // Задача 724 — до подписки на статус: первый снимок групп уже видит тег.
     await loadSavedDirection();
     await reloadPingOptions();
+    // Issue 277 — удалённое Направление забирает свою сортировку и из памяти.
+    _directionDeletedSub ??=
+        SettingsStorage.directionDeleted.listen(_directionSorts.remove);
     _statusSub = _vpn.onStatusChanged.listen(_handleStatusEvent);
     // Native шлёт broadcast только на переходы. Если Flutter-процесс умер,
     // а foreground-service выжил (keep-on-exit), при reattach мы не узнаём
@@ -453,6 +458,7 @@ class HomeController extends ChangeNotifier
     _groupsPullTimer?.cancel();
     _tailnetSub?.cancel();
     _openConnectSub?.cancel(); // §654
+    _directionDeletedSub?.cancel();
     if (_tailnetKey != null) unawaited(_cc.releaseTailscaleStatus());
     super.dispose();
   }
@@ -469,6 +475,9 @@ class HomeController extends ChangeNotifier
     // закрывает весь класс разом; точечные `if (_disposed) return` после await
     // (§219) остаются как ранний выход, но больше не единственная защита.
     if (_disposed) return;
+    // Issue 277 — у каждого Направления своя сортировка; Направление меняют
+    // несколько путей (выбор, кадр групп, старт), подстановка одна.
+    if (next.selectedGroup != _state.selectedGroup) next = _withSort(next);
     if (next.lastError case final e? when !identical(e, _state.lastError)) {
       _lastProblem = e;
     }
@@ -2497,11 +2506,49 @@ class HomeController extends ChangeNotifier
     _emit(_state.copyWith(highlightedNode: nodeTag));
   }
 
+  /// §100 — общая сортировка и issue 277 — свои сортировки Направлений, как
+  /// на диске. В [state] лежит действующая для показанного Направления.
+  ({NodeSortMode mode, List<String> order}) _sharedSort =
+      (mode: NodeSortMode.latencyAsc, order: const []);
+  final Map<String, ({NodeSortMode mode, List<String>? order})>
+      _directionSorts = {};
+
+  static NodeSortMode? _sortModeOf(String name) =>
+      NodeSortMode.values.where((m) => m.name == name).firstOrNull;
+
+  /// Перечитать сортировку из storage: старт и запись через Debug API.
+  @override
+  Future<void> reloadNodeSort() async {
+    final shared = await SettingsStorage.getNodeSort();
+    final own = await SettingsStorage.getDirectionNodeSorts();
+    if (_disposed) return;
+    _sharedSort = (
+      mode: _sortModeOf(shared.mode) ?? NodeSortMode.latencyAsc,
+      order: shared.order,
+    );
+    _directionSorts
+      ..clear()
+      ..addAll({
+        for (final e in own.entries)
+          if (_sortModeOf(e.value.mode) case final mode?)
+            e.key: (mode: mode, order: e.value.order),
+      });
+    _emit(_withSort(_state));
+  }
+
+  /// [s] с сортировкой его Направления: своей, а пока там не выбирали — общей.
+  HomeState _withSort(HomeState s) {
+    final own = _directionSorts[s.selectedGroup];
+    return s.copyWith(
+      sortMode: own?.mode ?? _sharedSort.mode,
+      manualOrder: own?.order ?? _sharedSort.order,
+    );
+  }
+
   void cycleSortMode() {
-    // §100 — manualOrder больше НЕ сбрасывается при уходе из manual: порядок
+    // §100 — ручной порядок НЕ сбрасывается при уходе из manual: порядок
     // персистится, повторный выбор «Custom» восстанавливает его.
-    _emit(_state.copyWith(sortMode: _state.sortMode.next));
-    _persistSort();
+    _chooseSort(_state.sortMode.next);
   }
 
   /// §100 — выбрать режим сортировки напрямую (из sort-меню), включая `manual`
@@ -2509,16 +2556,26 @@ class HomeController extends ChangeNotifier
   /// grab-strip'ы (§098). Порядок ручной сортировки сохраняется.
   void setSortMode(NodeSortMode mode) {
     if (mode == _state.sortMode) return;
-    _emit(_state.copyWith(sortMode: mode));
-    _persistSort();
+    _chooseSort(mode);
   }
 
-  /// §100 — персист текущего режима + manual-порядка в `lxbox_settings.json`.
-  void _persistSort() {
-    final mode = _state.sortMode.name;
-    final order = _state.manualOrder;
-    unawaited(_persistOwned(
-        'node sort', () => SettingsStorage.setNodeSort(mode, order)));
+  /// Issue 277 — выбор человека принадлежит показанному Направлению; общая
+  /// сортировка остаётся прежней для тех, где ещё не выбирали. [order] —
+  /// новый ручной порядок, `null` — прежний. Направления нет — пишется общая.
+  void _chooseSort(NodeSortMode mode, {List<String>? order}) {
+    final tag = _state.selectedGroup;
+    if (tag == null) {
+      final o = order ?? _sharedSort.order;
+      _sharedSort = (mode: mode, order: o);
+      unawaited(_persistOwned(
+          'node sort', () => SettingsStorage.setNodeSort(mode.name, o)));
+    } else {
+      final o = order ?? _directionSorts[tag]?.order;
+      _directionSorts[tag] = (mode: mode, order: o);
+      unawaited(_persistOwned('node sort',
+          () => SettingsStorage.setDirectionNodeSort(tag, mode.name, o)));
+    }
+    _emit(_withSort(_state));
   }
 
   // §070 — sort options setters (per-session toggle'ы).
@@ -2544,11 +2601,8 @@ class HomeController extends ChangeNotifier
   /// [newOrder] — полный non-pinned порядок (без direct/auto если они pinned).
   /// Заодно переключает sortMode на `manual`.
   void commitManualReorder(List<String> newOrder) {
-    _emit(_state.copyWith(
-      sortMode: NodeSortMode.manual,
-      manualOrder: List<String>.unmodifiable(newOrder),
-    ));
-    _persistSort(); // §100 — сохранить порядок ручной сортировки
+    _chooseSort(NodeSortMode.manual,
+        order: List<String>.unmodifiable(newOrder));
   }
 
   void clearError() {

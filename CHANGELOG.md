@@ -8,6 +8,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Each Direction remembers its own server sort.** The sort chosen on one Direction, with the manual order, no longer
+  changes the others. A Direction where nothing has been chosen yet keeps the sort you had before the update. Debug
+  API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`. (RU: у каждого Направления своя сортировка серверов.
+  Сортировка и ручной порядок, выбранные в одном Направлении, больше не меняют остальные. Где ещё не выбирали,
+  остаётся прежняя сортировка. Debug API: `GET|PUT|DELETE /settings/node_sort/directions/{tag}`.)
+
+### Changed
+
+- **Directions inside a Direction stand in your order.** With the Default sort they follow the Directions tab, with A–Z
+  they are sorted by title. Before, both went by the order of ticking and by the tag. (RU: Направления внутри
+  Направления стоят в вашем порядке. При сортировке Default — как на вкладке Directions, при A–Z — по названию. Раньше
+  шли в порядке, в котором их отметили, и по тегу.)
+
 ## [2.27.7] — 2027-01-02
 
 ### Added

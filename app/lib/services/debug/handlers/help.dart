@@ -1189,7 +1189,10 @@ GET /diag/pprof?profile=P&query=Q            pprof snapshot via libbox PProfServ
 
 PUT    /settings/route_final                   body {"outbound":"..."}
 GET|PUT /settings/node_sort                    body {"mode":"defaultOrder|latencyAsc|nameAsc|manual|", "order"?:["tag",...]};
-                                                 another mode → 400
+                                                 another mode → 400. Used by the directions without a sort of their own
+GET /settings/node_sort/directions             Directions with their own sort: {directions:{tag:{mode,order?}}}
+GET|PUT|DELETE /settings/node_sort/directions/{tag}  Sort of one direction. PUT body {"mode":"defaultOrder|latencyAsc|nameAsc|manual",
+                                                 "order"?:["tag",...]}; no order → the order stays; DELETE → back to the common sort
 GET /settings/enabled_groups                   Old list, not used by the build. PUT → 409: use PATCH /directions/{tag}
                                                  {"enabled": true|false}
 GET|PUT /settings/vpn_mode                     body partial {mode,proxy_protocol,proxy_port,proxy_listen,proxy_auth,proxy_user,proxy_pass,
@@ -1624,6 +1627,8 @@ const Map<String, dynamic> _capabilityJson = {
     // Settings (scoped writes)
     {'method': 'PUT', 'path': '/settings/route_final', 'body': '{"outbound":"..."}', 'description': 'Set route.final outbound'},
     {'method': 'GET|PUT', 'path': '/settings/node_sort', 'body': '{"mode":"defaultOrder|latencyAsc|nameAsc|manual|","order"?:[...]}', 'description': 'Node-list sort mode + manual order; another mode → 400'},
+    {'method': 'GET', 'path': '/settings/node_sort/directions', 'description': 'Directions with their own node-list sort: {directions:{tag:{mode,order?}}}; the others use /settings/node_sort'},
+    {'method': 'GET|PUT|DELETE', 'path': '/settings/node_sort/directions/{tag}', 'body': '{"mode":"defaultOrder|latencyAsc|nameAsc|manual","order"?:[...]} (PUT)', 'description': 'Node-list sort of one direction; PUT without order keeps the order; DELETE returns it to the common sort'},
     {'method': 'GET', 'path': '/settings/enabled_groups', 'description': 'Old list, not used by the build; a Direction is turned on and off with PATCH /directions/{tag}'},
     {'method': 'GET|PUT', 'path': '/settings/vpn_mode', 'body': 'partial {mode,proxy_protocol,proxy_port,proxy_listen,proxy_auth,proxy_user,proxy_pass,system_proxy_enabled}', 'description': 'VPN/proxy mode vpn|proxy|vpn_proxy, else 400 (config-significant, ?rebuild)'},
     {'method': 'GET|PUT', 'path': '/settings/ping_options', 'body': '{url?,timeout_ms?,concurrency?,presets?,groups?}', 'description': 'URLTest defaults; PUT replaces the whole object (groups = per-group overrides map)'},

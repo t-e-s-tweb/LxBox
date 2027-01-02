@@ -57,7 +57,11 @@ Future<DebugResponse> settingsHandler(DebugRequest req, DebugContext ctx) async 
 
     case '/settings/node_sort':
       if (req.method == 'GET') return _getNodeSort();
-      if (req.method == 'PUT') return _putNodeSort(req);
+      if (req.method == 'PUT') return _putNodeSort(req, ctx);
+      throw _methodNotAllowed(req.method, path);
+
+    case '/settings/node_sort/directions':
+      if (req.method == 'GET') return _getDirectionNodeSorts();
       throw _methodNotAllowed(req.method, path);
 
     case '/settings/enabled_groups':
@@ -134,6 +138,21 @@ Future<DebugResponse> settingsHandler(DebugRequest req, DebugContext ctx) async 
       throw _methodNotAllowed(req.method, path);
   }
 
+  // /settings/node_sort/directions/{tag}
+  if (path.startsWith('/settings/node_sort/directions/')) {
+    final item = path.substring('/settings/node_sort/directions/'.length);
+    if (item.isEmpty || item.contains('/')) {
+      throw NotFound('settings path: $path');
+    }
+    final tag = pathItem(item);
+    return switch (req.method) {
+      'GET' => _getDirectionNodeSort(tag),
+      'PUT' => _putDirectionNodeSort(tag, req, ctx),
+      'DELETE' => _deleteDirectionNodeSort(tag, ctx),
+      _ => throw _methodNotAllowed(req.method, path),
+    };
+  }
+
   // /settings/ping_options/groups/{tag}
   if (path.startsWith('/settings/ping_options/groups/')) {
     final item = path.substring('/settings/ping_options/groups/'.length);
@@ -202,7 +221,7 @@ Future<DebugResponse> _getNodeSort() async {
 /// сортировки нод ([nodeSortModes]) + ручной порядок (для manual). Чужой режим
 /// — 400; уже сохранённый принимается: ответ `GET` можно отправить обратно.
 /// UI-only (не config-significant).
-Future<DebugResponse> _putNodeSort(DebugRequest req) async {
+Future<DebugResponse> _putNodeSort(DebugRequest req, DebugContext ctx) async {
   final body = strictBody(req, const {'mode', 'order'}, ignored: const {'ok'});
   final mode = fieldString(body, 'mode');
   if (mode == null) throw const BadRequest('field "mode" (string) required');
@@ -212,7 +231,66 @@ Future<DebugResponse> _putNodeSort(DebugRequest req) async {
   }
   final order = fieldStringList(body, 'order') ?? const <String>[];
   await SettingsStorage.setNodeSort(mode, order);
+  await ctx.home?.reloadNodeSort();
   return JsonResponse({'ok': true, 'action': 'settings-node-sort', 'mode': mode, 'order_count': order.length});
+}
+
+Map<String, dynamic> _directionSortJson(DirectionNodeSort s) =>
+    {'mode': s.mode, 'order': ?s.order};
+
+/// `GET /settings/node_sort/directions` — Направления со своей сортировкой
+/// (issue 277); остальные берут общую, `GET /settings/node_sort`.
+Future<DebugResponse> _getDirectionNodeSorts() async {
+  final all = await SettingsStorage.getDirectionNodeSorts();
+  return JsonResponse({
+    'ok': true,
+    'directions': {
+      for (final e in all.entries) e.key: _directionSortJson(e.value),
+    },
+  });
+}
+
+/// `GET /settings/node_sort/directions/{tag}` — своя сортировка или 404.
+Future<DebugResponse> _getDirectionNodeSort(String tag) async {
+  final own = (await SettingsStorage.getDirectionNodeSorts())[tag];
+  if (own == null) throw NotFound('direction_node_sort: $tag');
+  return JsonResponse(_directionSortJson(own));
+}
+
+/// `PUT /settings/node_sort/directions/{tag}` body `{"mode", "order"?}`. Без
+/// `order` ручной порядок прежний; пустой `order` снимает свой порядок.
+Future<DebugResponse> _putDirectionNodeSort(
+    String tag, DebugRequest req, DebugContext ctx) async {
+  final body = strictBody(req, const {'mode', 'order'});
+  final mode = fieldString(body, 'mode');
+  if (mode == null) throw const BadRequest('field "mode" (string) required');
+  if (!nodeSortModeNames.contains(mode)) {
+    throw BadRequest(
+        'mode must be one of: ${listedValuesText(nodeSortModeNames)}');
+  }
+  final order = fieldStringList(body, 'order') ??
+      (await SettingsStorage.getDirectionNodeSorts())[tag]?.order;
+  await SettingsStorage.setDirectionNodeSort(tag, mode, order);
+  await ctx.home?.reloadNodeSort();
+  return JsonResponse({
+    'ok': true,
+    'action': 'settings-node-sort-direction-put',
+    'direction': tag,
+    'mode': mode,
+    'order_count': order?.length ?? 0,
+  });
+}
+
+/// `DELETE /settings/node_sort/directions/{tag}` — вернуть к общей.
+Future<DebugResponse> _deleteDirectionNodeSort(
+    String tag, DebugContext ctx) async {
+  await SettingsStorage.clearDirectionNodeSort(tag);
+  await ctx.home?.reloadNodeSort();
+  return JsonResponse({
+    'ok': true,
+    'action': 'settings-node-sort-direction-delete',
+    'direction': tag,
+  });
 }
 
 /// `GET /settings/enabled_groups` → `{"groups": [str]}`.

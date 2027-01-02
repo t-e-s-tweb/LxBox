@@ -10,6 +10,7 @@ import 'tunnel_status.dart';
 import 'ui_msg.dart';
 import '../services/l10n/locale_controller.dart';
 import '../services/networks_direction.dart';
+import '../services/special_node_title.dart';
 
 export 'config_node.dart';
 export 'dependency_graph.dart';
@@ -254,6 +255,8 @@ class HomeState {
   bool delayIsForeign(String tag) =>
       !_ownDelays.containsKey(tag) && delayOf(tag) != null;
   final List<DebugEntry> debugEvents;
+  /// Сортировка показанного Направления: своя или, пока её там не выбирали,
+  /// общая (issue 277). Подставляет `HomeController` при смене Направления.
   final NodeSortMode sortMode;
   /// §070 — pin direct/auto в pinned section. Действует при ЛЮБОМ sortMode,
   /// включая `defaultOrder`: режим сортировки решает только порядок `rest`
@@ -497,19 +500,52 @@ class HomeState {
     return pinned;
   }
 
+  /// Порядок «по умолчанию»: порядок конфига, но вложенные Направления стоят
+  /// между собой как на вкладке Directions (ключи [groupLabels]), а не в том
+  /// порядке, в котором их отметили (issue 276). Места, занятые Направлениями,
+  /// прежние: остальные строки не двигаются. Порядок в конфиге не меняется.
+  List<String> _baseOrder() {
+    final inside = {
+      for (final n in nodes)
+        if (groupLabels.containsKey(n)) n,
+    };
+    if (inside.length < 2) return nodes;
+    final ordered = groupLabels.keys.where(inside.contains).iterator;
+    final placed = <String>{};
+    return [
+      for (final n in nodes)
+        if (!inside.contains(n))
+          n
+        else if (placed.add(n) && ordered.moveNext())
+          ordered.current,
+    ];
+  }
+
+  /// Имя, которым строка подписана в списке: Направление — названием,
+  /// служебный узел — своим именем, остальное — тегом.
+  String _shownNameOf(String tag) {
+    final label = groupLabels[tag];
+    if (label != null) return label;
+    final type = activeModel[tag]?.type;
+    if (type == 'urltest' && !directionAutoTags.contains(tag)) return tag;
+    return specialNodeTitle(type) ?? tag;
+  }
+
   List<String> _computeSortedNodes() {
     final pinned = _pinnedTags;
     final pinnedSet = pinned.toSet();
-    final rest = nodes.where((n) => !pinnedSet.contains(n)).toList();
+    final rest = _baseOrder().where((n) => !pinnedSet.contains(n)).toList();
     switch (sortMode) {
       case NodeSortMode.defaultOrder:
-        // rest в pristine config order (без сортировки).
+        // rest в базовом порядке ([_baseOrder]), без сортировки.
         break;
       case NodeSortMode.latencyAsc:
         // Узлы без замера и с равным — в порядке конфига.
         mergeSort(rest, compare: _compareLatency);
       case NodeSortMode.nameAsc:
-        rest.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        final names = {for (final n in rest) n: _shownNameOf(n).toLowerCase()};
+        // Одинаковые названия — в базовом порядке.
+        mergeSort(rest, compare: (a, b) => names[a]!.compareTo(names[b]!));
       case NodeSortMode.manual:
         // §071: manualOrder filtered к present nodes + новые ноды
         // (subscription update / add server) в конец.

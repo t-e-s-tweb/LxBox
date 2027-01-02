@@ -31,6 +31,7 @@ code — about the logic and the order in which to set things up.
   - [The subscription screen has four tabs: Nodes, Settings, Source, Filters](#the-subscription-screen-has-four-tabs-nodes-settings-source-filters)
   - [Replace with a group folds a subscription or folder into one group](#replace-with-a-group-folds-a-subscription-or-folder-into-one-group)
 - [2. Directions sets the exits](#2-directions-sets-the-exits)
+  - [Each direction keeps its own server sort](#each-direction-keeps-its-own-server-sort)
   - [Interrupt connections on switch — two checkboxes for two events](#interrupt-connections-on-switch--two-checkboxes-for-two-events)
 - [3. Rules sets exceptions and the default exit](#3-rules-sets-exceptions-and-the-default-exit)
   - [A rule fires when all its conditions match](#a-rule-fires-when-all-its-conditions-match)
@@ -1009,6 +1010,14 @@ dragged one, and everything under it; above — the last direction the dragged
 one includes, and everything over it. A drop there changes nothing and shows
 a hint such as `Cannot move: "Streaming" includes "Germany"`. The Debug API
 refuses such an order the same way, with code 409.
+
+### Each direction keeps its own server sort
+
+The server list on the main screen has a sort button: Default, Ping, A–Z or
+Custom, your own order set by dragging. Each direction remembers its own
+choice, so a large server list can go by ping while a direction made of other
+directions stays in a fixed order. With Default, directions inside a direction
+follow the Directions tab; with A–Z they go by title.
 
 ### Interrupt connections on switch — two checkboxes for two events
 

@@ -61,6 +61,7 @@ const _topLevelAppKeys = {
   'interrupt_connections_on_switch', // §143 §9 — LEGACY: не пишется; едет в старых бэкапах
   'node_sort_mode',
   'node_manual_order',
+  SettingsStorage.nodeSortDirectionsKey, // issue 277
   'profiler_retention_sec', // §219/§221 — окно Live-журнала (был в allowlist, не в export)
   'editor_magnifier', // §660 — лупа выделения редактора кода
   'editor_text_size', // §767 — поправка размера текста редактора кода

@@ -159,7 +159,16 @@ class NodeListPresenter {
   // См. spec'у — manual single ping не двигает порядок, batch / group switch /
   // config rebuild сбрасывает через `state.pingBatchGen` bump.
   List<String>? _cachedSorted;
-  ({NodeSortMode mode, int gen, int nodesLen, bool pinD, bool pinA})?
+  ({
+    NodeSortMode mode,
+    String? group,
+    List<String> order,
+    Map<String, String> labels,
+    int gen,
+    int nodesLen,
+    bool pinD,
+    bool pinA,
+  })?
       _cachedSortKey;
 
   /// §359 — узел автовыбора подписки/папки (§322): тип `urltest`, но НЕ шасси
@@ -320,7 +329,8 @@ class NodeListPresenter {
   }
 
   /// §070 — frozen sort при `resortOnManualPing == false`. Cache hit ↔
-  /// (sortMode, pingBatchGen, nodes.length, pinDirect, pinAuto) совпадают
+  /// (sortMode, Направление, ручной порядок, названия Направлений,
+  /// pingBatchGen, nodes.length, pinDirect, pinAuto) совпадают
   /// с предыдущим вызовом + все cached tags ещё в pool. Manual single ping
   /// → новый state, та же key → cache hit → строка не прыгает.
   List<String> viewSortedNodes(HomeState s) {
@@ -331,6 +341,9 @@ class NodeListPresenter {
     }
     final key = (
       mode: s.sortMode,
+      group: s.selectedGroup,
+      order: s.manualOrder,
+      labels: s.groupLabels,
       gen: s.pingBatchGen,
       nodesLen: s.nodes.length,
       pinD: s.pinDirect,

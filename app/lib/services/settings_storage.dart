@@ -66,6 +66,9 @@ part 'settings_storage/warp.dart';
 part 'settings_storage/native_prefs.dart';
 part 'settings_storage/home_filters.dart';
 
+/// Своя сортировка Направления: режим и ручной порядок (`null` — общий).
+typedef DirectionNodeSort = ({String mode, List<String>? order});
+
 /// Persistent storage for user settings: vars, proxy sources, enabled rules.
 ///
 /// **Convention для list getters**: возвращаем **growable** list (`toList()`)
@@ -403,6 +406,7 @@ class SettingsStorage {
     'interrupt_connections_on_switch', // §143 §9 — LEGACY: не пишется; старые архивы, переносится в Направления
     'node_sort_mode',
     'node_manual_order',
+    nodeSortDirectionsKey, // issue 277 — своя сортировка Направления
     'profiler_retention_sec', // §044/new-profiler — окно хранения Live-журнала
     'editor_magnifier', // §660 — лупа выделения редактора кода
     'editor_text_size', // §767 — поправка размера текста редактора кода
@@ -1045,6 +1049,57 @@ class SettingsStorage {
     c['node_sort_mode'] = mode;
     c['node_manual_order'] = List<String>.from(order);
     await _save();
+  }
+
+  /// Issue 277 — своя сортировка Направления: `{тег: {mode, order?}}`. Записи
+  /// нет — действует общая ([getNodeSort]); записи без `order` — режим свой,
+  /// ручной порядок общий. Едет в бэкап вместе с общей.
+  static const String nodeSortDirectionsKey = 'node_sort_directions';
+
+  static Future<Map<String, DirectionNodeSort>> getDirectionNodeSorts() async {
+    final raw = (await _load())[nodeSortDirectionsKey];
+    return {
+      if (raw is Map)
+        for (final e in raw.entries)
+          if (e.value case {'mode': final String mode})
+            '${e.key}': (
+              mode: mode,
+              order: switch ((e.value as Map)['order']) {
+                final List l when l.isNotEmpty => l.whereType<String>().toList(),
+                _ => null,
+              },
+            ),
+    };
+  }
+
+  /// [order] `null` или пустой — своего ручного порядка нет.
+  static Future<void> setDirectionNodeSort(
+      String tag, String mode, List<String>? order) async {
+    final c = await _load();
+    final raw = c[nodeSortDirectionsKey];
+    c[nodeSortDirectionsKey] = <String, dynamic>{
+      if (raw is Map<String, dynamic>) ...raw,
+      tag: <String, dynamic>{
+        'mode': mode,
+        if (order != null && order.isNotEmpty) 'order': List<String>.from(order),
+      },
+    };
+    await _save();
+  }
+
+  /// Вернуть Направление [tag] к общей сортировке.
+  static Future<void> clearDirectionNodeSort(String tag) async {
+    final c = await _load();
+    if (_dropDirectionNodeSort(c, tag)) await _save();
+  }
+
+  /// Снять запись [tag] в документе [c] (без записи на диск).
+  static bool _dropDirectionNodeSort(Map<String, dynamic> c, String tag) {
+    final raw = c[nodeSortDirectionsKey];
+    if (raw is! Map || !raw.containsKey(tag)) return false;
+    raw.remove(tag);
+    if (raw.isEmpty) c.remove(nodeSortDirectionsKey);
+    return true;
   }
 
   /// Задача 083 (03.12.2026) — фильтры списка узлов главной: набор на
