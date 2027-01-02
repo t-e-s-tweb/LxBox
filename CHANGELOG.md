@@ -25,6 +25,9 @@
 - **The cursor in the text of a server no longer jumps to the start** when the server list is updated in the
   background while you edit. (RU: Курсор в тексте сервера больше не прыгает в начало, когда во время правки список
   серверов обновляется в фоне.)
+- **A subscription larger than 10 MB says so in the list of sources.** Before, the list showed only “update failed”,
+  the reason was on the Source tab. (RU: Подписка больше 10 МБ: причина видна прямо в списке источников. Раньше там
+  было только «обновление не удалось», а причина — на вкладке «Источник».)
 
 ## [2.27.7] — 2027-01-02
 

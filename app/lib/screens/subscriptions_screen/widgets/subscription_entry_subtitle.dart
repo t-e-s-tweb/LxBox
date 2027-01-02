@@ -155,6 +155,17 @@ Widget? buildSubscriptionEntrySubtitle(
       ));
     }
 
+    // Отказ, который повторное обновление не исправит: причина словами. Без
+    // узлов она уже стоит вместо их числа.
+    if (entry.status
+        case SubStatusUpdateFailed(:final reason?)
+        when reason == const ErrMsg(ErrKey.responseTooLarge)) {
+      parts.add(Text(reason.render(),
+          key: const ValueKey('entry-too-large'),
+          style: TextStyle(
+              fontSize: 12, color: entry.enabled ? scheme.error : muted)));
+    }
+
     // §561 — счётчик записей тела, не ставших узлами; причины — в сводке
     // на экране подписки.
     final dropped = entry.dropped.length;
